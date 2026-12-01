@@ -9,7 +9,7 @@ export const PAGES = {
   '/texts': { id:'v-texts', title:'Texts — Ahn Jaeyoung', work:'hwanggok', description:'안재영의 작업에 관한 비평과 전시 서문. 구나연의 황곡 심사평, 나선의 미도래 서문.' },
   '/text-sajinbipyeong': { id:'v-text-sajinbipyeong', title:'사진의 원초적 질감의 회복 — Ahn Jaeyoung', work:'hwanggok', description:'구나연의 제19회 사진비평상 당선작 심사평. 안재영의 《황곡》에 관한 비평.' },
   '/text-midorepreface': { id:'v-text-midorepreface', title:'아직 도래하지 않은, 그러나 이미 도래한 — Ahn Jaeyoung', work:'midore', description:'나선의 《미도래》 전시 서문. 안재영의 이미지 생성 방식과 사진에 대한 인식의 변화를 다룬 글.' },
-  '/info': { id:'v-info', title:'Info — Ahn Jaeyoung', work:'midore', description:'안재영 작가 소개, 작가 노트, 학력, 전시 이력과 수상 기록.' }
+  '/info': { id:'v-info', title:'Info — Ahn Jaeyoung', work:'midore', description:'안재영 작가 소개, 작가 노트, 학력, 전시 이력과 수상 및 선정 기록.' }
 };
 for (const [route, page] of Object.entries(PAGES)) {
   if (route !== '/') page.title = page.title.replace('— Ahn Jaeyoung', '— 안재영 Ahn Jaeyoung');
