@@ -771,6 +771,11 @@ h1[tabindex="-1"]:focus{outline:none}
 .dlm.open{display:block}
 .dlm.shown{opacity:1}
 .dlm canvas{position:absolute;inset:0;z-index:0;width:100%;height:100%;display:block;touch-action:none}
+/* At Source the original <img> is shown and the effect canvas is no longer
+   redrawn. Its last frame (possibly at an older zoom) must not show around a
+   smaller image, so it steps aside; opacity, not visibility, so that wheel and
+   touch on it still reach the viewer. */
+.dlm.source-view canvas{opacity:0}
 .dlm-source{display:none}
 .dlm.source-view .dlm-source{
   display:block;position:absolute;z-index:1;

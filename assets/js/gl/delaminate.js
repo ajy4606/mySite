@@ -9,7 +9,7 @@
    ============================================================ */
 
 import * as THREE from '../../vendor/three.module.min.js';
-import { VERT, FRAG_DELAM } from './shaders.js?v=20261007-2';
+import { VERT, FRAG_DELAM } from './shaders.js?v=20261207';
 
 const lerp  = (a,b,t) => a + (b-a)*t;
 const clamp = (v,a,b) => Math.min(b, Math.max(a, v));
@@ -264,6 +264,7 @@ function init(){
     mat.uniforms.uT.value = 0;
     mat.uniforms.uFade.value = 0;
     mat.uniforms.uTex.value = null;
+    renderer.clear();                    // the last plate's frame would otherwise wait under the next one
     source.removeAttribute('src');
     resetView(true);
     root.classList.remove('source-view', 'is-preview');
