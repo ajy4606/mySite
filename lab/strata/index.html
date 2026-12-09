@@ -53,6 +53,7 @@ body{background:var(--ground); color:var(--ink); font-family:var(--sans); overfl
 .bar button{pointer-events:auto; font:inherit; letter-spacing:inherit; text-transform:inherit; color:var(--ink-2); background:none; border:0; padding:8px 0; cursor:pointer}
 .bar button:hover,.bar button[aria-pressed="true"]{color:var(--ink)}
 .bar button:focus-visible{outline:1px solid var(--line); outline-offset:2px}
+#logb.new::after{content:''; display:inline-block; width:4px; height:4px; margin-left:6px; vertical-align:middle; border-radius:50%; background:var(--ink)}
 #era{color:var(--ink-2)}
 
 .sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); clip-path:inset(50%); white-space:nowrap}
@@ -94,7 +95,7 @@ const T = KO ? {
   first:'포인터로 빛을 바닥 위로 옮깁니다. 끌면 방이 돌고, 휠로 가까이 또는 멀리 봅니다.',
   firstTouch:'한 손가락으로 빛을 바닥 위로 옮깁니다. 두 손가락으로는 방을 돌리고, 벌리거나 오므려 가까이 또는 멀리 봅니다.',
   gather:'먼지가 보이지 않는 무언가에 내려앉고 있습니다.',
-  left:n => `<q>${n}${jong(n) ? '이' : '가'} 있던 자리.</q> 그것은 떠나고 먼지만 남았습니다.`,
+  left:'무언가가 떠났습니다. 먼지만 남았습니다.',
   line:n => `${n}${jong(n) ? '이' : '가'} 있던 자리`,
   enter:'방에 다른 무언가가 들어왔습니다.',
   back:'먼지는 그사이에도 계속 내려앉았습니다.',
@@ -108,7 +109,7 @@ const T = KO ? {
   first:'The pointer moves the light over the floor. Drag to turn the room; the wheel looks closer or further.',
   firstTouch:'One finger moves the light over the floor. Two fingers turn the room, and spread or pinch to look closer or further.',
   gather:'The dust is settling on something that cannot be seen.',
-  left:n => `<q>Where ${n} was.</q> It has left; only the dust stayed.`,
+  left:'Something has left. Only the dust stayed.',
   line:n => `where ${n} was`,
   enter:'Something else has come into the room.',
   back:'The dust kept falling while you were away.',
@@ -243,7 +244,7 @@ const FOV = 34;
 const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 40);
 const ORB = { az:0.6, el:0.5, r:5.4, zoom:1, target:new THREE.Vector3(0, .55, 0), azV:0 };
 const GLIDE = .3;          // the light's height over the floor: low enough for its edge to sweep the dust
-const CLEAR = .27;         // how close the light may come to a thing: it goes round, never through
+const CLEAR = .2;          // how close the light may come to a thing: it goes round, never through
 const BX = 1.75, TOP = 2.6, LCOL = new THREE.Color(1.0, 0.93, 0.84);
 const ERA_TINT = [[1, .96, .9], [.86, .88, .9], [.98, .84, .72], [.8, .84, .93], [.96, .86, .88], [.9, .92, .8]];
 
@@ -353,6 +354,7 @@ function buildOccluder(){
 const px = new Float32Array(N), py = new Float32Array(N), pz = new Float32Array(N);
 const vx = new Float32Array(N), vy = new Float32Array(N), vz = new Float32Array(N);
 const st = new Uint8Array(N), era = new Int16Array(N), age = new Float32Array(N), inv = new Float32Array(N), ph = new Float32Array(N), kick = new Float32Array(N);
+const warmT = new Float32Array(N).fill(-99);   // when the body last passed through the light's air: only that dust holds well
 const R0 = rng(0x51ed27);
 for(let i = 0; i < N; i++){ ph[i] = R0() * 6.283; inv[i] = 1 / (.6 + R0() * R0() * 2); }
 function bodies(from, count, glint){
@@ -489,6 +491,38 @@ function startEra(){
   $('era').textContent = T.era(curEra + 1);
   coverage = 0; toldGather = false;
 }
+function seedEdge(){
+  // a thing never arrives wholly unseen: one edge, on the side facing the viewer, already holds a little dust
+  const ns = samples.length / 3; if(!ns) return;
+  const cx = camera.position.x - F.x, cz = camera.position.z - F.z, cl = Math.hypot(cx, cz) || 1;
+  let best = 0, bs = -1e9;
+  for(let k = 0; k < ns; k++){
+    const sx = samples[k * 3] - F.x, sy = samples[k * 3 + 1], sz = samples[k * 3 + 2] - F.z;
+    const v = sy * 1.2 + (sx * cx + sz * cz) / cl;
+    if(v > bs){ bs = v; best = k; }
+  }
+  const ax = samples[best * 3], ay = samples[best * 3 + 1], az = samples[best * 3 + 2];
+  // the nearest twelfth of the surface around that point, whatever the thing's size
+  const near = [];
+  for(let k = 0; k < ns; k++) near.push([(samples[k * 3] - ax) ** 2 + (samples[k * 3 + 1] - ay) ** 2 + (samples[k * 3 + 2] - az) ** 2, k]);
+  near.sort((a, b) => a[0] - b[0]);
+  let j = 0;
+  for(const [, k] of near.slice(0, Math.max(6, Math.round(ns / 12)))){
+    const sx = samples[k * 3], sy = samples[k * 3 + 1], sz = samples[k * 3 + 2];
+    for(let c = 0; c < 9; c++){
+      // borrow dust lying far out on the floor
+      let i = -1;
+      for(let t = 0; t < 60; t++){ const q = (rnd() * N) | 0; if(st[q] === 2 && Math.hypot(px[q] - F.x, pz[q] - F.z) > fBound + .6){ i = q; break; } }
+      if(i < 0) return;
+      let x = sx + (rnd() - .5) * .05, y = sy + (rnd() - .5) * .05, z = sz + (rnd() - .5) * .05;
+      for(let it = 0; it < 4; it++){ const d = sdf(x, y, z); grad(x, y, z); x -= GRAD[0] * d; y -= GRAD[1] * d; z -= GRAD[2] * d; }
+      grad(x, y, z);
+      px[i] = x; py[i] = y; pz[i] = z; vx[i] = vy[i] = vz[i] = 0;
+      st[i] = 1; era[i] = curEra; lay(i, GRAD[0], GRAD[1], GRAD[2]); kick[i] = .5 + rnd() * .4; paint(i); j++;
+    }
+  }
+  return j;
+}
 function arrive(){
   U.uCoat.value = 0; U.uFlash.value = 0;
   for(let i = 0; i < N; i++){
@@ -530,12 +564,13 @@ function leave(){
   leaving = 7; U.uFlash.value = 1;
   const name = NAMES[F.type];
   S.left.push(T.line(name));
-  say(T.left(name), 9);
+  say(T.left, 9);
   renderLog(); chime();
+  $('logb').classList.add('new');   // what it was is told only in the record
 }
 function nextEra(){
   S.eras.push({ type:pickType(S.eras), seed:(Math.random() * 2 ** 31) | 0 });
-  startEra(); arrive(); save(); thud();
+  startEra(); arrive(); seedEdge(); save(); thud();
   say(T.enter, 6);
 }
 
@@ -630,7 +665,7 @@ function renderLog(){
   if(!S.left.length){ const p = document.createElement('p'); p.textContent = T.none; ol.append(p); return; }
   S.left.forEach((l, i) => { const li = document.createElement('li'), n = document.createElement('span'); n.textContent = String(i + 1).padStart(2, '0'); li.append(n, document.createTextNode(l)); ol.append(li); });
 }
-$('logb').addEventListener('click', () => { const p = $('logp'), open = p.hidden; p.hidden = !open; $('logb').setAttribute('aria-expanded', String(open)); });
+$('logb').addEventListener('click', () => { $('logb').classList.remove('new'); const p = $('logp'), open = p.hidden; p.hidden = !open; $('logb').setAttribute('aria-expanded', String(open)); });
 addEventListener('pointerdown', e => { const p = $('logp'); if(!p.hidden && !p.contains(e.target) && e.target !== $('logb')){ p.hidden = true; $('logb').setAttribute('aria-expanded', 'false'); } });
 
 $('keep').addEventListener('click', () => {
@@ -746,15 +781,25 @@ function respawn(dt){
 function step(dt){
   const t0 = performance.now();
   time += dt; U.uTime.value = time;
-  const quiet = now - Lt.input, idle = quiet > 4 && !pts.size;
-  const showing = !reduced && !pts.size && (!everTouched || quiet > 30);
+  // before anyone takes the light, the room shows itself; once someone has, the light and the view stay
+  // where they were left, for as long as they are watched, and only a long-abandoned room wakes again
+  const quiet = now - Lt.input;
+  const showing = !reduced && !pts.size && (!everTouched || quiet > 150);
   if(showing){
-    // round the thing at a little distance, wavering in and out, so the swept dust meets it
+    // round the thing at a little distance, so the swept dust meets it; every so often go right up to it and
+    // stay, so the edge it was building gives way. Left to itself, the room never finishes a thing
     demoT += dt;
-    const a = demoT * .32, rr = .78 + Math.sin(demoT * .41) * .22;
-    Lt.t.set(F.x + Math.cos(a) * rr, GLIDE, F.z + Math.sin(a) * rr); clampLight(Lt.t);
+    const cyc = demoT % 20;
+    if(cyc > 14){
+      Lt.t.set(F.x, GLIDE, F.z);   // the thing pushes it back out to its edge, where it stays
+    } else {
+      // most of the way there, it keeps its distance: only a visitor's hand finishes a thing
+      const a = demoT * .32, rr = (coverage > GOAL * .8 ? 1.9 : .85) + Math.sin(demoT * .41) * .2;
+      Lt.t.set(F.x + Math.cos(a) * rr, GLIDE, F.z + Math.sin(a) * rr);
+    }
+    clampLight(Lt.t);
   }
-  if(idle && !reduced) ORB.az += dt * .03;
+  if(showing) ORB.az += dt * .03;
   // the light: spring-damper toward its aim
   const k = 30, c = 2 * .65 * Math.sqrt(k);
   Lt.v.x += ((Lt.t.x - Lt.p.x) * k - Lt.v.x * c) * dt; Lt.v.y += ((Lt.t.y - Lt.p.y) * k - Lt.v.y * c) * dt; Lt.v.z += ((Lt.t.z - Lt.p.z) * k - Lt.v.z * c) * dt;
@@ -779,9 +824,17 @@ function step(dt){
   halo.position.copy(Lt.p); halo.quaternion.copy(camera.quaternion);
   U.uFocusD.value = camera.position.distanceTo(Lt.p);
 
-  const gather = 1.6, LIFT = 1.5 + Math.min(1.2, Math.hypot(Lt.v.x, Lt.v.z) * 1.2);
+  // a moving light stirs the air and carries dust; a light held still barely does
+  const calm = 1 - .8 * (Lt.still || 0), gather = 1.6 * calm, LIFT = (1.5 + Math.min(1.2, Math.hypot(Lt.v.x, Lt.v.z) * 1.2)) * calm;
   const lx = Lt.p.x, ly = Lt.p.y, lz = Lt.p.z, lvx = Lt.v.x, lvy = Lt.v.y, lvz = Lt.v.z;
-  const R = .3, R2 = R * R, RANGE = 1.15, RANGE2 = RANGE * RANGE;
+  // a little way off, the light gathers dust onto the thing; right up close it undoes the coat it made
+  const R = .3, R2 = R * R, NEAR2 = .32 * .32, RANGE = 1.15, RANGE2 = RANGE * RANGE;
+  // a light held still, close by, is a light looking hard: after a moment's stillness it starts to undo what it sees
+  // (judged by where the light actually went: held against a thing it stays put even while it presses on)
+  const moved = Lt.prev ? Math.hypot(Lt.p.x - Lt.prev[0], Lt.p.z - Lt.prev[1]) / Math.max(dt, 1e-3) : 0;
+  Lt.prev = [Lt.p.x, Lt.p.z];
+  Lt.still = moved < .18 ? Math.min(1, (Lt.still || 0) + dt / .8) : Math.max(0, (Lt.still || 0) - dt * 3);
+  const linger = Lt.still;
   const fx = F.x, fz = F.z, fb2 = fBound * fBound, formOn = leaving === 0;
   const drag = 1 - Math.exp(-2.4 * dt), kdec = Math.exp(-1.3 * dt);
   const posM = gM.attributes.position.array, posG = gG.attributes.position.array;
@@ -793,7 +846,11 @@ function step(dt){
     const s = st[i];
     if(s !== 0){
       // resting dust: lifted by the light's edge; older shells crumble with time
-      if(d2 < (s === 1 && era[i] === curEra ? R2 * .7 : R2 * 1.1)){
+      // the coat of the present thing gives way in the column of warm air right over the light, not all at once
+      const undo = s === 1 && era[i] === curEra
+        ? dx * dx + dz * dz < NEAR2 && dy > -.4 && dy < 1.3 && rnd() < dt * 5 * linger
+        : d2 < R2 * 1.1;
+      if(undo){
         const r = Math.sqrt(d2) + 1e-4;
         st[i] = 0; freeCount++; vx[i] = dx / r * 1.1 + lvx * .4; vy[i] = dy / r * 1.1 + .35 + lvy * .4; vz[i] = dz / r * 1.1 + lvz * .4;
         kick[i] = 1; e += 1; paint(i);
@@ -808,6 +865,7 @@ function step(dt){
       const az = Math.cos(y * 1.7 - time * .19 + ph[i] * 1.3) * .07 + Math.cos(x * 1.4 + time * .13) * .05;
       vx[i] += (ax - vx[i]) * drag; vy[i] += (-.16 * (.6 + .4 / m) - vy[i]) * drag; vz[i] += (az - vz[i]) * drag;
       if(d2 < RANGE2){
+        warmT[i] = time;
         const r = Math.sqrt(d2) + 1e-4, ux = dx / r, uy = dy / r, uz = dz / r;
         if(r < R){
           const pen = R - r;
@@ -830,7 +888,8 @@ function step(dt){
             const pull = (.12 - d) * 1.2;
             vx[i] -= GRAD[0] * pull * dt; vy[i] -= GRAD[1] * pull * dt; vz[i] -= GRAD[2] * pull * dt;
             if(d < .012){
-              if(rnd() < STICK){
+              // dust brought by the light holds; dust that only fell seldom does
+              if(rnd() < STICK * (time - warmT[i] < 4 ? 1 : .2) && ((x - lx) ** 2 + (z - lz) ** 2 > NEAR2 * 2 || rnd() > linger)){   // nothing holds in the air right over the light
                 const sink = d - rnd() * .012;
                 x -= GRAD[0] * sink; y -= GRAD[1] * sink; z -= GRAD[2] * sink;
                 st[i] = 1; era[i] = curEra; freeCount--; lay(i, GRAD[0], GRAD[1], GRAD[2]); paint(i); kick[i] = .8;
@@ -926,6 +985,8 @@ function showDebug(){
 resize();
 startEra();
 restore();
+placeCamera();
+{ let held = 0; for(let i = 0; i < N; i++) if(st[i] === 1 && era[i] === curEra) held++; if(held < 40) seedEdge(); }
 freeCount = 0;
 for(let i = 0; i < N; i++){ if(st[i] === 0) freeCount++; else if(st[i] === 2){ age[i] = 10; qPush(i); } paint(i); }
 measure();
@@ -947,13 +1008,14 @@ raf = requestAnimationFrame(frame);
 window.__strata = {
   quality:() => ({ ...QL, maxPt:U.uMaxPt.value, dpr:renderer.getPixelRatio() }),
   saved:() => (localStorage.getItem(KEY) || '').length,
-  state:() => { let rest = 0, flo = 0; for(let i = 0; i < N; i++){ if(st[i] === 1) rest++; else if(st[i] === 2) flo++; }
-    return { era:curEra + 1, form:F.type, coverage:+coverage.toFixed(3), goal:GOAL, leaving:+leaving.toFixed(2), n:N, free:freeCount, resting:rest, floor:flo, samples:samples.length / 3, stepMs:+stepMs.toFixed(2), left:S.left.length, light:Lt.p.toArray().map(v => +v.toFixed(2)), mem:memoryOnly }; },
+  state:() => { let rest = 0, flo = 0, held = 0; for(let i = 0; i < N; i++){ if(st[i] === 1){ rest++; if(era[i] === curEra) held++; } else if(st[i] === 2) flo++; }
+    return { held, era:curEra + 1, form:F.type, coverage:+coverage.toFixed(3), goal:GOAL, leaving:+leaving.toFixed(2), n:N, free:freeCount, resting:rest, floor:flo, samples:samples.length / 3, stepMs:+stepMs.toFixed(2), left:S.left.length, light:Lt.p.toArray().map(v => +v.toFixed(2)), mem:memoryOnly }; },
   fast:(sec, mode = 'idle') => {   // run the dust without drawing; mode 'guide' keeps the light circling the thing
     const dt = 1 / 30;
     for(let t = 0; t < sec; t += dt){
       now += dt;
       if(mode === 'guide'){ const a = time * .7; Lt.t.set(F.x + Math.cos(a) * .75, GLIDE, F.z + Math.sin(a) * .75); touched(); }
+      else if(Array.isArray(mode)){ Lt.t.set(mode[0], GLIDE, mode[1]); clampLight(Lt.t); touched(); }
       else if(mode === 'sweep'){ const u = time * .45; Lt.t.set(Math.sin(u) * 1.4, GLIDE, Math.sin(u * .37 + 1) * 1.3); clampLight(Lt.t); touched(); }
       step(dt);
     }
@@ -962,6 +1024,9 @@ window.__strata = {
   view:() => ({ az:+ORB.az.toFixed(3), el:+ORB.el.toFixed(3), zoom:+ORB.zoom.toFixed(3), target:Lt.t.toArray().map(v => +v.toFixed(3)) }),
   orbit:(az, el) => { ORB.az = az; if(el != null) ORB.el = el; },
   form:() => ({ x:F.x, z:F.z, type:F.type }),
+  heldAt:() => { let x = 0, y = 0, z = 0, n = 0; for(let i = 0; i < N; i++) if(st[i] === 1 && era[i] === curEra){ x += px[i]; y += py[i]; z += pz[i]; n++; } return n ? [x / n, y / n, z / n, n] : null; },
+  quiet:() => ({ now, input:Lt.input, touched:everTouched }),
+  untouch:() => { everTouched = false; },
   clearance:() => leaving ? null : +sdf(Lt.p.x, Lt.p.y, Lt.p.z).toFixed(3),
   aim:(x, y, z) => { Lt.t.set(x, y, z); clampLight(Lt.t); touched(); },
   frameMs:async (n = 30) => { const t0 = performance.now(); for(let i = 0; i < n; i++) await new Promise(r => requestAnimationFrame(r)); return (performance.now() - t0) / n; },
