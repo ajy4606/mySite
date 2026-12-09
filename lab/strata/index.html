@@ -65,6 +65,9 @@ body{background:var(--ground); color:var(--ink); font-family:var(--sans); overfl
 #logp li{display:flex; gap:12px}
 #logp li span{font-family:var(--mono); font-size:var(--t-label); color:var(--ink-3); padding-top:4px; min-width:2.2em}
 #logp p{margin:0; font-size:13px; color:var(--ink-3)}
+#logp li{margin-bottom:10px}
+#logp li img{display:block; width:100%; max-width:240px; margin:4px 0 2px; border:1px solid var(--line)}
+#logp li .un{color:var(--ink-3)}
 .fail{position:fixed; inset:0; display:grid; place-items:center; padding:24px; text-align:center; color:var(--ink-2); font-size:14px}
 </style>
 </head>
@@ -101,7 +104,7 @@ const T = KO ? {
   back:'먼지는 그사이에도 계속 내려앉았습니다.',
   noSave:'이 브라우저에 저장할 수 없어, 창을 닫으면 진행이 사라집니다.',
   era:n => `지층 ${String(n).padStart(2, '0')}`,
-  log:'기록', logh:'방에 있었던 것들', none:'아직 떠난 것이 없습니다.',
+  log:'기록', logh:'방에 있었던 것들', none:'아직 떠난 것이 없습니다.', unnamed:'아직 방에 있습니다.',
   soundOn:'● 소리', soundOff:'○ 소리', keep:'남기기', kept:'지금의 방을 이미지로 남겼습니다.',
   stage:'먼지가 내리는 어두운 방과 작은 빛. 보이지 않는 물체에 먼지가 쌓여 모양이 드러납니다. 포인터나 손가락, 방향키로 빛을 옮기고, 끌어서 방을 돌립니다.',
   fail:'이 브라우저에서는 화면을 그릴 수 없습니다. (WebGL)'
@@ -115,7 +118,7 @@ const T = KO ? {
   back:'The dust kept falling while you were away.',
   noSave:'This browser cannot keep anything; progress is lost when the page is closed.',
   era:n => `Stratum ${String(n).padStart(2, '0')}`,
-  log:'Record', logh:'What has been in the room', none:'Nothing has left yet.',
+  log:'Record', logh:'What has been in the room', none:'Nothing has left yet.', unnamed:'Still in the room.',
   soundOn:'● Sound', soundOff:'○ Sound', keep:'Keep', kept:'The room as it is now was saved as an image.',
   stage:'A dark room where dust falls, and a small light. Dust gathers on an invisible object and shows its shape. Move the light with the pointer, a finger or the arrow keys; drag to turn the room.',
   fail:'This browser cannot draw the piece (WebGL).'
@@ -158,10 +161,12 @@ const SHAPES = {
 };
 const TYPES = Object.keys(SHAPES);
 function vaseR(y){ return .13 + .1 * Math.sin(y * 3.4 + .4); }
-function makeForm(type, seed){
-  const r = rng(seed);
-  const prims = SHAPES[type]();
-  return { type, seed, prims, x:(r() - .5) * .7, z:(r() - .5) * .5, rot:r() * 6.283, s:.95 + r() * .2, on:1 };
+function makeForm(E){
+  const r = rng(E.seed);
+  const prims = SHAPES[E.type]();
+  const f = { type:E.type, seed:E.seed, prims, x:(r() - .5) * .7, z:(r() - .5) * .5, rot:r() * 6.283, s:.95 + r() * .2, on:1 };
+  if(E.x != null){ f.x = E.x; f.z = E.z; f.rot = E.rot; f.s = E.s; }   // placed by hand
+  return f;
 }
 // world → local: undo the turn about y (three's rotation.y), then the scale
 function sdfLocal(prims, x, y, z){
@@ -223,7 +228,11 @@ function pickType(prev){
   const pool = TYPES.filter(t => !recent.includes(t));
   return pool[Math.floor(Math.random() * pool.length)];
 }
-if(!S) S = { v:1, eras:[{ type:pickType([]), seed:(Math.random() * 2 ** 31) | 0 }], left:[], dust:'', t:Date.now() };
+// The first stratum is always a chair, turned three-quarters to the first view, and the second is someone
+// sitting just where it was: from the front the person's back lies over what is left of the chair's, and only
+// turning the room sets the two apart. After that, whatever comes.
+const FIRST = { type:'chair', x:.04, z:0, rot:1.2, s:1, staged:1 };
+if(!S) S = { v:1, eras:[{ ...FIRST, seed:(Math.random() * 2 ** 31) | 0 }], left:[], dust:'', t:Date.now() };
 
 /* ---------- renderer ---------- */
 const stage = $('stage');
@@ -484,7 +493,7 @@ let coverage = 0, leaving = 0, toldGather = false;
 function startEra(){
   curEra = S.eras.length - 1;
   const E = S.eras[curEra];
-  F = makeForm(E.type, E.seed); setFormFrame();
+  F = makeForm(E); setFormFrame();
   buildOccluder(); makeSamples();
   U.uFormOn.value = 1;
   for(let i = 0; i < N; i++) paint(i);
@@ -569,7 +578,8 @@ function leave(){
   $('logb').classList.add('new');   // what it was is told only in the record
 }
 function nextEra(){
-  S.eras.push({ type:pickType(S.eras), seed:(Math.random() * 2 ** 31) | 0 });
+  const P = S.eras[S.eras.length - 1], seed = (Math.random() * 2 ** 31) | 0;
+  S.eras.push(P.staged === 1 ? { type:'sitter', x:P.x, z:P.z, rot:P.rot, s:P.s, staged:2, seed } : { type:pickType(S.eras), seed });
   startEra(); arrive(); seedEdge(); save(); thud();
   say(T.enter, 6);
 }
@@ -609,6 +619,8 @@ function aimScreen(cx, cy){
   if(ray.ray.intersectPlane(glidePlane, hit)){ Lt.t.copy(clampLight(hit)); touched(); }
 }
 function touched(){ Lt.input = now; Lt.anchor.copy(Lt.t); everTouched = true; }
+// turning or zooming the room is taking hold of it too: the room stops showing itself and keeps that view
+function looked(){ Lt.input = now; everTouched = true; }
 let everTouched = false, demoT = 0;
 // Touch: one finger carries the light. Once a second finger comes down the gesture
 // belongs to the room alone until every finger is lifted: the light goes back to where
@@ -628,7 +640,7 @@ stage.addEventListener('pointerdown', e => {
 stage.addEventListener('pointermove', e => {
   const p = pts.get(e.pointerId);
   if(e.pointerType === 'mouse'){
-    if(orbiting && p){ ORB.az -= (e.clientX - p.x) * .006; ORB.el = clamp(ORB.el + (e.clientY - p.y) * .004, .05, 1.1); p.x = e.clientX; p.y = e.clientY; Lt.input = now; }
+    if(orbiting && p){ ORB.az -= (e.clientX - p.x) * .006; ORB.el = clamp(ORB.el + (e.clientY - p.y) * .004, .05, 1.1); p.x = e.clientX; p.y = e.clientY; looked(); }
     else aimScreen(e.clientX, e.clientY);
     return;
   }
@@ -642,18 +654,18 @@ stage.addEventListener('pointermove', e => {
       ORB.az -= (cur.mx - last2.mx) * .008; ORB.el = clamp(ORB.el + (cur.my - last2.my) * .005, .05, 1.1);
       if(last2.d > 20 && cur.d > 20) ORB.zoom = clamp(ORB.zoom * last2.d / cur.d, .55, 1.6);
     }
-    last2 = cur; Lt.input = now;
+    last2 = cur; looked();
   }
 });
 const up = e => { pts.delete(e.pointerId); if(e.pointerType === 'mouse'){ orbiting = false; stage.classList.remove('orbiting'); } last2 = null; if(!pts.size) twoHand = false; };
 stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
-stage.addEventListener('wheel', e => { e.preventDefault(); ORB.zoom = clamp(ORB.zoom * (1 + clamp(e.deltaY, -120, 120) * .0012), .55, 1.6); }, { passive:false });
+stage.addEventListener('wheel', e => { e.preventDefault(); ORB.zoom = clamp(ORB.zoom * (1 + clamp(e.deltaY, -120, 120) * .0012), .55, 1.6); looked(); }, { passive:false });
 stage.addEventListener('keydown', e => {
   // arrows move the light over the floor as seen from here; with shift they turn and bring the view closer
   const fx = -Math.sin(ORB.az), fz = -Math.cos(ORB.az), rx = -fz, rz = fx;
   const k = { ArrowLeft:[-1, 0], ArrowRight:[1, 0], ArrowUp:[0, 1], ArrowDown:[0, -1] }[e.key];
   if(k && !e.shiftKey){ e.preventDefault(); Lt.t.x += (rx * k[0] + fx * k[1]) * .12; Lt.t.z += (rz * k[0] + fz * k[1]) * .12; clampLight(Lt.t); touched(); }
-  else if(k && e.shiftKey){ e.preventDefault(); if(k[0]) ORB.az -= k[0] * .12; if(k[1]) ORB.zoom = clamp(ORB.zoom * (1 - k[1] * .08), .55, 1.6); }
+  else if(k && e.shiftKey){ e.preventDefault(); if(k[0]) ORB.az -= k[0] * .12; if(k[1]) ORB.zoom = clamp(ORB.zoom * (1 - k[1] * .08), .55, 1.6); looked(); }
   if(e.key === 'R' && e.shiftKey && e.altKey){ try { localStorage.removeItem(KEY); } catch {} location.reload(); }
 });
 
@@ -662,8 +674,16 @@ let sayTimer = 0;
 function say(html){ $('say').innerHTML = html; }   // read out to screen readers; nothing is written on the screen
 function renderLog(){
   const ol = $('logl'); ol.textContent = '';
-  if(!S.left.length){ const p = document.createElement('p'); p.textContent = T.none; ol.append(p); return; }
-  S.left.forEach((l, i) => { const li = document.createElement('li'), n = document.createElement('span'); n.textContent = String(i + 1).padStart(2, '0'); li.append(n, document.createTextNode(l)); ol.append(li); });
+  const shots = S.shots || {}, here = S.left.length;   // the stratum still in the room is the one after the last that left
+  if(!here && !shots[here]){ const p = document.createElement('p'); p.textContent = T.none; ol.append(p); return; }
+  for(let i = 0; i <= here; i++){
+    if(i === here && !shots[i]) break;
+    const li = document.createElement('li'), n = document.createElement('span'), b = document.createElement('div');
+    n.textContent = String(i + 1).padStart(2, '0');
+    if(shots[i]){ const im = new Image(); im.src = shots[i]; im.alt = ''; b.append(im); }
+    const t = document.createElement('div'); t.textContent = i < here ? S.left[i] : T.unnamed; if(i === here) t.className = 'un';
+    b.append(t); li.append(n, b); ol.append(li);
+  }
 }
 $('logb').addEventListener('click', () => { $('logb').classList.remove('new'); const p = $('logp'), open = p.hidden; p.hidden = !open; $('logb').setAttribute('aria-expanded', String(open)); });
 addEventListener('pointerdown', e => { const p = $('logp'); if(!p.hidden && !p.contains(e.target) && e.target !== $('logb')){ p.hidden = true; $('logb').setAttribute('aria-expanded', 'false'); } });
@@ -675,6 +695,14 @@ $('keep').addEventListener('click', () => {
   U.uProj.value = (V.h * kp) / (2 * Math.tan(THREE.MathUtils.degToRad(FOV / 2))); U.uMaxPt.value = 64 * kp;
   renderer.render(scene, camera);
   const canvas = renderer.domElement;
+  // a small copy for the record: the last picture kept in each stratum
+  try {
+    const tw = 240, th = Math.round(tw * V.h / V.w), tc = document.createElement('canvas'); tc.width = tw; tc.height = th;
+    tc.getContext('2d').drawImage(canvas, 0, 0, tw, th);
+    S.shots = S.shots || {}; S.shots[curEra] = tc.toDataURL('image/jpeg', .72);
+    const keys = Object.keys(S.shots).map(Number).sort((a, b) => a - b); while(keys.length > 12) delete S.shots[keys.shift()];
+    save(); renderLog(); $('logb').classList.add('new');
+  } catch {}
   canvas.toBlob(b => {
     if(!b) return;
     const a = document.createElement('a'); a.href = URL.createObjectURL(b);
