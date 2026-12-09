@@ -55,10 +55,7 @@ body{background:var(--ground); color:var(--ink); font-family:var(--sans); overfl
 .bar button:focus-visible{outline:1px solid var(--line); outline-offset:2px}
 #era{color:var(--ink-2)}
 
-.foot{position:fixed; left:0; right:0; bottom:0; padding:0 max(16px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); pointer-events:none}
-#say{margin:0; max-width:34em; font-size:14px; line-height:1.55; color:var(--ink-2); min-height:1.55em; text-wrap:balance; transition:opacity .9s}
-#say q{quotes:none; font-family:var(--serif); color:var(--ink); font-size:15.5px}
-#say.dim{opacity:0}
+.sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); clip-path:inset(50%); white-space:nowrap}
 
 #logp{position:fixed; right:max(16px, env(safe-area-inset-right)); top:calc(max(14px, env(safe-area-inset-top)) + 34px); width:min(360px, calc(100vw - 32px)); max-height:min(60vh, 520px); overflow:auto;
   background:rgba(8,8,8,.86); -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); border:1px solid var(--line-soft); padding:16px 18px; box-sizing:border-box}
@@ -82,7 +79,7 @@ body{background:var(--ground); color:var(--ink); font-family:var(--sans); overfl
   <button type="button" id="snd" aria-pressed="false"></button>
 </header>
 <section id="logp" hidden><h2 id="logh"></h2><ol id="logl"></ol></section>
-<div class="foot"><p id="say" aria-live="polite"></p></div>
+<p id="say" class="sr" aria-live="polite"></p>
 
 <script type="module">
 import * as THREE from '../../assets/vendor/three.module.min.js';
@@ -94,8 +91,8 @@ const NAMES = KO
   : { chair:'a chair', table:'a table', vase:'a vase', door:'a door frame', stair:'a stair', sitter:'someone sitting', ball:'a ball', ring:'a ring' };
 const jong = w => { const c = w.charCodeAt(w.length - 1); return c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 !== 0; };
 const T = KO ? {
-  first:'빛을 움직여 보세요. 끌면 방이 돌고, 휠로 빛이 멀어지거나 가까워집니다.',
-  firstTouch:'한 손가락으로 빛을 옮깁니다. 두 손가락으로는 방을 돌리고, 벌리거나 오므려 가까이 또는 멀리 봅니다.',
+  first:'포인터로 빛을 바닥 위로 옮깁니다. 끌면 방이 돌고, 휠로 가까이 또는 멀리 봅니다.',
+  firstTouch:'한 손가락으로 빛을 바닥 위로 옮깁니다. 두 손가락으로는 방을 돌리고, 벌리거나 오므려 가까이 또는 멀리 봅니다.',
   gather:'먼지가 보이지 않는 무언가에 내려앉고 있습니다.',
   left:n => `<q>${n}${jong(n) ? '이' : '가'} 있던 자리.</q> 그것은 떠나고 먼지만 남았습니다.`,
   line:n => `${n}${jong(n) ? '이' : '가'} 있던 자리`,
@@ -108,8 +105,8 @@ const T = KO ? {
   stage:'먼지가 내리는 어두운 방과 작은 빛. 보이지 않는 물체에 먼지가 쌓여 모양이 드러납니다. 포인터나 손가락, 방향키로 빛을 옮기고, 끌어서 방을 돌립니다.',
   fail:'이 브라우저에서는 화면을 그릴 수 없습니다. (WebGL)'
 } : {
-  first:'Move the light. Drag to turn the room; the wheel brings the light nearer or further.',
-  firstTouch:'One finger moves the light. Two fingers turn the room, and spread or pinch to look closer or further.',
+  first:'The pointer moves the light over the floor. Drag to turn the room; the wheel looks closer or further.',
+  firstTouch:'One finger moves the light over the floor. Two fingers turn the room, and spread or pinch to look closer or further.',
   gather:'The dust is settling on something that cannot be seen.',
   left:n => `<q>Where ${n} was.</q> It has left; only the dust stayed.`,
   line:n => `where ${n} was`,
@@ -244,13 +241,15 @@ const N = Q.n, NG = Math.floor(N * Q.glint), NM = N - NG;
 const scene = new THREE.Scene();
 const FOV = 34;
 const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 40);
-const ORB = { az:0.6, el:0.3, r:5.4, zoom:1, target:new THREE.Vector3(0, .72, 0), azV:0 };
+const ORB = { az:0.6, el:0.5, r:5.4, zoom:1, target:new THREE.Vector3(0, .55, 0), azV:0 };
+const GLIDE = .3;          // the light's height over the floor: low enough for its edge to sweep the dust
+const CLEAR = .27;         // how close the light may come to a thing: it goes round, never through
 const BX = 1.75, TOP = 2.6, LCOL = new THREE.Color(1.0, 0.93, 0.84);
 const ERA_TINT = [[1, .96, .9], [.86, .88, .9], [.98, .84, .72], [.8, .84, .93], [.96, .86, .88], [.9, .92, .8]];
 
 const U = {
   uTime:{ value:0 }, uLight:{ value:new THREE.Vector3(0, 1.2, .8) }, uLCol:{ value:LCOL }, uLPow:{ value:0 }, uFallK:{ value:2.2 },
-  uProj:{ value:1 }, uAper:{ value:.016 }, uFocusD:{ value:5 }, uMaxPt:{ value:64 },
+  uProj:{ value:1 }, uAper:{ value:.016 }, uFocusD:{ value:5 }, uMaxPt:{ value:64 }, uCoat:{ value:0 }, uFlash:{ value:0 },
   uKey:{ value:new THREE.Vector3(.35, 1, .25).normalize() }, uKeyPow:{ value:0 },
   uPA:{ value:Array.from({ length:12 }, () => new THREE.Vector4()) }, uPB:{ value:Array.from({ length:12 }, () => new THREE.Vector4()) },
   uPN:{ value:0 }, uForm:{ value:new THREE.Vector4() }, uFormS:{ value:1 }, uFormOn:{ value:0 }
@@ -374,7 +373,7 @@ function bodies(from, count, glint){
 const VS = `
   precision highp float;
   attribute vec4 aSeed, aTint; attribute float aKick; attribute vec3 aNorm;
-  uniform float uTime, uProj, uAper, uFocusD, uLPow, uFallK, uKeyPow, uMaxPt;
+  uniform float uTime, uProj, uAper, uFocusD, uLPow, uFallK, uKeyPow, uMaxPt, uCoat, uFlash;
   uniform vec3 uLight, uLCol, uKey;
   varying vec3 vCol; varying float vAlpha, vBlur, vRot, vTilt, vFit;
   vec3 rot(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v*c + cross(k, v)*s + k*dot(k, v)*(1.-c); }
@@ -388,7 +387,8 @@ const VS = `
     vBlur = smoothstep(sz * .9, sz * 2.6 + 1.5, coc);
     float pt = s * 1.5 + 1.;
     gl_PointSize = pt; vFit = pt / max(s, 1.);
-    float still = aTint.w;                                   // 1 when resting: it stops turning
+    float still = min(aTint.w, 1.);                          // 1 when resting: it stops turning
+    float cur = step(1.5, aTint.w);                          // 2: resting on the thing in the room now
     float spin = aSeed.y + (1. - still) * uTime * aSeed.z * (.4 + aKick * 4.);
     vec3 axis = normalize(vec3(sin(aSeed.y * 7.1), cos(aSeed.y * 3.3), sin(aSeed.y * 5.7) * .6));
     vec3 n = rot(vec3(0., 1., 0.), axis, spin);
@@ -408,7 +408,9 @@ const VS = `
     vAlpha = mix(1., area * 1.4, vBlur);
   #else
     float tone = .75 + aSeed.w * .5;
-    vCol = vec3(.03, .027, .024) * tone + tint * (uLCol * fall * (.12 + diff * 1.1) * .7 + uLCol * spec * fall * .9 + (kd * (.2 + still * .3) + ks * .45 + still * .05) * uKeyPow) * tone + vec3(1., .55, .3) * aKick * fall * .2;
+    // the coat grows brighter as it closes, breathes when it is nearly whole, and flares as the thing leaves
+    float glow = 1. + cur * (uCoat * .55 + smoothstep(.78, 1., uCoat) * (.35 + .35 * sin(uTime * 2.4 + aSeed.y)) + uFlash * 3.);
+    vCol = vec3(.03, .027, .024) * tone + tint * glow * (uLCol * fall * (.12 + diff * 1.1) * .7 + uLCol * spec * fall * .9 + (kd * (.2 + still * .3) + ks * .45 + still * .05) * uKeyPow) * tone + vec3(1., .55, .3) * aKick * fall * .45;
     vAlpha = mix(1., clamp(area * 1.8, .05, 1.), vBlur);
   #endif
     vAlpha *= 1. - smoothstep(1.2, 1.75, length(position.xz));
@@ -448,7 +450,7 @@ const haloMat = new THREE.ShaderMaterial({
 });
 const halo = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.6), haloMat);
 halo.renderOrder = 3; scene.add(halo);
-const Lt = { p:new THREE.Vector3(.3, 1.1, .9), v:new THREE.Vector3(), t:new THREE.Vector3(.3, 1.1, .9), anchor:new THREE.Vector3(.3, 1.1, .9), input:-1e9, pow:0 };
+const Lt = { p:new THREE.Vector3(1.2, .3, 1.0), v:new THREE.Vector3(), t:new THREE.Vector3(1.2, .3, 1.0), anchor:new THREE.Vector3(1.2, .3, 1.0), input:-1e9, pow:0 };
 
 /* ---------- dust colour, written when a body changes state ---------- */
 const tintM = gM.attributes.aTint.array, tintG = gG.attributes.aTint.array;
@@ -465,7 +467,7 @@ function paint(i){
   let c, still = 1, k = 1;
   if(st[i] === 0){ c = ERA_TINT[curEra % ERA_TINT.length]; still = 0; k = .7; }
   else if(st[i] === 2){ c = [.7, .68, .66]; k = .6; }
-  else { const old = curEra - era[i]; c = ERA_TINT[era[i] % ERA_TINT.length]; k = old ? Math.max(.6, 1.3 * Math.pow(.84, old)) : 1.35; }
+  else { const old = curEra - era[i]; c = ERA_TINT[era[i] % ERA_TINT.length]; k = old ? Math.max(.6, 1.3 * Math.pow(.84, old)) : 1.35; if(!old) still = 2; }
   a[o] = c[0] * k; a[o + 1] = c[1] * k; a[o + 2] = c[2] * k; a[o + 3] = still;
   tintDirty = true;
 }
@@ -487,8 +489,20 @@ function startEra(){
   $('era').textContent = T.era(curEra + 1);
   coverage = 0; toldGather = false;
 }
+function arrive(){
+  U.uCoat.value = 0; U.uFlash.value = 0;
+  for(let i = 0; i < N; i++){
+    if(st[i] === 0) continue;
+    const dx = px[i] - F.x, dz = pz[i] - F.z, r = Math.hypot(dx, dz) + 1e-4;
+    const inside = sdf(px[i], py[i], pz[i]) < .02;
+    if(inside || (st[i] === 2 && r < fBound + .5)){
+      const push = inside ? 1.2 : 1.4 * (1 - r / (fBound + .5)) + .2;
+      st[i] = 0; freeCount++; vx[i] = dx / r * push; vz[i] = dz / r * push; vy[i] = .5 + rnd() * .6; kick[i] = .6; paint(i);
+    }
+  }
+}
 const occGrid = { cell:.03, nx:0, ny:0, nz:0, a:null };
-const COAT = 8;   // bodies needed around a point of the surface before it counts as coated
+const COAT = 6;   // bodies needed around a point of the surface before it counts as coated
 function measure(){
   const g = occGrid, c = g.cell;
   if(!g.a){ g.nx = Math.ceil(BX * 2 / c) + 2; g.ny = Math.ceil(TOP / c) + 2; g.nz = g.nx; g.a = new Uint8Array(g.nx * g.ny * g.nz); }
@@ -511,9 +525,9 @@ function measure(){
   }
   coverage = ns ? hit / ns : 0;
 }
-const GOAL = .58, STICK = .2;
+const GOAL = .5, STICK = .3;
 function leave(){
-  leaving = 7;
+  leaving = 7; U.uFlash.value = 1;
   const name = NAMES[F.type];
   S.left.push(T.line(name));
   say(T.left(name), 9);
@@ -521,7 +535,7 @@ function leave(){
 }
 function nextEra(){
   S.eras.push({ type:pickType(S.eras), seed:(Math.random() * 2 ** 31) | 0 });
-  startEra(); save();
+  startEra(); arrive(); save(); thud();
   say(T.enter, 6);
 }
 
@@ -550,17 +564,17 @@ function placeCamera(){
   camera.lookAt(t);
 }
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), plane = new THREE.Plane(), hit = new THREE.Vector3(), camDir = new THREE.Vector3();
-function clampLight(v){ v.x = clamp(v.x, -BX, BX); v.z = clamp(v.z, -BX, BX); v.y = clamp(v.y, .1, TOP - .1); return v; }
+function clampLight(v){ const r = Math.hypot(v.x, v.z), m = BX * .94; if(r > m){ v.x *= m / r; v.z *= m / r; } v.y = GLIDE; return v; }
+// the pointer is read on the floor: the light goes to the spot under it, just above the floor
+const glidePlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -GLIDE);
 function aimScreen(cx, cy){
   const r = stage.getBoundingClientRect();
   ndc.set((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height * 2 - 1));
   ray.setFromCamera(ndc, camera);
-  camera.getWorldDirection(camDir);
-  plane.setFromNormalAndCoplanarPoint(camDir, Lt.t);
-  if(ray.ray.intersectPlane(plane, hit)){ Lt.t.copy(clampLight(hit)); touched(); }
+  if(ray.ray.intersectPlane(glidePlane, hit)){ Lt.t.copy(clampLight(hit)); touched(); }
 }
-function aimDepth(d){ camera.getWorldDirection(camDir); Lt.t.addScaledVector(camDir, d); clampLight(Lt.t); touched(); }
-function touched(){ Lt.input = now; Lt.anchor.copy(Lt.t); }
+function touched(){ Lt.input = now; Lt.anchor.copy(Lt.t); everTouched = true; }
+let everTouched = false, demoT = 0;
 // Touch: one finger carries the light. Once a second finger comes down the gesture
 // belongs to the room alone until every finger is lifted: the light goes back to where
 // it was before the first finger touched, and stays there.
@@ -598,19 +612,19 @@ stage.addEventListener('pointermove', e => {
 });
 const up = e => { pts.delete(e.pointerId); if(e.pointerType === 'mouse'){ orbiting = false; stage.classList.remove('orbiting'); } last2 = null; if(!pts.size) twoHand = false; };
 stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
-stage.addEventListener('wheel', e => { e.preventDefault(); aimDepth(clamp(e.deltaY, -120, 120) * .004); }, { passive:false });
+stage.addEventListener('wheel', e => { e.preventDefault(); ORB.zoom = clamp(ORB.zoom * (1 + clamp(e.deltaY, -120, 120) * .0012), .55, 1.6); }, { passive:false });
 stage.addEventListener('keydown', e => {
-  camera.getWorldDirection(camDir);
-  const right = new THREE.Vector3().crossVectors(camDir, camera.up).normalize(), upv = new THREE.Vector3().crossVectors(right, camDir).normalize();
+  // arrows move the light over the floor as seen from here; with shift they turn and bring the view closer
+  const fx = -Math.sin(ORB.az), fz = -Math.cos(ORB.az), rx = -fz, rz = fx;
   const k = { ArrowLeft:[-1, 0], ArrowRight:[1, 0], ArrowUp:[0, 1], ArrowDown:[0, -1] }[e.key];
-  if(k && !e.shiftKey){ e.preventDefault(); Lt.t.addScaledVector(right, k[0] * .12).addScaledVector(upv, k[1] * .12); clampLight(Lt.t); touched(); }
-  else if(k && e.shiftKey){ e.preventDefault(); if(k[0]) ORB.az -= k[0] * .12; if(k[1]) aimDepth(-k[1] * .15); }
+  if(k && !e.shiftKey){ e.preventDefault(); Lt.t.x += (rx * k[0] + fx * k[1]) * .12; Lt.t.z += (rz * k[0] + fz * k[1]) * .12; clampLight(Lt.t); touched(); }
+  else if(k && e.shiftKey){ e.preventDefault(); if(k[0]) ORB.az -= k[0] * .12; if(k[1]) ORB.zoom = clamp(ORB.zoom * (1 - k[1] * .08), .55, 1.6); }
   if(e.key === 'R' && e.shiftKey && e.altKey){ try { localStorage.removeItem(KEY); } catch {} location.reload(); }
 });
 
 /* ---------- words ---------- */
 let sayTimer = 0;
-function say(html, sec = 0){ const el = $('say'); el.classList.remove('dim'); el.innerHTML = html; clearTimeout(sayTimer); if(sec) sayTimer = setTimeout(() => el.classList.add('dim'), sec * 1000); }
+function say(html){ $('say').innerHTML = html; }   // read out to screen readers; nothing is written on the screen
 function renderLog(){
   const ol = $('logl'); ol.textContent = '';
   if(!S.left.length){ const p = document.createElement('p'); p.textContent = T.none; ol.append(p); return; }
@@ -656,6 +670,13 @@ $('snd').addEventListener('click', () => {
   if(AC){ AC.resume?.(); rustle.master.gain.setTargetAtTime(soundOn ? .9 : 0, AC.currentTime, .08); }
   $('snd').textContent = soundOn ? T.soundOn : T.soundOff; $('snd').setAttribute('aria-pressed', String(soundOn));
 });
+function thud(){
+  if(!AC || !soundOn) return;
+  const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain();
+  o.type = 'sine'; o.frequency.setValueAtTime(70, t); o.frequency.exponentialRampToValueAtTime(42, t + .6);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.22, t + .02); g.gain.exponentialRampToValueAtTime(.0001, t + 1.2);
+  o.connect(g); g.connect(rustle.master); o.start(t); o.stop(t + 1.3);
+}
 function chime(){
   if(!AC || !soundOn) return;
   const t = AC.currentTime;
@@ -725,23 +746,40 @@ function respawn(dt){
 function step(dt){
   const t0 = performance.now();
   time += dt; U.uTime.value = time;
-  const idle = now - Lt.input > 4 && !pts.size;
-  if(idle && !reduced){
-    const t = time * .16;
-    Lt.t.set(clamp(Lt.anchor.x * .6 + Math.sin(t * 1.3) * 1.1, -BX, BX), clamp(1.8 + Math.sin(t * .9) * .3, .25, 2.3), clamp(Lt.anchor.z * .6 + Math.cos(t * 1.1) * 1.0, -BX, BX));
-    ORB.az += dt * .035;
+  const quiet = now - Lt.input, idle = quiet > 4 && !pts.size;
+  const showing = !reduced && !pts.size && (!everTouched || quiet > 30);
+  if(showing){
+    // round the thing at a little distance, wavering in and out, so the swept dust meets it
+    demoT += dt;
+    const a = demoT * .32, rr = .78 + Math.sin(demoT * .41) * .22;
+    Lt.t.set(F.x + Math.cos(a) * rr, GLIDE, F.z + Math.sin(a) * rr); clampLight(Lt.t);
   }
+  if(idle && !reduced) ORB.az += dt * .03;
   // the light: spring-damper toward its aim
   const k = 30, c = 2 * .65 * Math.sqrt(k);
   Lt.v.x += ((Lt.t.x - Lt.p.x) * k - Lt.v.x * c) * dt; Lt.v.y += ((Lt.t.y - Lt.p.y) * k - Lt.v.y * c) * dt; Lt.v.z += ((Lt.t.z - Lt.p.z) * k - Lt.v.z * c) * dt;
   Lt.p.addScaledVector(Lt.v, dt);
+  // never through a thing: pushed back out along its surface, keeping only the sliding part of the motion
+  if(leaving === 0){
+    const ex = Lt.p.x - F.x, ez = Lt.p.z - F.z;
+    if(ex * ex + ez * ez < (fBound + CLEAR) ** 2){
+      const d = sdf(Lt.p.x, Lt.p.y, Lt.p.z);
+      if(d < CLEAR){
+        grad(Lt.p.x, Lt.p.y, Lt.p.z);
+        const gx = GRAD[0], gz = GRAD[2], gl = Math.hypot(gx, gz) || 1;   // round it on the floor's plane
+        Lt.p.x += gx / gl * (CLEAR - d); Lt.p.z += gz / gl * (CLEAR - d);
+        const vn = (Lt.v.x * gx + Lt.v.z * gz) / gl; if(vn < 0){ Lt.v.x -= gx / gl * vn; Lt.v.z -= gz / gl * vn; }
+      }
+    }
+  }
+  Lt.p.y = GLIDE; Lt.v.y = 0;
   Lt.pow = Math.min(1, Lt.pow + dt * .5);
   U.uLight.value.copy(Lt.p); U.uLPow.value = Lt.pow; U.uKeyPow.value = Lt.pow;
   placeCamera();
   halo.position.copy(Lt.p); halo.quaternion.copy(camera.quaternion);
   U.uFocusD.value = camera.position.distanceTo(Lt.p);
 
-  const gather = idle ? .6 : 1.6;
+  const gather = 1.6, LIFT = 1.5 + Math.min(1.2, Math.hypot(Lt.v.x, Lt.v.z) * 1.2);
   const lx = Lt.p.x, ly = Lt.p.y, lz = Lt.p.z, lvx = Lt.v.x, lvy = Lt.v.y, lvz = Lt.v.z;
   const R = .3, R2 = R * R, RANGE = 1.15, RANGE2 = RANGE * RANGE;
   const fx = F.x, fz = F.z, fb2 = fBound * fBound, formOn = leaving === 0;
@@ -755,7 +793,7 @@ function step(dt){
     const s = st[i];
     if(s !== 0){
       // resting dust: lifted by the light's edge; older shells crumble with time
-      if(d2 < R2 * 1.1){
+      if(d2 < (s === 1 && era[i] === curEra ? R2 * .7 : R2 * 1.1)){
         const r = Math.sqrt(d2) + 1e-4;
         st[i] = 0; freeCount++; vx[i] = dx / r * 1.1 + lvx * .4; vy[i] = dy / r * 1.1 + .35 + lvy * .4; vz[i] = dz / r * 1.1 + lvz * .4;
         kick[i] = 1; e += 1; paint(i);
@@ -776,9 +814,9 @@ function step(dt){
           vx[i] += (ux * pen * 70 + lvx * 2) * m * dt; vy[i] += (uy * pen * 70 + lvy * 2) * m * dt; vz[i] += (uz * pen * 70 + lvz * 2) * m * dt;
           const kk = pen / R; if(kk > kick[i]){ e += kk - kick[i]; kick[i] = kk; }
         } else {
-          // gathered toward the light, and turned around it
+          // gathered toward the light, turned around it, and carried up in the warm air over it
           const g = (1 - r / RANGE) * gather * m;
-          vx[i] += (-ux * g - uz * g * 1.4) * dt; vy[i] += -uy * g * dt; vz[i] += (-uz * g + ux * g * 1.4) * dt;
+          vx[i] += (-ux * g - uz * g * 1.4) * dt; vy[i] += (-uy * g * .4 + (1 - r / RANGE) * LIFT) * dt; vz[i] += (-uz * g + ux * g * 1.4) * dt;
         }
       }
       x += vx[i] * dt; y += vy[i] * dt; z += vz[i] * dt;
@@ -795,7 +833,7 @@ function step(dt){
               if(rnd() < STICK){
                 const sink = d - rnd() * .012;
                 x -= GRAD[0] * sink; y -= GRAD[1] * sink; z -= GRAD[2] * sink;
-                st[i] = 1; era[i] = curEra; freeCount--; lay(i, GRAD[0], GRAD[1], GRAD[2]); paint(i);
+                st[i] = 1; era[i] = curEra; freeCount--; lay(i, GRAD[0], GRAD[1], GRAD[2]); paint(i); kick[i] = .8;
               } else {
                 // most of it does not hold: it slides off and falls on
                 const out = .012 - d; x += GRAD[0] * out; y += GRAD[1] * out; z += GRAD[2] * out;
@@ -827,11 +865,13 @@ function step(dt){
   sinceMeasure += dt;
   if(leaving > 0){
     leaving -= dt;
+    U.uFlash.value = Math.max(0, U.uFlash.value - dt * .6);
     U.uFormOn.value = Math.max(0, leaving - 5) / 2;
     if(U.uFormOn.value <= 0) occ.visible = false;
     if(leaving <= 0){ leaving = 0; nextEra(); }
   } else if(sinceMeasure > .5){
     sinceMeasure = 0; measure();
+    U.uCoat.value = Math.min(1, coverage / GOAL);
     if(!toldGather && coverage > .14 && !S.left.length){ toldGather = true; say(T.gather, 8); }
     if(coverage >= GOAL) leave();
   }
@@ -913,7 +953,8 @@ window.__strata = {
     const dt = 1 / 30;
     for(let t = 0; t < sec; t += dt){
       now += dt;
-      if(mode === 'guide'){ const a = time * .7; Lt.t.set(F.x + Math.cos(a) * .75, .4 + .5 * (1 + Math.sin(time * .31)), F.z + Math.sin(a) * .75); Lt.input = now; }
+      if(mode === 'guide'){ const a = time * .7; Lt.t.set(F.x + Math.cos(a) * .75, GLIDE, F.z + Math.sin(a) * .75); touched(); }
+      else if(mode === 'sweep'){ const u = time * .45; Lt.t.set(Math.sin(u) * 1.4, GLIDE, Math.sin(u * .37 + 1) * 1.3); clampLight(Lt.t); touched(); }
       step(dt);
     }
     return window.__strata.state();
@@ -921,6 +962,7 @@ window.__strata = {
   view:() => ({ az:+ORB.az.toFixed(3), el:+ORB.el.toFixed(3), zoom:+ORB.zoom.toFixed(3), target:Lt.t.toArray().map(v => +v.toFixed(3)) }),
   orbit:(az, el) => { ORB.az = az; if(el != null) ORB.el = el; },
   form:() => ({ x:F.x, z:F.z, type:F.type }),
+  clearance:() => leaving ? null : +sdf(Lt.p.x, Lt.p.y, Lt.p.z).toFixed(3),
   aim:(x, y, z) => { Lt.t.set(x, y, z); clampLight(Lt.t); touched(); },
   frameMs:async (n = 30) => { const t0 = performance.now(); for(let i = 0; i < n; i++) await new Promise(r => requestAnimationFrame(r)); return (performance.now() - t0) / n; },
   save
