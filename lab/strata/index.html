@@ -95,7 +95,7 @@ const NAMES = KO
 const jong = w => { const c = w.charCodeAt(w.length - 1); return c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 !== 0; };
 const T = KO ? {
   first:'빛을 움직여 보세요. 끌면 방이 돌고, 휠로 빛이 멀어지거나 가까워집니다.',
-  firstTouch:'한 손가락으로 빛을 옮기고, 두 손가락으로 방을 돌리거나 벌려 빛의 거리를 바꿉니다.',
+  firstTouch:'한 손가락으로 빛을 옮깁니다. 두 손가락으로는 방을 돌리고, 벌리거나 오므려 가까이 또는 멀리 봅니다.',
   gather:'먼지가 보이지 않는 무언가에 내려앉고 있습니다.',
   left:n => `<q>${n}${jong(n) ? '이' : '가'} 있던 자리.</q> 그것은 떠나고 먼지만 남았습니다.`,
   line:n => `${n}${jong(n) ? '이' : '가'} 있던 자리`,
@@ -109,7 +109,7 @@ const T = KO ? {
   fail:'이 브라우저에서는 화면을 그릴 수 없습니다. (WebGL)'
 } : {
   first:'Move the light. Drag to turn the room; the wheel brings the light nearer or further.',
-  firstTouch:'One finger moves the light. Two fingers turn the room, or spread to change the light’s distance.',
+  firstTouch:'One finger moves the light. Two fingers turn the room, and spread or pinch to look closer or further.',
   gather:'The dust is settling on something that cannot be seen.',
   left:n => `<q>Where ${n} was.</q> It has left; only the dust stayed.`,
   line:n => `where ${n} was`,
@@ -244,7 +244,7 @@ const N = Q.n, NG = Math.floor(N * Q.glint), NM = N - NG;
 const scene = new THREE.Scene();
 const FOV = 34;
 const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 40);
-const ORB = { az:0.6, el:0.3, r:5.4, target:new THREE.Vector3(0, .72, 0), azV:0 };
+const ORB = { az:0.6, el:0.3, r:5.4, zoom:1, target:new THREE.Vector3(0, .72, 0), azV:0 };
 const BX = 1.75, TOP = 2.6, LCOL = new THREE.Color(1.0, 0.93, 0.84);
 const ERA_TINT = [[1, .96, .9], [.86, .88, .9], [.98, .84, .72], [.8, .84, .93], [.96, .86, .88], [.9, .92, .8]];
 
@@ -539,7 +539,8 @@ function resize(){
 }
 function placeCamera(){
   const t = ORB.target;
-  camera.position.set(t.x + Math.sin(ORB.az) * Math.cos(ORB.el) * ORB.r, t.y + Math.sin(ORB.el) * ORB.r, t.z + Math.cos(ORB.az) * Math.cos(ORB.el) * ORB.r);
+  const r = ORB.r * ORB.zoom;
+  camera.position.set(t.x + Math.sin(ORB.az) * Math.cos(ORB.el) * r, t.y + Math.sin(ORB.el) * r, t.z + Math.cos(ORB.az) * Math.cos(ORB.el) * r);
   camera.lookAt(t);
 }
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), plane = new THREE.Plane(), hit = new THREE.Vector3(), camDir = new THREE.Vector3();
@@ -554,13 +555,20 @@ function aimScreen(cx, cy){
 }
 function aimDepth(d){ camera.getWorldDirection(camDir); Lt.t.addScaledVector(camDir, d); clampLight(Lt.t); touched(); }
 function touched(){ Lt.input = now; Lt.anchor.copy(Lt.t); }
-const pts = new Map(); let orbiting = false, last2 = null;
+// Touch: one finger carries the light. Once a second finger comes down the gesture
+// belongs to the room alone until every finger is lifted: the light goes back to where
+// it was before the first finger touched, and stays there.
+const pts = new Map(); let orbiting = false, last2 = null, twoHand = false;
+const beforeTouch = { t:new THREE.Vector3(), anchor:new THREE.Vector3() };
 stage.addEventListener('pointerdown', e => {
   stage.setPointerCapture?.(e.pointerId); pts.set(e.pointerId, { x:e.clientX, y:e.clientY, type:e.pointerType });
   if(AC && soundOn) AC.resume?.();
-  if(e.pointerType === 'mouse'){ orbiting = true; stage.classList.add('orbiting'); }
-  else if(pts.size === 1) aimScreen(e.clientX, e.clientY - 60);
-  if(pts.size === 2) last2 = null;
+  if(e.pointerType === 'mouse'){ orbiting = true; stage.classList.add('orbiting'); return; }
+  if(pts.size === 1 && !twoHand){ beforeTouch.t.copy(Lt.t); beforeTouch.anchor.copy(Lt.anchor); aimScreen(e.clientX, e.clientY - 60); }
+  else if(pts.size >= 2){
+    if(!twoHand){ twoHand = true; Lt.t.copy(beforeTouch.t); Lt.anchor.copy(beforeTouch.anchor); }
+    last2 = null;
+  }
 });
 stage.addEventListener('pointermove', e => {
   const p = pts.get(e.pointerId);
@@ -571,15 +579,18 @@ stage.addEventListener('pointermove', e => {
   }
   if(!p) return;
   p.x = e.clientX; p.y = e.clientY;
-  if(pts.size === 1) aimScreen(e.clientX, e.clientY - 60);
-  else if(pts.size === 2){
+  if(pts.size === 1 && !twoHand) aimScreen(e.clientX, e.clientY - 60);
+  else if(pts.size >= 2){
     const [a, b] = [...pts.values()];
     const cur = { mx:(a.x + b.x) / 2, my:(a.y + b.y) / 2, d:Math.hypot(a.x - b.x, a.y - b.y) };
-    if(last2){ ORB.az -= (cur.mx - last2.mx) * .008; ORB.el = clamp(ORB.el + (cur.my - last2.my) * .005, .05, 1.1); aimDepth(-(cur.d - last2.d) * .008); }
+    if(last2){
+      ORB.az -= (cur.mx - last2.mx) * .008; ORB.el = clamp(ORB.el + (cur.my - last2.my) * .005, .05, 1.1);
+      if(last2.d > 20 && cur.d > 20) ORB.zoom = clamp(ORB.zoom * last2.d / cur.d, .55, 1.6);
+    }
     last2 = cur; Lt.input = now;
   }
 });
-const up = e => { pts.delete(e.pointerId); if(e.pointerType === 'mouse'){ orbiting = false; stage.classList.remove('orbiting'); } last2 = null; };
+const up = e => { pts.delete(e.pointerId); if(e.pointerType === 'mouse'){ orbiting = false; stage.classList.remove('orbiting'); } last2 = null; if(!pts.size) twoHand = false; };
 stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
 stage.addEventListener('wheel', e => { e.preventDefault(); aimDepth(clamp(e.deltaY, -120, 120) * .004); }, { passive:false });
 stage.addEventListener('keydown', e => {
@@ -883,6 +894,7 @@ window.__strata = {
     }
     return window.__strata.state();
   },
+  view:() => ({ az:+ORB.az.toFixed(3), el:+ORB.el.toFixed(3), zoom:+ORB.zoom.toFixed(3), target:Lt.t.toArray().map(v => +v.toFixed(3)) }),
   orbit:(az, el) => { ORB.az = az; if(el != null) ORB.el = el; },
   form:() => ({ x:F.x, z:F.z, type:F.type }),
   aim:(x, y, z) => { Lt.t.set(x, y, z); clampLight(Lt.t); touched(); },
