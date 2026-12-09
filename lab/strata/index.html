@@ -252,7 +252,8 @@ const scene = new THREE.Scene();
 const FOV = 34;
 const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 40);
 const ORB = { az:0.6, el:0.5, r:5.4, zoom:1, target:new THREE.Vector3(0, .55, 0), azV:0 };
-const GLIDE = .3;          // the light's height over the floor: low enough for its edge to sweep the dust
+const GLIDE = .3;          // the light's resting height over the floor: low enough for its edge to sweep the dust
+const HMAX = 1.75;         // as high as it can climb or float
 const CLEAR = .2;          // how close the light may come to a thing: it goes round, never through
 const BX = 1.75, TOP = 2.6, LCOL = new THREE.Color(1.0, 0.93, 0.84);
 const ERA_TINT = [[1, .96, .9], [.86, .88, .9], [.98, .84, .72], [.8, .84, .93], [.96, .86, .88], [.9, .92, .8]];
@@ -616,6 +617,7 @@ function aimScreen(cx, cy){
   const r = stage.getBoundingClientRect();
   ndc.set((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height * 2 - 1));
   ray.setFromCamera(ndc, camera);
+  glidePlane.constant = -Lt.p.y;   // read at the light's own height, so it stays under the finger, low or high
   if(ray.ray.intersectPlane(glidePlane, hit)){ Lt.t.copy(clampLight(hit)); touched(); }
 }
 function touched(){ Lt.input = now; Lt.anchor.copy(Lt.t); everTouched = true; }
@@ -832,20 +834,31 @@ function step(dt){
   const k = 30, c = 2 * .65 * Math.sqrt(k);
   Lt.v.x += ((Lt.t.x - Lt.p.x) * k - Lt.v.x * c) * dt; Lt.v.y += ((Lt.t.y - Lt.p.y) * k - Lt.v.y * c) * dt; Lt.v.z += ((Lt.t.z - Lt.p.z) * k - Lt.v.z * c) * dt;
   Lt.p.addScaledVector(Lt.v, dt);
+  // its height: it climbs a thing it is pushed against (and comes down the far side), floats up when held
+  // still, and settles back toward the floor once it moves on. No control of its own: the hand only steers
+  if(Lt.h == null) Lt.h = GLIDE;
+  Lt.v.y = 0; Lt.p.y += (Lt.h - Lt.p.y) * Math.min(1, dt * 4);
   // never through a thing: pushed back out along its surface, keeping only the sliding part of the motion
+  let pressing = false;
   if(leaving === 0){
     const ex = Lt.p.x - F.x, ez = Lt.p.z - F.z;
     if(ex * ex + ez * ez < (fBound + CLEAR) ** 2){
       const d = sdf(Lt.p.x, Lt.p.y, Lt.p.z);
       if(d < CLEAR){
         grad(Lt.p.x, Lt.p.y, Lt.p.z);
-        const gx = GRAD[0], gz = GRAD[2], gl = Math.hypot(gx, gz) || 1;   // round it on the floor's plane
-        Lt.p.x += gx / gl * (CLEAR - d); Lt.p.z += gz / gl * (CLEAR - d);
-        const vn = (Lt.v.x * gx + Lt.v.z * gz) / gl; if(vn < 0){ Lt.v.x -= gx / gl * vn; Lt.v.z -= gz / gl * vn; }
+        const gx = GRAD[0], gy = Math.max(0, GRAD[1]), gz = GRAD[2];
+        Lt.p.x += gx * (CLEAR - d); Lt.p.y += gy * (CLEAR - d); Lt.p.z += gz * (CLEAR - d);
+        const vn = Lt.v.x * gx + Lt.v.z * gz; if(vn < 0){ Lt.v.x -= gx * vn; Lt.v.z -= gz * vn; }
+        // still being steered into it: go up its side
+        pressing = Math.hypot(Lt.t.x - Lt.p.x, Lt.t.z - Lt.p.z) > .1 && GRAD[1] < .7;
       }
     }
   }
-  Lt.p.y = GLIDE; Lt.v.y = 0;
+  if(pressing) Lt.h = Math.min(HMAX, Lt.h + dt * .7);
+  else if((Lt.still || 0) > .6) Lt.h = Math.min(HMAX * .8, Lt.h + dt * .22);
+  else Lt.h = Math.max(GLIDE, Lt.h - dt * .6);
+  if(Lt.p.y > Lt.h) Lt.h = Lt.p.y;       // resting on top of a thing
+  Lt.p.y = clamp(Lt.p.y, GLIDE, HMAX + .2);
   Lt.pow = Math.min(1, Lt.pow + dt * .5);
   U.uLight.value.copy(Lt.p); U.uLPow.value = Lt.pow; U.uKeyPow.value = Lt.pow;
   placeCamera();
@@ -877,7 +890,7 @@ function step(dt){
       // the coat of the present thing gives way in the column of warm air right over the light, not all at once
       const undo = s === 1 && era[i] === curEra
         ? dx * dx + dz * dz < NEAR2 && dy > -.4 && dy < 1.3 && rnd() < dt * 5 * linger
-        : d2 < R2 * 1.1;
+        : d2 < .4 * .4;   // an older shell crumbles wherever the light comes near it, high or low
       if(undo){
         const r = Math.sqrt(d2) + 1e-4;
         st[i] = 0; freeCount++; vx[i] = dx / r * 1.1 + lvx * .4; vy[i] = dy / r * 1.1 + .35 + lvy * .4; vz[i] = dz / r * 1.1 + lvz * .4;
@@ -1052,6 +1065,8 @@ window.__strata = {
   view:() => ({ az:+ORB.az.toFixed(3), el:+ORB.el.toFixed(3), zoom:+ORB.zoom.toFixed(3), target:Lt.t.toArray().map(v => +v.toFixed(3)) }),
   orbit:(az, el) => { ORB.az = az; if(el != null) ORB.el = el; },
   form:() => ({ x:F.x, z:F.z, type:F.type }),
+  height:() => +Lt.p.y.toFixed(3),
+  lightScreen:() => { const v = Lt.p.clone().project(camera), r = stage.getBoundingClientRect(); return [Math.round(r.left + (v.x + 1) / 2 * r.width), Math.round(r.top + (1 - v.y) / 2 * r.height)]; },
   heldAt:() => { let x = 0, y = 0, z = 0, n = 0; for(let i = 0; i < N; i++) if(st[i] === 1 && era[i] === curEra){ x += px[i]; y += py[i]; z += pz[i]; n++; } return n ? [x / n, y / n, z / n, n] : null; },
   quiet:() => ({ now, input:Lt.input, touched:everTouched }),
   untouch:() => { everTouched = false; },
