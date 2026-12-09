@@ -527,11 +527,17 @@ function nextEra(){
 
 /* ---------- camera and pointer ---------- */
 const V = { w:1, h:1 };
+function boxSize(){
+  // the box the picture is shown in, measured the same way it is laid out
+  const r = stage.getBoundingClientRect();
+  return [Math.round(r.width) || innerWidth, Math.round(r.height) || innerHeight];
+}
 function resize(){
-  const w = stage.clientWidth || innerWidth, h = stage.clientHeight || innerHeight;
+  const [w, h] = boxSize();
   V.w = w; V.h = h;
   const dpr = Math.max(.5, Math.min(devicePixelRatio || 1, 2, Math.max(.75, Math.sqrt(Q.maxPixels / (w * h)))) * QL.scale);
-  renderer.setPixelRatio(dpr); renderer.setSize(w, h, false);
+  // the canvas gets the same size in CSS pixels, so the drawing is never shown stretched
+  renderer.setPixelRatio(dpr); renderer.setSize(w, h, true);
   camera.aspect = w / h; camera.updateProjectionMatrix();
   const tan = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
   ORB.r = Math.max(5.2, 2.05 / (tan * camera.aspect));
@@ -841,8 +847,10 @@ function adapt(real){
     QL.level++; QL.t = 3; [QL.scale, U.uMaxPt.value] = LEVELS[QL.level]; resize();
   }
 }
+let boxT = 0;
 function frame(){
   now = performance.now() / 1000;
+  if(now - boxT > .5){ boxT = now; const [w, h] = boxSize(); if(w !== V.w || h !== V.h) resize(); if(DEBUG) showDebug(); }
   const real = Math.max(0, now - last);
   const dt = Math.min(1 / 30, real); last = now;
   if(real < .25) adapt(real);
@@ -850,6 +858,19 @@ function frame(){
   renderer.render(scene, camera);
   saveT += dt; if(saveT > 12){ saveT = 0; save(); }
   raf = requestAnimationFrame(frame);
+}
+
+const DEBUG = new URLSearchParams(location.search).has('debug');
+let dbg = null;
+function showDebug(){
+  if(!dbg){ dbg = document.createElement('pre'); dbg.style.cssText = 'position:fixed;left:16px;top:56px;margin:0;font:11px/1.4 ui-monospace,monospace;color:#9f9;background:rgba(0,0,0,.6);padding:6px 8px;pointer-events:none;z-index:9'; document.body.append(dbg); }
+  const c = renderer.domElement, gl = renderer.getContext(), r = c.getBoundingClientRect();
+  dbg.textContent = [
+    `box ${V.w}x${V.h}  inner ${innerWidth}x${innerHeight}  vv ${visualViewport ? Math.round(visualViewport.width) + 'x' + Math.round(visualViewport.height) : '-'}`,
+    `canvas ${c.width}x${c.height}  css ${Math.round(r.width)}x${Math.round(r.height)}  buffer ${gl.drawingBufferWidth}x${gl.drawingBufferHeight}`,
+    `dpr ${devicePixelRatio} -> ${renderer.getPixelRatio().toFixed(2)}  level ${QL.level}  aspect ${camera.aspect.toFixed(3)}`,
+    `frame ${(QL.avg * 1000).toFixed(1)}ms  step ${stepMs.toFixed(1)}ms  n ${N}`
+  ].join('\n');
 }
 
 /* ---------- grain ---------- */
@@ -874,6 +895,9 @@ if(memoryOnly) say(T.noSave);
 else if(fresh) say(coarse ? T.firstTouch : T.first, 12);
 else say(Date.now() - (S.t || 0) > 3600e3 ? T.back : T.enter, 6);
 addEventListener('resize', resize);
+visualViewport?.addEventListener('resize', resize);
+document.addEventListener('visibilitychange', () => { if(!document.hidden) resize(); });
+if('ResizeObserver' in window) new ResizeObserver(() => resize()).observe(stage);
 addEventListener('pagehide', save);
 document.addEventListener('visibilitychange', () => { if(document.hidden) save(); });
 last = performance.now() / 1000;
