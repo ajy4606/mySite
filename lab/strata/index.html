@@ -1,0 +1,849 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<!--page-->
+<title>Strata</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Nanum+Myeongjo&display=swap">
+<style>
+/* ============================================================
+   Strata — played alone, kept in this browser
+   ------------------------------------------------------------
+   A dark room where dust is always falling. Something stands in
+   the room that cannot be seen: the dust gathers on it, its
+   shadow falls under the light, and slowly it takes a shape.
+   When enough of it is coated, it leaves. The dust stays where
+   it was, a hollow shell, and something else comes in. Shells of
+   what has been in the room cross each other and crumble with
+   time. The light can gather the dust, or blow it away.
+
+   Single dark theme by choice: the only light is the light.
+   ============================================================ */
+:root{
+  color-scheme: dark;
+  --ground:#030303;
+  --ink:#eceae5;
+  --ink-2:#bdbcb5;
+  --ink-3:#7d7c77;
+  --line:rgba(236,234,229,.26);
+  --line-soft:rgba(236,234,229,.10);
+  --sans:"Pretendard Variable",Pretendard,-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",system-ui,sans-serif;
+  --serif:"Nanum Myeongjo","Noto Serif KR","AppleMyungjo","Batang",serif;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  --t-label:10.5px;
+}
+html,body{height:100%; margin:0}
+body{background:var(--ground); color:var(--ink); font-family:var(--sans); overflow:hidden; -webkit-tap-highlight-color:transparent}
+#stage{position:fixed; inset:0; touch-action:none; cursor:crosshair; outline:none}
+#stage.orbiting{cursor:grabbing}
+#stage canvas{display:block; width:100%; height:100%}
+#stage:focus-visible{box-shadow:inset 0 0 0 1px var(--line)}
+.lens{position:fixed; inset:0; pointer-events:none; background:radial-gradient(120% 95% at 50% 48%, transparent 52%, rgba(0,0,0,.6) 100%)}
+.grain{position:fixed; inset:-50%; pointer-events:none; opacity:.07; mix-blend-mode:screen; animation:grain 1s steps(6) infinite}
+@keyframes grain{0%{transform:translate(0,0)}20%{transform:translate(-3%,2%)}40%{transform:translate(2%,-4%)}60%{transform:translate(-4%,-1%)}80%{transform:translate(3%,3%)}100%{transform:translate(0,0)}}
+@media (prefers-reduced-motion: reduce){.grain{animation:none}}
+
+.bar{position:fixed; left:0; right:0; top:0; display:flex; align-items:center; gap:14px;
+  padding:max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
+  font-family:var(--mono); font-size:var(--t-label); letter-spacing:.08em; text-transform:uppercase; color:var(--ink-3); pointer-events:none}
+.bar .sp{flex:1}
+.bar button{pointer-events:auto; font:inherit; letter-spacing:inherit; text-transform:inherit; color:var(--ink-2); background:none; border:0; padding:8px 0; cursor:pointer}
+.bar button:hover,.bar button[aria-pressed="true"]{color:var(--ink)}
+.bar button:focus-visible{outline:1px solid var(--line); outline-offset:2px}
+#era{color:var(--ink-2)}
+
+.foot{position:fixed; left:0; right:0; bottom:0; padding:0 max(16px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); pointer-events:none}
+#say{margin:0; max-width:34em; font-size:14px; line-height:1.55; color:var(--ink-2); min-height:1.55em; text-wrap:balance; transition:opacity .9s}
+#say q{quotes:none; font-family:var(--serif); color:var(--ink); font-size:15.5px}
+#say.dim{opacity:0}
+
+#logp{position:fixed; right:max(16px, env(safe-area-inset-right)); top:calc(max(14px, env(safe-area-inset-top)) + 34px); width:min(360px, calc(100vw - 32px)); max-height:min(60vh, 520px); overflow:auto;
+  background:rgba(8,8,8,.86); -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); border:1px solid var(--line-soft); padding:16px 18px; box-sizing:border-box}
+#logp h2{margin:0 0 12px; font-family:var(--mono); font-weight:400; font-size:var(--t-label); letter-spacing:.08em; text-transform:uppercase; color:var(--ink-3)}
+#logp ol{margin:0; padding:0; list-style:none; font-family:var(--serif); font-size:15px; line-height:1.7; color:var(--ink-2)}
+#logp li{display:flex; gap:12px}
+#logp li span{font-family:var(--mono); font-size:var(--t-label); color:var(--ink-3); padding-top:4px; min-width:2.2em}
+#logp p{margin:0; font-size:13px; color:var(--ink-3)}
+.fail{position:fixed; inset:0; display:grid; place-items:center; padding:24px; text-align:center; color:var(--ink-2); font-size:14px}
+</style>
+</head>
+<body>
+<div id="stage" tabindex="0" role="img"></div>
+<div class="lens" aria-hidden="true"></div>
+<div class="grain" id="grain" aria-hidden="true"></div>
+<header class="bar">
+  <span>Strata</span><span id="era"></span>
+  <span class="sp"></span>
+  <button type="button" id="logb" aria-expanded="false" aria-controls="logp"></button>
+  <button type="button" id="snd" aria-pressed="false"></button>
+</header>
+<section id="logp" hidden><h2 id="logh"></h2><ol id="logl"></ol></section>
+<div class="foot"><p id="say" aria-live="polite"></p></div>
+
+<script type="module">
+import * as THREE from '../../assets/vendor/three.module.min.js';
+
+const KEY = 'strata:v1';
+const KO = (() => { try { const l = localStorage.getItem('ajy-lang-v2'); if(l === 'en' || l === 'ko') return l === 'ko'; } catch {} return true; })();
+const NAMES = KO
+  ? { chair:'의자', table:'탁자', vase:'화병', door:'문틀', stair:'계단', sitter:'앉은 사람', ball:'공', ring:'고리' }
+  : { chair:'a chair', table:'a table', vase:'a vase', door:'a door frame', stair:'a stair', sitter:'someone sitting', ball:'a ball', ring:'a ring' };
+const jong = w => { const c = w.charCodeAt(w.length - 1); return c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 !== 0; };
+const T = KO ? {
+  first:'빛을 움직여 보세요. 끌면 방이 돌고, 휠로 빛이 멀어지거나 가까워집니다.',
+  firstTouch:'한 손가락으로 빛을 옮기고, 두 손가락으로 방을 돌리거나 벌려 빛의 거리를 바꿉니다.',
+  gather:'먼지가 보이지 않는 무언가에 내려앉고 있습니다.',
+  left:n => `<q>${n}${jong(n) ? '이' : '가'} 있던 자리.</q> 그것은 떠나고 먼지만 남았습니다.`,
+  line:n => `${n}${jong(n) ? '이' : '가'} 있던 자리`,
+  enter:'방에 다른 무언가가 들어왔습니다.',
+  back:'먼지는 그사이에도 계속 내려앉았습니다.',
+  noSave:'이 브라우저에 저장할 수 없어, 창을 닫으면 진행이 사라집니다.',
+  era:n => `지층 ${String(n).padStart(2, '0')}`,
+  log:'기록', logh:'방에 있었던 것들', none:'아직 떠난 것이 없습니다.',
+  soundOn:'● 소리', soundOff:'○ 소리',
+  stage:'먼지가 내리는 어두운 방과 작은 빛. 보이지 않는 물체에 먼지가 쌓여 모양이 드러납니다. 포인터나 손가락, 방향키로 빛을 옮기고, 끌어서 방을 돌립니다.',
+  fail:'이 브라우저에서는 화면을 그릴 수 없습니다. (WebGL)'
+} : {
+  first:'Move the light. Drag to turn the room; the wheel brings the light nearer or further.',
+  firstTouch:'One finger moves the light. Two fingers turn the room, or spread to change the light’s distance.',
+  gather:'The dust is settling on something that cannot be seen.',
+  left:n => `<q>Where ${n} was.</q> It has left; only the dust stayed.`,
+  line:n => `where ${n} was`,
+  enter:'Something else has come into the room.',
+  back:'The dust kept falling while you were away.',
+  noSave:'This browser cannot keep anything; progress is lost when the page is closed.',
+  era:n => `Stratum ${String(n).padStart(2, '0')}`,
+  log:'Record', logh:'What has been in the room', none:'Nothing has left yet.',
+  soundOn:'● Sound', soundOff:'○ Sound',
+  stage:'A dark room where dust falls, and a small light. Dust gathers on an invisible object and shows its shape. Move the light with the pointer, a finger or the arrow keys; drag to turn the room.',
+  fail:'This browser cannot draw the piece (WebGL).'
+};
+document.documentElement.lang = KO ? 'ko' : 'en';
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const coarse = matchMedia('(pointer: coarse)').matches;
+$('stage').setAttribute('aria-label', T.stage);
+$('logb').textContent = T.log; $('logh').textContent = T.logh; $('snd').textContent = T.soundOff;
+
+function rng(seed){ return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+let rs = (Math.random() * 2 ** 31) | 1;
+const rnd = () => { rs ^= rs << 13; rs ^= rs >>> 17; rs ^= rs << 5; return (rs >>> 0) / 4294967296; };
+
+/* ============================================================
+   The things that stand in the room: signed distance fields made
+   of a few primitives, in a local frame with the floor at y = 0.
+   type 0 box (c, half) · 1 capsule (a, b, r) · 2 sphere (c, r)
+   type 3 ring standing upright (c, R, r) · 4 vase (c, height)
+   ============================================================ */
+const box = (cx, cy, cz, hx, hy, hz) => [0, cx, cy, cz, hx, hy, hz, 0];
+const cap = (ax, ay, az, bx, by, bz, r) => [1, ax, ay, az, bx, by, bz, r];
+const SHAPES = {
+  chair:() => [box(0, .45, 0, .25, .03, .25), box(0, .8, -.23, .25, .33, .025),
+    box(.22, .22, .22, .025, .22, .025), box(-.22, .22, .22, .025, .22, .025), box(.22, .22, -.22, .025, .22, .025), box(-.22, .22, -.22, .025, .22, .025)],
+  table:() => [box(0, .7, 0, .5, .03, .32), box(.44, .35, .26, .03, .35, .03), box(-.44, .35, .26, .03, .35, .03), box(.44, .35, -.26, .03, .35, .03), box(-.44, .35, -.26, .03, .35, .03)],
+  vase:() => [[4, 0, 0, 0, .86, 0, 0, 0]],
+  door:() => [box(-.4, .8, 0, .07, .8, .09), box(.4, .8, 0, .07, .8, .09), box(0, 1.55, 0, .47, .07, .09)],
+  stair:() => [0, 1, 2, 3].map(i => box(0, (i + 1) * .12, .36 - i * .22, .38, (i + 1) * .12, .11)),
+  sitter:() => [cap(0, .55, -.05, 0, .92, -.08, .13), [2, 0, 1.13, -.06, 0, 0, 0, .11],
+    cap(.1, .5, -.02, .1, .5, .38, .075), cap(-.1, .5, -.02, -.1, .5, .38, .075),
+    cap(.1, .5, .38, .11, .06, .44, .06), cap(-.1, .5, .38, -.11, .06, .44, .06),
+    cap(.2, .9, -.06, .22, .62, .14, .05), cap(-.2, .9, -.06, -.22, .62, .14, .05),
+    cap(.22, .62, .14, .12, .55, .36, .045), cap(-.22, .62, .14, -.12, .55, .36, .045),
+    box(0, .24, 0, .2, .24, .2)],
+  ball:() => [[2, 0, .32, 0, 0, 0, 0, .32]],
+  ring:() => [[3, 0, .5, 0, .4, 0, 0, .075]]
+};
+const TYPES = Object.keys(SHAPES);
+function vaseR(y){ return .13 + .1 * Math.sin(y * 3.4 + .4); }
+function makeForm(type, seed){
+  const r = rng(seed);
+  const prims = SHAPES[type]();
+  return { type, seed, prims, x:(r() - .5) * .7, z:(r() - .5) * .5, rot:r() * 6.283, s:.95 + r() * .2, on:1 };
+}
+// world → local: undo the turn about y (three's rotation.y), then the scale
+function sdfLocal(prims, x, y, z){
+  let d = 1e3;
+  for(let i = 0; i < prims.length; i++){
+    const P = prims[i]; let e;
+    switch(P[0]){
+      case 0: { const qx = Math.abs(x - P[1]) - P[4], qy = Math.abs(y - P[2]) - P[5], qz = Math.abs(z - P[3]) - P[6];
+        const mx = Math.max(qx, 0), my = Math.max(qy, 0), mz = Math.max(qz, 0);
+        e = Math.sqrt(mx * mx + my * my + mz * mz) + Math.min(Math.max(qx, Math.max(qy, qz)), 0); break; }
+      case 1: { const pax = x - P[1], pay = y - P[2], paz = z - P[3], bax = P[4] - P[1], bay = P[5] - P[2], baz = P[6] - P[3];
+        const h = clamp((pax * bax + pay * bay + paz * baz) / (bax * bax + bay * bay + baz * baz), 0, 1);
+        const dx = pax - bax * h, dy = pay - bay * h, dz = paz - baz * h; e = Math.sqrt(dx * dx + dy * dy + dz * dz) - P[7]; break; }
+      case 2: { const dx = x - P[1], dy = y - P[2], dz = z - P[3]; e = Math.sqrt(dx * dx + dy * dy + dz * dz) - P[7]; break; }
+      case 3: { const qx = x - P[1], qy = y - P[2], qz = z - P[3]; const a = Math.sqrt(qx * qx + qy * qy) - P[4]; e = Math.sqrt(a * a + qz * qz) - P[7]; break; }
+      default: { const qy = y - P[2]; e = Math.max((Math.hypot(x - P[1], z - P[3]) - vaseR(qy)) * .7, Math.max(-qy, qy - P[4])); }
+    }
+    if(e < d) d = e;
+  }
+  return d;
+}
+let F = null, fc = 1, fs = 0, fBound = 1;      // current form, its cos/sin, bounding radius
+function setFormFrame(){ fc = Math.cos(F.rot); fs = Math.sin(F.rot); fBound = 1.35 * F.s; }
+function sdf(x, y, z){
+  const dx = x - F.x, dz = z - F.z;
+  const lx = fc * dx - fs * dz, lz = fs * dx + fc * dz;
+  return sdfLocal(F.prims, lx / F.s, y / F.s, lz / F.s) * F.s;
+}
+const GRAD = [0, 0, 0];
+function grad(x, y, z){
+  const e = .006;
+  const a = sdf(x + e, y - e, z - e), b = sdf(x - e, y - e, z + e), c = sdf(x - e, y + e, z - e), d = sdf(x + e, y + e, z + e);
+  let gx = a - b - c + d, gy = -a - b + c + d, gz = -a + b - c + d;
+  const l = Math.hypot(gx, gy, gz) || 1; GRAD[0] = gx / l; GRAD[1] = gy / l; GRAD[2] = gz / l;
+}
+// points on the surface a coat of dust can reach (not the underside), to tell how much of it is covered
+let samples = new Float32Array(0);
+function makeSamples(){
+  const out = [], r = rng(F.seed ^ 0x2545f491);
+  for(let t = 0; t < 9000 && out.length < 300 * 3; t++){
+    let x = F.x + (r() - .5) * 2.4 * F.s, y = r() * 1.7 * F.s, z = F.z + (r() - .5) * 2.4 * F.s;
+    let d = 0;
+    for(let k = 0; k < 8; k++){ d = sdf(x, y, z); grad(x, y, z); x -= GRAD[0] * d; y -= GRAD[1] * d; z -= GRAD[2] * d; }
+    if(Math.abs(sdf(x, y, z)) < .004 && y > .02 && GRAD[1] > -.35) out.push(x, y, z);
+  }
+  samples = new Float32Array(out);
+}
+
+/* ---------- saved state ---------- */
+let memoryOnly = false;
+let S = (() => {
+  try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if(s && s.v === 1 && Array.isArray(s.eras) && s.eras.length) return s; } catch {}
+  return null;
+})();
+try { localStorage.setItem(KEY + ':probe', '1'); localStorage.removeItem(KEY + ':probe'); } catch { memoryOnly = true; }
+const fresh = !S;
+function pickType(prev){
+  const recent = prev.slice(-3).map(e => e.type);
+  const pool = TYPES.filter(t => !recent.includes(t));
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+if(!S) S = { v:1, eras:[{ type:pickType([]), seed:(Math.random() * 2 ** 31) | 0 }], left:[], dust:'', t:Date.now() };
+
+/* ---------- renderer ---------- */
+const stage = $('stage');
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ antialias:false, powerPreference:'high-performance' }); }
+catch { stage.remove(); const f = document.createElement('p'); f.className = 'fail'; f.textContent = T.fail; document.body.append(f); throw new Error('no webgl'); }
+renderer.setClearColor(0x030303, 1);
+renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+stage.append(renderer.domElement);
+const small = Math.min(screen.width, screen.height) < 820;
+const Q = coarse && small ? { n:14000, glint:.3, maxPixels:1.5e6, shadowSteps:14 }
+        : coarse ? { n:22000, glint:.3, maxPixels:2.2e6, shadowSteps:18 }
+        : { n:30000, glint:.3, maxPixels:2.6e6, shadowSteps:24 };
+const N = Q.n, NG = Math.floor(N * Q.glint), NM = N - NG;
+
+const scene = new THREE.Scene();
+const FOV = 34;
+const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 40);
+const ORB = { az:0.6, el:0.3, r:5.4, target:new THREE.Vector3(0, .72, 0), azV:0 };
+const BX = 1.75, TOP = 2.6, LCOL = new THREE.Color(1.0, 0.93, 0.84);
+const ERA_TINT = [[1, .96, .9], [.86, .88, .9], [.98, .84, .72], [.8, .84, .93], [.96, .86, .88], [.9, .92, .8]];
+
+const U = {
+  uTime:{ value:0 }, uLight:{ value:new THREE.Vector3(0, 1.2, .8) }, uLCol:{ value:LCOL }, uLPow:{ value:0 }, uFallK:{ value:2.2 },
+  uProj:{ value:1 }, uAper:{ value:.016 }, uFocusD:{ value:5 },
+  uKey:{ value:new THREE.Vector3(.35, 1, .25).normalize() }, uKeyPow:{ value:0 },
+  uPA:{ value:Array.from({ length:12 }, () => new THREE.Vector4()) }, uPB:{ value:Array.from({ length:12 }, () => new THREE.Vector4()) },
+  uPN:{ value:0 }, uForm:{ value:new THREE.Vector4() }, uFormS:{ value:1 }, uFormOn:{ value:0 }
+};
+
+/* ---------- floor, with the shadow of what is not there ---------- */
+const SDF_GLSL = `
+  uniform vec4 uPA[12]; uniform vec4 uPB[12]; uniform int uPN; uniform vec4 uForm; uniform float uFormS, uFormOn;
+  float sdBox(vec3 p, vec3 c, vec3 h){ vec3 q = abs(p - c) - h; return length(max(q, 0.)) + min(max(q.x, max(q.y, q.z)), 0.); }
+  float sdCap(vec3 p, vec3 a, vec3 b, float r){ vec3 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / dot(ba, ba), 0., 1.); return length(pa - ba * h) - r; }
+  float sdf(vec3 w){
+    vec3 d = w - vec3(uForm.x, 0., uForm.y); float c = cos(uForm.w), s = sin(uForm.w);
+    vec3 p = vec3(c * d.x - s * d.z, d.y, s * d.x + c * d.z) / uFormS;
+    float r = 1e3;
+    for(int i = 0; i < 12; i++){
+      if(i >= uPN) break;
+      vec4 A = uPA[i], B = uPB[i]; float t = A.w, e;
+      if(t < .5) e = sdBox(p, A.xyz, B.xyz);
+      else if(t < 1.5) e = sdCap(p, A.xyz, B.xyz, B.w);
+      else if(t < 2.5) e = length(p - A.xyz) - B.w;
+      else if(t < 3.5){ vec3 q = p - A.xyz; e = length(vec2(length(q.xy) - B.x, q.z)) - B.w; }
+      else { vec3 q = p - A.xyz; e = max((length(q.xz) - (.13 + .1 * sin(q.y * 3.4 + .4))) * .7, max(-q.y, q.y - B.x)); }
+      r = min(r, e);
+    }
+    return r * uFormS;
+  }`;
+const floorMat = new THREE.ShaderMaterial({
+  uniforms:U,
+  vertexShader:`varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+  fragmentShader:`
+    precision highp float;
+    varying vec3 vW;
+    uniform vec3 uLight, uLCol; uniform float uLPow, uFallK, uKeyPow;
+    ${SDF_GLSL}
+    float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
+    float shadow(vec3 ro, vec3 rd, float maxT){
+      float res = 1., t = .03;
+      for(int i = 0; i < SH_STEPS; i++){
+        float d = sdf(ro + rd * t);
+        res = min(res, 7. * d / t);
+        t += clamp(d, .02, .3);
+        if(res < .02 || t > maxT) break;
+      }
+      return clamp(res, 0., 1.);
+    }
+    void main(){
+      vec3 L = uLight - vW; float d2 = dot(L, L), dl = sqrt(d2);
+      float fall = uLPow / (1. + d2 * uFallK * .55);
+      float lam = max(L.y / dl, 0.);
+      float mott = n2(vW.xz * 2.3) * .6 + n2(vW.xz * 9.) * .4;
+      float albedo = .1 + mott * .05;
+      float sh = 1.;
+      if(uFormOn > .01 && fall * lam > .01) sh = mix(1., shadow(vW + vec3(0., .002, 0.), L / dl, dl), uFormOn);
+      float ks = 1. / (1. + dot(vW.xz - vec2(.3, -.2), vW.xz - vec2(.3, -.2)) * .25);
+      vec3 c = albedo * (uLCol * fall * lam * sh * 2.2 + vec3(.05, .048, .045) * ks * uKeyPow);
+      c *= 1. - smoothstep(2.4, 5.5, length(vW.xz));
+      gl_FragColor = vec4(c, 1.);
+    }`,
+  defines:{ SH_STEPS:Q.shadowSteps }
+});
+const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(12, 12).rotateX(-Math.PI / 2), floorMat);
+floorMesh.renderOrder = 0;
+scene.add(floorMesh);
+
+/* ---------- the invisible thing: drawn into depth only, so dust behind it is hidden ---------- */
+const occMat = new THREE.MeshBasicMaterial({ colorWrite:false });
+const occ = new THREE.Group(); occ.renderOrder = 1; scene.add(occ);
+function buildOccluder(){
+  occ.clear();
+  for(const P of F.prims){
+    let g;
+    if(P[0] === 0){ g = new THREE.BoxGeometry(P[4] * 2, P[5] * 2, P[6] * 2); g.translate(P[1], P[2], P[3]); }
+    else if(P[0] === 1){
+      const a = new THREE.Vector3(P[1], P[2], P[3]), b = new THREE.Vector3(P[4], P[5], P[6]), len = a.distanceTo(b);
+      g = new THREE.CapsuleGeometry(P[7], len, 4, 10);
+      g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()));
+      g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+    }
+    else if(P[0] === 2){ g = new THREE.SphereGeometry(P[7], 20, 14); g.translate(P[1], P[2], P[3]); }
+    else if(P[0] === 3){ g = new THREE.TorusGeometry(P[4], P[7], 10, 40); g.translate(P[1], P[2], P[3]); }
+    else { const pts = []; for(let k = 0; k <= 24; k++){ const y = P[4] * k / 24; pts.push(new THREE.Vector2(Math.max(.001, vaseR(y)), y)); } g = new THREE.LatheGeometry(pts, 28); g.translate(P[1], P[2], P[3]); }
+    const m = new THREE.Mesh(g, occMat); m.renderOrder = 1; occ.add(m);
+  }
+  occ.position.set(F.x, 0, F.z); occ.rotation.y = F.rot; occ.scale.setScalar(F.s);
+  occ.visible = true;
+  F.prims.forEach((P, i) => {
+    U.uPA.value[i].set(P[1], P[2], P[3], P[0]);
+    if(P[0] === 0) U.uPB.value[i].set(P[4], P[5], P[6], 0);
+    else if(P[0] === 1) U.uPB.value[i].set(P[4], P[5], P[6], P[7]);
+    else if(P[0] === 2) U.uPB.value[i].set(0, 0, 0, P[7]);
+    else if(P[0] === 3) U.uPB.value[i].set(P[4], 0, 0, P[7]);
+    else U.uPB.value[i].set(P[4], 0, 0, 0);
+  });
+  U.uPN.value = F.prims.length;
+  U.uForm.value.set(F.x, F.z, 0, F.rot); U.uFormS.value = F.s;
+}
+
+/* ---------- dust ---------- */
+// state: 0 falling · 1 resting on a thing (era) · 2 on the floor
+const px = new Float32Array(N), py = new Float32Array(N), pz = new Float32Array(N);
+const vx = new Float32Array(N), vy = new Float32Array(N), vz = new Float32Array(N);
+const st = new Uint8Array(N), era = new Int16Array(N), age = new Float32Array(N), inv = new Float32Array(N), ph = new Float32Array(N), kick = new Float32Array(N);
+const R0 = rng(0x51ed27);
+for(let i = 0; i < N; i++){ ph[i] = R0() * 6.283; inv[i] = 1 / (.6 + R0() * R0() * 2); }
+function bodies(from, count, glint){
+  const g = new THREE.BufferGeometry();
+  const seed = new Float32Array(count * 4);
+  for(let j = 0; j < count; j++){
+    seed[j * 4] = glint ? .004 + R0() * .006 : .007 + R0() * R0() * .02;
+    seed[j * 4 + 1] = ph[from + j]; seed[j * 4 + 2] = .3 + R0() * 1.2; seed[j * 4 + 3] = R0();
+  }
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3).setUsage(THREE.DynamicDrawUsage));
+  g.setAttribute('aSeed', new THREE.BufferAttribute(seed, 4));
+  g.setAttribute('aTint', new THREE.BufferAttribute(new Float32Array(count * 4), 4).setUsage(THREE.DynamicDrawUsage));
+  g.setAttribute('aKick', new THREE.BufferAttribute(new Float32Array(count), 1).setUsage(THREE.DynamicDrawUsage));
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 100);
+  return g;
+}
+const VS = `
+  precision highp float;
+  attribute vec4 aSeed, aTint; attribute float aKick;
+  uniform float uTime, uProj, uAper, uFocusD, uLPow, uFallK, uKeyPow;
+  uniform vec3 uLight, uLCol, uKey;
+  varying vec3 vCol; varying float vAlpha, vBlur, vRot, vTilt, vFit;
+  vec3 rot(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v*c + cross(k, v)*s + k*dot(k, v)*(1.-c); }
+  void main(){
+    vec4 mv = modelViewMatrix * vec4(position, 1.);
+    gl_Position = projectionMatrix * mv;
+    float dist = -mv.z;
+    float sz = aSeed.x * uProj / dist;
+    float coc = uAper * uProj * abs(dist - uFocusD) / dist;
+    float s = max(sz, coc);
+    vBlur = smoothstep(sz * .9, sz * 2.6 + 1.5, coc);
+    float pt = s * 1.5 + 1.;
+    gl_PointSize = pt; vFit = pt / max(s, 1.);
+    float still = aTint.w;                                   // 1 when resting: it stops turning
+    float spin = aSeed.y + (1. - still) * uTime * aSeed.z * (.4 + aKick * 4.);
+    vec3 axis = normalize(vec3(sin(aSeed.y * 7.1), cos(aSeed.y * 3.3), sin(aSeed.y * 5.7) * .6));
+    vec3 n = rot(vec3(0., 1., 0.), axis, spin);
+    vec3 toC = normalize(cameraPosition - position);
+    if(dot(n, toC) < 0.) n = -n;
+    vec3 Lv = uLight - position; float d2 = dot(Lv, Lv); vec3 toL = Lv * inversesqrt(d2);
+    float fall = uLPow / (1. + d2 * uFallK);
+    float diff = max(dot(n, toL), 0.);
+    float spec = pow(max(dot(n, normalize(toL + toC)), 0.), GLOSS);
+    float kd = max(dot(n, uKey), 0.), ks = pow(max(dot(n, normalize(uKey + toC)), 0.), GLOSS);
+    vRot = spin * .7; vTilt = max(abs(dot(n, toC)), .2);
+    float area = clamp((sz * sz + 1.) / (s * s + 1.), .04, 1.);
+    vec3 tint = aTint.rgb;
+  #ifdef GLINT
+    vCol = uLCol * tint * (spec * fall * 6. + fall * .1 + ks * uKeyPow * .55) + vec3(1., .6, .35) * aKick * fall * .4;
+    vAlpha = mix(1., area * 1.4, vBlur);
+  #else
+    float tone = .75 + aSeed.w * .5;
+    vCol = vec3(.03, .027, .024) * tone + tint * (uLCol * fall * (.12 + diff * 1.1) * .7 + uLCol * spec * fall * .9 + (kd * (.2 + still * .3) + ks * .45 + still * .05) * uKeyPow) * tone + vec3(1., .55, .3) * aKick * fall * .2;
+    vAlpha = mix(1., clamp(area * 1.8, .05, 1.), vBlur);
+  #endif
+    vAlpha *= 1. - smoothstep(1.2, 1.75, length(position.xz));
+  }`;
+const FS = `
+  precision highp float;
+  varying vec3 vCol; varying float vAlpha, vBlur, vRot, vTilt, vFit;
+  void main(){
+    vec2 p = (gl_PointCoord - .5) * vFit;
+    float c = cos(vRot), s = sin(vRot);
+    vec2 q = vec2(c * p.x - s * p.y, s * p.x + c * p.y); q.y /= vTilt;
+    float sq = 1. - smoothstep(.5 - .08 * vFit, .5, max(abs(q.x), abs(q.y)));
+    float r = length(p);
+    float disc = (1. - smoothstep(.44, .5, r)) * (.85 + .3 * smoothstep(.25, .48, r));
+    float a = mix(sq, disc, vBlur) * vAlpha;
+    if(a < .01) discard;
+  #ifdef GLINT
+    gl_FragColor = vec4(vCol * a, 1.);
+  #else
+    gl_FragColor = vec4(vCol, a);
+  #endif
+  }`;
+const matteMat = new THREE.ShaderMaterial({ uniforms:U, vertexShader:VS, fragmentShader:FS, defines:{ GLOSS:'26.' }, transparent:true, depthWrite:false });
+const glintMat = new THREE.ShaderMaterial({ uniforms:U, vertexShader:VS, fragmentShader:FS, defines:{ GLINT:'', GLOSS:'60.' }, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending });
+const gM = bodies(0, NM, false), gG = bodies(NM, NG, true);
+const pM = new THREE.Points(gM, matteMat), pG = new THREE.Points(gG, glintMat);
+pM.renderOrder = 2; pG.renderOrder = 4;
+scene.add(pM, pG);
+
+/* ---------- the light ---------- */
+const haloMat = new THREE.ShaderMaterial({
+  uniforms:U, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
+  vertexShader:`varying vec2 vU; void main(){ vU = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+  fragmentShader:`precision highp float; varying vec2 vU; uniform vec3 uLCol; uniform float uLPow;
+    void main(){ float r2 = dot(vU, vU); float core = exp(-r2 * 700.) * 3. + exp(-r2 * 110.) * .5; float halo = .14 / (1. + r2 * 28.) * (1. - smoothstep(.55, 1., r2));
+      gl_FragColor = vec4(uLCol * (core + halo) * uLPow, 1.); }`
+});
+const halo = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.6), haloMat);
+halo.renderOrder = 3; scene.add(halo);
+const Lt = { p:new THREE.Vector3(.3, 1.1, .9), v:new THREE.Vector3(), t:new THREE.Vector3(.3, 1.1, .9), anchor:new THREE.Vector3(.3, 1.1, .9), input:-1e9, pow:0 };
+
+/* ---------- dust colour, written when a body changes state ---------- */
+const tintM = gM.attributes.aTint.array, tintG = gG.attributes.aTint.array;
+let tintDirty = true, curEra = 0;
+function paint(i){
+  const a = i < NM ? tintM : tintG, o = (i < NM ? i : i - NM) * 4;
+  let c, still = 1, k = 1;
+  if(st[i] === 0){ c = ERA_TINT[curEra % ERA_TINT.length]; still = 0; k = .7; }
+  else if(st[i] === 2){ c = [.7, .68, .66]; k = .6; }
+  else { const old = curEra - era[i]; c = ERA_TINT[era[i] % ERA_TINT.length]; k = old ? Math.max(.6, 1.3 * Math.pow(.84, old)) : 1.35; }
+  a[o] = c[0] * k; a[o + 1] = c[1] * k; a[o + 2] = c[2] * k; a[o + 3] = still;
+  tintDirty = true;
+}
+function spawnTop(i){
+  const a = rnd() * 6.283, r = BX * Math.sqrt(rnd());
+  st[i] = 0; px[i] = Math.cos(a) * r; pz[i] = Math.sin(a) * r; py[i] = TOP + rnd() * .4;
+  vx[i] = vy[i] = vz[i] = 0; paint(i);
+}
+
+/* ---------- eras ---------- */
+let coverage = 0, leaving = 0, toldGather = false;
+function startEra(){
+  curEra = S.eras.length - 1;
+  const E = S.eras[curEra];
+  F = makeForm(E.type, E.seed); setFormFrame();
+  buildOccluder(); makeSamples();
+  U.uFormOn.value = 1;
+  for(let i = 0; i < N; i++) paint(i);
+  $('era').textContent = T.era(curEra + 1);
+  coverage = 0; toldGather = false;
+}
+const occGrid = { cell:.03, nx:0, ny:0, nz:0, a:null };
+const COAT = 8;   // bodies needed around a point of the surface before it counts as coated
+function measure(){
+  const g = occGrid, c = g.cell;
+  if(!g.a){ g.nx = Math.ceil(BX * 2 / c) + 2; g.ny = Math.ceil(TOP / c) + 2; g.nz = g.nx; g.a = new Uint8Array(g.nx * g.ny * g.nz); }
+  g.a.fill(0);
+  for(let i = 0; i < N; i++){
+    if(st[i] !== 1 || era[i] !== curEra) continue;
+    const ix = ((px[i] + BX) / c) | 0, iy = (py[i] / c) | 0, iz = ((pz[i] + BX) / c) | 0;
+    if(ix < 0 || iy < 0 || iz < 0 || ix >= g.nx || iy >= g.ny || iz >= g.nz) continue;
+    const k = (iy * g.nz + iz) * g.nx + ix; if(g.a[k] < 255) g.a[k]++;
+  }
+  let hit = 0; const ns = samples.length / 3;
+  for(let s = 0; s < ns; s++){
+    const ix = ((samples[s * 3] + BX) / c) | 0, iy = (samples[s * 3 + 1] / c) | 0, iz = ((samples[s * 3 + 2] + BX) / c) | 0;
+    let n = 0;
+    for(let dy = -1; dy <= 1; dy++) for(let dz = -1; dz <= 1; dz++) for(let dx = -1; dx <= 1; dx++){
+      const X = ix + dx, Y = iy + dy, Z = iz + dz;
+      if(X >= 0 && Y >= 0 && Z >= 0 && X < g.nx && Y < g.ny && Z < g.nz) n += g.a[(Y * g.nz + Z) * g.nx + X];
+    }
+    if(n >= COAT) hit++;
+  }
+  coverage = ns ? hit / ns : 0;
+}
+const GOAL = .58, STICK = .2;
+function leave(){
+  leaving = 7;
+  const name = NAMES[F.type];
+  S.left.push(T.line(name));
+  say(T.left(name), 9);
+  renderLog(); chime();
+}
+function nextEra(){
+  S.eras.push({ type:pickType(S.eras), seed:(Math.random() * 2 ** 31) | 0 });
+  startEra(); save();
+  say(T.enter, 6);
+}
+
+/* ---------- camera and pointer ---------- */
+const V = { w:1, h:1 };
+function resize(){
+  const w = stage.clientWidth || innerWidth, h = stage.clientHeight || innerHeight;
+  V.w = w; V.h = h;
+  const dpr = Math.min(devicePixelRatio || 1, 2, Math.max(.75, Math.sqrt(Q.maxPixels / (w * h))));
+  renderer.setPixelRatio(dpr); renderer.setSize(w, h, false);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+  const tan = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+  ORB.r = Math.max(5.2, 2.05 / (tan * camera.aspect));
+  U.uProj.value = (h * dpr) / (2 * tan);
+}
+function placeCamera(){
+  const t = ORB.target;
+  camera.position.set(t.x + Math.sin(ORB.az) * Math.cos(ORB.el) * ORB.r, t.y + Math.sin(ORB.el) * ORB.r, t.z + Math.cos(ORB.az) * Math.cos(ORB.el) * ORB.r);
+  camera.lookAt(t);
+}
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), plane = new THREE.Plane(), hit = new THREE.Vector3(), camDir = new THREE.Vector3();
+function clampLight(v){ v.x = clamp(v.x, -BX, BX); v.z = clamp(v.z, -BX, BX); v.y = clamp(v.y, .1, TOP - .1); return v; }
+function aimScreen(cx, cy){
+  const r = stage.getBoundingClientRect();
+  ndc.set((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height * 2 - 1));
+  ray.setFromCamera(ndc, camera);
+  camera.getWorldDirection(camDir);
+  plane.setFromNormalAndCoplanarPoint(camDir, Lt.t);
+  if(ray.ray.intersectPlane(plane, hit)){ Lt.t.copy(clampLight(hit)); touched(); }
+}
+function aimDepth(d){ camera.getWorldDirection(camDir); Lt.t.addScaledVector(camDir, d); clampLight(Lt.t); touched(); }
+function touched(){ Lt.input = now; Lt.anchor.copy(Lt.t); }
+const pts = new Map(); let orbiting = false, last2 = null;
+stage.addEventListener('pointerdown', e => {
+  stage.setPointerCapture?.(e.pointerId); pts.set(e.pointerId, { x:e.clientX, y:e.clientY, type:e.pointerType });
+  if(AC && soundOn) AC.resume?.();
+  if(e.pointerType === 'mouse'){ orbiting = true; stage.classList.add('orbiting'); }
+  else if(pts.size === 1) aimScreen(e.clientX, e.clientY - 60);
+  if(pts.size === 2) last2 = null;
+});
+stage.addEventListener('pointermove', e => {
+  const p = pts.get(e.pointerId);
+  if(e.pointerType === 'mouse'){
+    if(orbiting && p){ ORB.az -= (e.clientX - p.x) * .006; ORB.el = clamp(ORB.el + (e.clientY - p.y) * .004, .05, 1.1); p.x = e.clientX; p.y = e.clientY; Lt.input = now; }
+    else aimScreen(e.clientX, e.clientY);
+    return;
+  }
+  if(!p) return;
+  p.x = e.clientX; p.y = e.clientY;
+  if(pts.size === 1) aimScreen(e.clientX, e.clientY - 60);
+  else if(pts.size === 2){
+    const [a, b] = [...pts.values()];
+    const cur = { mx:(a.x + b.x) / 2, my:(a.y + b.y) / 2, d:Math.hypot(a.x - b.x, a.y - b.y) };
+    if(last2){ ORB.az -= (cur.mx - last2.mx) * .008; ORB.el = clamp(ORB.el + (cur.my - last2.my) * .005, .05, 1.1); aimDepth(-(cur.d - last2.d) * .008); }
+    last2 = cur; Lt.input = now;
+  }
+});
+const up = e => { pts.delete(e.pointerId); if(e.pointerType === 'mouse'){ orbiting = false; stage.classList.remove('orbiting'); } last2 = null; };
+stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
+stage.addEventListener('wheel', e => { e.preventDefault(); aimDepth(clamp(e.deltaY, -120, 120) * .004); }, { passive:false });
+stage.addEventListener('keydown', e => {
+  camera.getWorldDirection(camDir);
+  const right = new THREE.Vector3().crossVectors(camDir, camera.up).normalize(), upv = new THREE.Vector3().crossVectors(right, camDir).normalize();
+  const k = { ArrowLeft:[-1, 0], ArrowRight:[1, 0], ArrowUp:[0, 1], ArrowDown:[0, -1] }[e.key];
+  if(k && !e.shiftKey){ e.preventDefault(); Lt.t.addScaledVector(right, k[0] * .12).addScaledVector(upv, k[1] * .12); clampLight(Lt.t); touched(); }
+  else if(k && e.shiftKey){ e.preventDefault(); if(k[0]) ORB.az -= k[0] * .12; if(k[1]) aimDepth(-k[1] * .15); }
+  if(e.key === 'R' && e.shiftKey && e.altKey){ try { localStorage.removeItem(KEY); } catch {} location.reload(); }
+});
+
+/* ---------- words ---------- */
+let sayTimer = 0;
+function say(html, sec = 0){ const el = $('say'); el.classList.remove('dim'); el.innerHTML = html; clearTimeout(sayTimer); if(sec) sayTimer = setTimeout(() => el.classList.add('dim'), sec * 1000); }
+function renderLog(){
+  const ol = $('logl'); ol.textContent = '';
+  if(!S.left.length){ const p = document.createElement('p'); p.textContent = T.none; ol.append(p); return; }
+  S.left.forEach((l, i) => { const li = document.createElement('li'), n = document.createElement('span'); n.textContent = String(i + 1).padStart(2, '0'); li.append(n, document.createTextNode(l)); ol.append(li); });
+}
+$('logb').addEventListener('click', () => { const p = $('logp'), open = p.hidden; p.hidden = !open; $('logb').setAttribute('aria-expanded', String(open)); });
+addEventListener('pointerdown', e => { const p = $('logp'); if(!p.hidden && !p.contains(e.target) && e.target !== $('logb')){ p.hidden = true; $('logb').setAttribute('aria-expanded', 'false'); } });
+
+/* ---------- sound: dust brushed off, and a low bell when something leaves ---------- */
+let AC = null, rustle = null, soundOn = false;
+$('snd').addEventListener('click', () => {
+  soundOn = !soundOn;
+  if(soundOn && !AC){
+    try {
+      AC = new (window.AudioContext || window.webkitAudioContext)();
+      const master = AC.createGain(); master.gain.value = .9; master.connect(AC.destination);
+      const buf = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate), d = buf.getChannelData(0);
+      for(let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      const src = AC.createBufferSource(); src.buffer = buf; src.loop = true;
+      const bp = AC.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2800; bp.Q.value = .7;
+      const g = AC.createGain(); g.gain.value = 0;
+      src.connect(bp); bp.connect(g); g.connect(master); src.start();
+      rustle = { g, bp, master };
+    } catch { soundOn = false; }
+  }
+  if(AC){ AC.resume?.(); rustle.master.gain.setTargetAtTime(soundOn ? .9 : 0, AC.currentTime, .08); }
+  $('snd').textContent = soundOn ? T.soundOn : T.soundOff; $('snd').setAttribute('aria-pressed', String(soundOn));
+});
+function chime(){
+  if(!AC || !soundOn) return;
+  const t = AC.currentTime;
+  [196, 293.7, 392, 587.3].forEach((f, k) => {
+    const o = AC.createOscillator(), g = AC.createGain();
+    o.type = 'sine'; o.frequency.value = f;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.07 / (k + 1), t + .03 + k * .08); g.gain.exponentialRampToValueAtTime(.0001, t + 5);
+    o.connect(g); g.connect(rustle.master); o.start(t); o.stop(t + 5.1);
+  });
+}
+
+/* ---------- save: every body, quantised ---------- */
+function save(){
+  if(memoryOnly) return;
+  const b = new Uint8Array(N * 9);
+  const dv = new DataView(b.buffer);
+  for(let i = 0; i < N; i++){
+    const o = i * 9;
+    dv.setInt16(o, Math.round(px[i] * 8000)); dv.setInt16(o + 2, Math.round(py[i] * 8000)); dv.setInt16(o + 4, Math.round(pz[i] * 8000));
+    b[o + 6] = st[i]; dv.setInt16(o + 7, era[i]);
+  }
+  let s = ''; for(let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192));
+  S.dust = btoa(s); S.n = N; S.t = Date.now();
+  try { localStorage.setItem(KEY, JSON.stringify(S)); }
+  catch { memoryOnly = true; say(T.noSave); }
+}
+function restore(){
+  if(!S.dust || S.n !== N) return false;
+  try {
+    const s = atob(S.dust); if(s.length !== N * 9) return false;
+    const b = new Uint8Array(s.length); for(let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
+    const dv = new DataView(b.buffer);
+    for(let i = 0; i < N; i++){
+      const o = i * 9;
+      px[i] = dv.getInt16(o) / 8000; py[i] = dv.getInt16(o + 2) / 8000; pz[i] = dv.getInt16(o + 4) / 8000;
+      st[i] = b[o + 6] > 2 ? 0 : b[o + 6]; era[i] = dv.getInt16(o + 7);
+    }
+    return true;
+  } catch { return false; }
+}
+
+/* ---------- physics ---------- */
+let now = performance.now() / 1000, last = now, time = 0, stepMs = 0, energy = 0, freeCount = 0, sinceMeasure = 0;
+const floorQ = new Int32Array(N); let qHead = 0, qTail = 0;   // bodies on the floor, in the order they landed
+const qPush = i => { floorQ[qTail % N] = i; qTail++; };
+function respawn(dt){
+  // keep about two fifths of the dust in the air: the oldest dust on the floor is lifted again,
+  // and when the floor is bare, the oldest shells give some up
+  let need = Math.min(N * .42 - freeCount, N * .05 * dt);
+  while(need > 0 && qHead < qTail){
+    const i = floorQ[qHead % N]; qHead++;
+    if(st[i] !== 2) continue;
+    if(age[i] < 5){ qHead--; break; }
+    spawnTop(i); freeCount++; need--;
+  }
+  for(let tries = 0; need > 0 && tries < 400; tries++){
+    const i = (rnd() * N) | 0;
+    if(st[i] === 1 && era[i] < curEra - 1){ spawnTop(i); freeCount++; need--; }
+  }
+}
+function step(dt){
+  const t0 = performance.now();
+  time += dt; U.uTime.value = time;
+  const idle = now - Lt.input > 4 && !pts.size;
+  if(idle && !reduced){
+    const t = time * .16;
+    Lt.t.set(clamp(Lt.anchor.x * .6 + Math.sin(t * 1.3) * 1.1, -BX, BX), clamp(1.8 + Math.sin(t * .9) * .3, .25, 2.3), clamp(Lt.anchor.z * .6 + Math.cos(t * 1.1) * 1.0, -BX, BX));
+    ORB.az += dt * .035;
+  }
+  // the light: spring-damper toward its aim
+  const k = 30, c = 2 * .65 * Math.sqrt(k);
+  Lt.v.x += ((Lt.t.x - Lt.p.x) * k - Lt.v.x * c) * dt; Lt.v.y += ((Lt.t.y - Lt.p.y) * k - Lt.v.y * c) * dt; Lt.v.z += ((Lt.t.z - Lt.p.z) * k - Lt.v.z * c) * dt;
+  Lt.p.addScaledVector(Lt.v, dt);
+  Lt.pow = Math.min(1, Lt.pow + dt * .5);
+  U.uLight.value.copy(Lt.p); U.uLPow.value = Lt.pow; U.uKeyPow.value = Lt.pow;
+  placeCamera();
+  halo.position.copy(Lt.p); halo.quaternion.copy(camera.quaternion);
+  U.uFocusD.value = camera.position.distanceTo(Lt.p);
+
+  const gather = idle ? .6 : 1.6;
+  const lx = Lt.p.x, ly = Lt.p.y, lz = Lt.p.z, lvx = Lt.v.x, lvy = Lt.v.y, lvz = Lt.v.z;
+  const R = .3, R2 = R * R, RANGE = 1.15, RANGE2 = RANGE * RANGE;
+  const fx = F.x, fz = F.z, fb2 = fBound * fBound, formOn = leaving === 0;
+  const drag = 1 - Math.exp(-2.4 * dt), kdec = Math.exp(-1.3 * dt);
+  const posM = gM.attributes.position.array, posG = gG.attributes.position.array;
+  const kM = gM.attributes.aKick.array, kG = gG.attributes.aKick.array;
+  let e = 0;
+  for(let i = 0; i < N; i++){
+    let x = px[i], y = py[i], z = pz[i];
+    const dx = x - lx, dy = y - ly, dz = z - lz, d2 = dx * dx + dy * dy + dz * dz;
+    const s = st[i];
+    if(s !== 0){
+      // resting dust: lifted by the light's edge; older shells crumble with time
+      if(d2 < R2 * 1.1){
+        const r = Math.sqrt(d2) + 1e-4;
+        st[i] = 0; freeCount++; vx[i] = dx / r * 1.1 + lvx * .4; vy[i] = dy / r * 1.1 + .35 + lvy * .4; vz[i] = dz / r * 1.1 + lvz * .4;
+        kick[i] = 1; e += 1; paint(i);
+      } else if(s === 1 && era[i] < curEra && rnd() < dt * .0012 * (curEra - era[i]) ** 1.6){
+        st[i] = 0; freeCount++; vx[i] = vy[i] = vz[i] = 0; paint(i);
+      } else if(s === 2) age[i] += dt;
+    }
+    if(st[i] === 0){
+      const m = inv[i];
+      // the air: slow curling drift and a steady fall
+      const ax = Math.sin(y * 1.9 + time * .23 + ph[i]) * .07 + Math.sin(z * 1.3 - time * .17) * .05;
+      const az = Math.cos(y * 1.7 - time * .19 + ph[i] * 1.3) * .07 + Math.cos(x * 1.4 + time * .13) * .05;
+      vx[i] += (ax - vx[i]) * drag; vy[i] += (-.16 * (.6 + .4 / m) - vy[i]) * drag; vz[i] += (az - vz[i]) * drag;
+      if(d2 < RANGE2){
+        const r = Math.sqrt(d2) + 1e-4, ux = dx / r, uy = dy / r, uz = dz / r;
+        if(r < R){
+          const pen = R - r;
+          vx[i] += (ux * pen * 70 + lvx * 2) * m * dt; vy[i] += (uy * pen * 70 + lvy * 2) * m * dt; vz[i] += (uz * pen * 70 + lvz * 2) * m * dt;
+          const kk = pen / R; if(kk > kick[i]){ e += kk - kick[i]; kick[i] = kk; }
+        } else {
+          // gathered toward the light, and turned around it
+          const g = (1 - r / RANGE) * gather * m;
+          vx[i] += (-ux * g - uz * g * 1.4) * dt; vy[i] += -uy * g * dt; vz[i] += (-uz * g + ux * g * 1.4) * dt;
+        }
+      }
+      x += vx[i] * dt; y += vy[i] * dt; z += vz[i] * dt;
+      // touching the thing in the room
+      if(formOn){
+        const ex = x - fx, ez = z - fz;
+        if(ex * ex + ez * ez < fb2 && y < 1.9){
+          const d = sdf(x, y, z);
+          if(d < .12){
+            grad(x, y, z);
+            const pull = (.12 - d) * 1.2;
+            vx[i] -= GRAD[0] * pull * dt; vy[i] -= GRAD[1] * pull * dt; vz[i] -= GRAD[2] * pull * dt;
+            if(d < .012){
+              if(rnd() < STICK){
+                const sink = d - rnd() * .012;
+                x -= GRAD[0] * sink; y -= GRAD[1] * sink; z -= GRAD[2] * sink;
+                st[i] = 1; era[i] = curEra; freeCount--; paint(i);
+              } else {
+                // most of it does not hold: it slides off and falls on
+                const out = .012 - d; x += GRAD[0] * out; y += GRAD[1] * out; z += GRAD[2] * out;
+                const vn = vx[i] * GRAD[0] + vy[i] * GRAD[1] + vz[i] * GRAD[2];
+                if(vn < 0){ vx[i] -= GRAD[0] * vn * 1.3; vy[i] -= GRAD[1] * vn * 1.3; vz[i] -= GRAD[2] * vn * 1.3; }
+              }
+            }
+          }
+        }
+      }
+      if(st[i] === 0){
+        if(y < .004){ y = .002 + rnd() * .004; st[i] = 2; age[i] = 0; freeCount--; qPush(i); paint(i); }
+        if(x * x + z * z > BX * BX){ x *= -.97; z *= -.97; }
+        if(y > TOP + .6) y = TOP + .6;
+      }
+      px[i] = x; py[i] = y; pz[i] = z;
+    }
+    kick[i] *= kdec;
+    if(i < NM){ const o = i * 3; posM[o] = x; posM[o + 1] = y; posM[o + 2] = z; kM[i] = kick[i]; }
+    else { const j = i - NM, o = j * 3; posG[o] = x; posG[o + 1] = y; posG[o + 2] = z; kG[j] = kick[i]; }
+  }
+  respawn(dt);
+  for(const g of [gM, gG]){ g.attributes.position.needsUpdate = true; g.attributes.aKick.needsUpdate = true; if(tintDirty) g.attributes.aTint.needsUpdate = true; }
+  tintDirty = false;
+  energy = energy * Math.exp(-6 * dt) + e;
+  if(rustle && soundOn){ rustle.g.gain.setTargetAtTime(Math.min(.5, energy / (N * .003)) * .55, AC.currentTime, .05); }
+
+  // how much of the thing is coated
+  sinceMeasure += dt;
+  if(leaving > 0){
+    leaving -= dt;
+    U.uFormOn.value = Math.max(0, leaving - 5) / 2;
+    if(U.uFormOn.value <= 0) occ.visible = false;
+    if(leaving <= 0){ leaving = 0; nextEra(); }
+  } else if(sinceMeasure > .5){
+    sinceMeasure = 0; measure();
+    if(!toldGather && coverage > .14 && !S.left.length){ toldGather = true; say(T.gather, 8); }
+    if(coverage >= GOAL) leave();
+  }
+  stepMs = stepMs * .9 + (performance.now() - t0) * .1;
+}
+let raf = 0, saveT = 0;
+function frame(){
+  now = performance.now() / 1000;
+  const dt = Math.min(1 / 30, Math.max(0, now - last)); last = now;
+  step(dt);
+  renderer.render(scene, camera);
+  saveT += dt; if(saveT > 12){ saveT = 0; save(); }
+  raf = requestAnimationFrame(frame);
+}
+
+/* ---------- grain ---------- */
+(() => {
+  const c = document.createElement('canvas'); c.width = c.height = 160;
+  const x = c.getContext('2d'), im = x.createImageData(160, 160);
+  for(let i = 0; i < im.data.length; i += 4){ const v = Math.random() * 255; im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 255; }
+  x.putImageData(im, 0, 0);
+  $('grain').style.backgroundImage = `url(${c.toDataURL()})`;
+})();
+
+/* ---------- start ---------- */
+resize();
+startEra();
+if(!restore()){ for(let i = 0; i < N; i++){ spawnTop(i); if(rnd() < .42) py[i] = rnd() * TOP; else { py[i] = .002 + rnd() * .004; st[i] = 2; } } }
+freeCount = 0;
+for(let i = 0; i < N; i++){ if(st[i] === 0) freeCount++; else if(st[i] === 2){ age[i] = 10; qPush(i); } paint(i); }
+measure();
+placeCamera();
+renderLog();
+if(memoryOnly) say(T.noSave);
+else if(fresh) say(coarse ? T.firstTouch : T.first, 12);
+else say(Date.now() - (S.t || 0) > 3600e3 ? T.back : T.enter, 6);
+addEventListener('resize', resize);
+addEventListener('pagehide', save);
+document.addEventListener('visibilitychange', () => { if(document.hidden) save(); });
+last = performance.now() / 1000;
+raf = requestAnimationFrame(frame);
+
+// for checking the piece from outside
+window.__strata = {
+  state:() => { let rest = 0, flo = 0; for(let i = 0; i < N; i++){ if(st[i] === 1) rest++; else if(st[i] === 2) flo++; }
+    return { era:curEra + 1, form:F.type, coverage:+coverage.toFixed(3), goal:GOAL, leaving:+leaving.toFixed(2), n:N, free:freeCount, resting:rest, floor:flo, samples:samples.length / 3, stepMs:+stepMs.toFixed(2), left:S.left.length, light:Lt.p.toArray().map(v => +v.toFixed(2)), mem:memoryOnly }; },
+  fast:(sec, mode = 'idle') => {   // run the dust without drawing; mode 'guide' keeps the light circling the thing
+    const dt = 1 / 30;
+    for(let t = 0; t < sec; t += dt){
+      now += dt;
+      if(mode === 'guide'){ const a = time * .7; Lt.t.set(F.x + Math.cos(a) * .75, .4 + .5 * (1 + Math.sin(time * .31)), F.z + Math.sin(a) * .75); Lt.input = now; }
+      step(dt);
+    }
+    return window.__strata.state();
+  },
+  orbit:(az, el) => { ORB.az = az; if(el != null) ORB.el = el; },
+  form:() => ({ x:F.x, z:F.z, type:F.type }),
+  aim:(x, y, z) => { Lt.t.set(x, y, z); clampLight(Lt.t); touched(); },
+  frameMs:async (n = 30) => { const t0 = performance.now(); for(let i = 0; i < n; i++) await new Promise(r => requestAnimationFrame(r)); return (performance.now() - t0) / n; },
+  save
+};
+</script>
+<!--/page-->
+</body>
+</html>
