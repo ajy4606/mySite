@@ -78,6 +78,7 @@ body{background:var(--ground); color:var(--ink); font-family:var(--sans); overfl
   <span>Strata</span><span id="era"></span>
   <span class="sp"></span>
   <button type="button" id="logb" aria-expanded="false" aria-controls="logp"></button>
+  <button type="button" id="keep"></button>
   <button type="button" id="snd" aria-pressed="false"></button>
 </header>
 <section id="logp" hidden><h2 id="logh"></h2><ol id="logl"></ol></section>
@@ -103,7 +104,7 @@ const T = KO ? {
   noSave:'이 브라우저에 저장할 수 없어, 창을 닫으면 진행이 사라집니다.',
   era:n => `지층 ${String(n).padStart(2, '0')}`,
   log:'기록', logh:'방에 있었던 것들', none:'아직 떠난 것이 없습니다.',
-  soundOn:'● 소리', soundOff:'○ 소리',
+  soundOn:'● 소리', soundOff:'○ 소리', keep:'남기기', kept:'지금의 방을 이미지로 남겼습니다.',
   stage:'먼지가 내리는 어두운 방과 작은 빛. 보이지 않는 물체에 먼지가 쌓여 모양이 드러납니다. 포인터나 손가락, 방향키로 빛을 옮기고, 끌어서 방을 돌립니다.',
   fail:'이 브라우저에서는 화면을 그릴 수 없습니다. (WebGL)'
 } : {
@@ -117,7 +118,7 @@ const T = KO ? {
   noSave:'This browser cannot keep anything; progress is lost when the page is closed.',
   era:n => `Stratum ${String(n).padStart(2, '0')}`,
   log:'Record', logh:'What has been in the room', none:'Nothing has left yet.',
-  soundOn:'● Sound', soundOff:'○ Sound',
+  soundOn:'● Sound', soundOff:'○ Sound', keep:'Keep', kept:'The room as it is now was saved as an image.',
   stage:'A dark room where dust falls, and a small light. Dust gathers on an invisible object and shows its shape. Move the light with the pointer, a finger or the arrow keys; drag to turn the room.',
   fail:'This browser cannot draw the piece (WebGL).'
 };
@@ -127,7 +128,7 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const coarse = matchMedia('(pointer: coarse)').matches;
 $('stage').setAttribute('aria-label', T.stage);
-$('logb').textContent = T.log; $('logh').textContent = T.logh; $('snd').textContent = T.soundOff;
+$('logb').textContent = T.log; $('logh').textContent = T.logh; $('snd').textContent = T.soundOff; $('keep').textContent = T.keep;
 
 function rng(seed){ return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 let rs = (Math.random() * 2 ** 31) | 1;
@@ -249,7 +250,7 @@ const ERA_TINT = [[1, .96, .9], [.86, .88, .9], [.98, .84, .72], [.8, .84, .93],
 
 const U = {
   uTime:{ value:0 }, uLight:{ value:new THREE.Vector3(0, 1.2, .8) }, uLCol:{ value:LCOL }, uLPow:{ value:0 }, uFallK:{ value:2.2 },
-  uProj:{ value:1 }, uAper:{ value:.016 }, uFocusD:{ value:5 },
+  uProj:{ value:1 }, uAper:{ value:.016 }, uFocusD:{ value:5 }, uMaxPt:{ value:64 },
   uKey:{ value:new THREE.Vector3(.35, 1, .25).normalize() }, uKeyPow:{ value:0 },
   uPA:{ value:Array.from({ length:12 }, () => new THREE.Vector4()) }, uPB:{ value:Array.from({ length:12 }, () => new THREE.Vector4()) },
   uPN:{ value:0 }, uForm:{ value:new THREE.Vector4() }, uFormS:{ value:1 }, uFormOn:{ value:0 }
@@ -366,13 +367,14 @@ function bodies(from, count, glint){
   g.setAttribute('aSeed', new THREE.BufferAttribute(seed, 4));
   g.setAttribute('aTint', new THREE.BufferAttribute(new Float32Array(count * 4), 4).setUsage(THREE.DynamicDrawUsage));
   g.setAttribute('aKick', new THREE.BufferAttribute(new Float32Array(count), 1).setUsage(THREE.DynamicDrawUsage));
+  g.setAttribute('aNorm', new THREE.BufferAttribute(new Float32Array(count * 3), 3).setUsage(THREE.DynamicDrawUsage));
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 100);
   return g;
 }
 const VS = `
   precision highp float;
-  attribute vec4 aSeed, aTint; attribute float aKick;
-  uniform float uTime, uProj, uAper, uFocusD, uLPow, uFallK, uKeyPow;
+  attribute vec4 aSeed, aTint; attribute float aKick; attribute vec3 aNorm;
+  uniform float uTime, uProj, uAper, uFocusD, uLPow, uFallK, uKeyPow, uMaxPt;
   uniform vec3 uLight, uLCol, uKey;
   varying vec3 vCol; varying float vAlpha, vBlur, vRot, vTilt, vFit;
   vec3 rot(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v*c + cross(k, v)*s + k*dot(k, v)*(1.-c); }
@@ -382,7 +384,7 @@ const VS = `
     float dist = -mv.z;
     float sz = aSeed.x * uProj / dist;
     float coc = uAper * uProj * abs(dist - uFocusD) / dist;
-    float s = max(sz, coc);
+    float s = min(max(sz, coc), uMaxPt);
     vBlur = smoothstep(sz * .9, sz * 2.6 + 1.5, coc);
     float pt = s * 1.5 + 1.;
     gl_PointSize = pt; vFit = pt / max(s, 1.);
@@ -390,6 +392,7 @@ const VS = `
     float spin = aSeed.y + (1. - still) * uTime * aSeed.z * (.4 + aKick * 4.);
     vec3 axis = normalize(vec3(sin(aSeed.y * 7.1), cos(aSeed.y * 3.3), sin(aSeed.y * 5.7) * .6));
     vec3 n = rot(vec3(0., 1., 0.), axis, spin);
+    if(still > .5 && dot(aNorm, aNorm) > .25) n = normalize(aNorm + n * .3);
     vec3 toC = normalize(cameraPosition - position);
     if(dot(n, toC) < 0.) n = -n;
     vec3 Lv = uLight - position; float d2 = dot(Lv, Lv); vec3 toL = Lv * inversesqrt(d2);
@@ -449,7 +452,14 @@ const Lt = { p:new THREE.Vector3(.3, 1.1, .9), v:new THREE.Vector3(), t:new THRE
 
 /* ---------- dust colour, written when a body changes state ---------- */
 const tintM = gM.attributes.aTint.array, tintG = gG.attributes.aTint.array;
-let tintDirty = true, curEra = 0;
+const normM = gM.attributes.aNorm.array, normG = gG.attributes.aNorm.array;
+const nx = new Int8Array(N), ny = new Int8Array(N), nz = new Int8Array(N);   // the surface a body rests on, ×100
+let tintDirty = true, normDirty = true, curEra = 0;
+function lay(i, x, y, z){
+  nx[i] = Math.round(x * 100); ny[i] = Math.round(y * 100); nz[i] = Math.round(z * 100);
+  const a = i < NM ? normM : normG, o = (i < NM ? i : i - NM) * 3;
+  a[o] = x; a[o + 1] = y; a[o + 2] = z; normDirty = true;
+}
 function paint(i){
   const a = i < NM ? tintM : tintG, o = (i < NM ? i : i - NM) * 4;
   let c, still = 1, k = 1;
@@ -520,7 +530,7 @@ const V = { w:1, h:1 };
 function resize(){
   const w = stage.clientWidth || innerWidth, h = stage.clientHeight || innerHeight;
   V.w = w; V.h = h;
-  const dpr = Math.min(devicePixelRatio || 1, 2, Math.max(.75, Math.sqrt(Q.maxPixels / (w * h))));
+  const dpr = Math.max(.5, Math.min(devicePixelRatio || 1, 2, Math.max(.75, Math.sqrt(Q.maxPixels / (w * h)))) * QL.scale);
   renderer.setPixelRatio(dpr); renderer.setSize(w, h, false);
   camera.aspect = w / h; camera.updateProjectionMatrix();
   const tan = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
@@ -592,6 +602,23 @@ function renderLog(){
 $('logb').addEventListener('click', () => { const p = $('logp'), open = p.hidden; p.hidden = !open; $('logb').setAttribute('aria-expanded', String(open)); });
 addEventListener('pointerdown', e => { const p = $('logp'); if(!p.hidden && !p.contains(e.target) && e.target !== $('logb')){ p.hidden = true; $('logb').setAttribute('aria-expanded', 'false'); } });
 
+$('keep').addEventListener('click', () => {
+  // draw once at full resolution, whatever the quality level, and read the picture in the same task
+  const kp = Math.min(2, 4096 / V.w, 4096 / V.h), max = U.uMaxPt.value;
+  renderer.setPixelRatio(kp); renderer.setSize(V.w, V.h, false);
+  U.uProj.value = (V.h * kp) / (2 * Math.tan(THREE.MathUtils.degToRad(FOV / 2))); U.uMaxPt.value = 64 * kp;
+  renderer.render(scene, camera);
+  const canvas = renderer.domElement;
+  canvas.toBlob(b => {
+    if(!b) return;
+    const a = document.createElement('a'); a.href = URL.createObjectURL(b);
+    a.download = `strata-${String(curEra + 1).padStart(2, '0')}.png`;
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    say(T.kept, 4);
+  }, 'image/png');
+  U.uMaxPt.value = max; resize();
+});
+
 /* ---------- sound: dust brushed off, and a low bell when something leaves ---------- */
 let AC = null, rustle = null, soundOn = false;
 $('snd').addEventListener('click', () => {
@@ -623,34 +650,40 @@ function chime(){
   });
 }
 
-/* ---------- save: every body, quantised ---------- */
+/* ---------- save: only the dust resting on things; the air and the floor are made fresh ---------- */
+const REC = 11;
 function save(){
   if(memoryOnly) return;
-  const b = new Uint8Array(N * 9);
-  const dv = new DataView(b.buffer);
-  for(let i = 0; i < N; i++){
-    const o = i * 9;
+  let m = 0; for(let i = 0; i < N; i++) if(st[i] === 1) m++;
+  const b = new Uint8Array(m * REC), dv = new DataView(b.buffer);
+  for(let i = 0, o = 0; i < N; i++){
+    if(st[i] !== 1) continue;
     dv.setInt16(o, Math.round(px[i] * 8000)); dv.setInt16(o + 2, Math.round(py[i] * 8000)); dv.setInt16(o + 4, Math.round(pz[i] * 8000));
-    b[o + 6] = st[i]; dv.setInt16(o + 7, era[i]);
+    dv.setInt16(o + 6, era[i]); dv.setInt8(o + 8, nx[i]); dv.setInt8(o + 9, ny[i]); dv.setInt8(o + 10, nz[i]);
+    o += REC;
   }
-  let s = ''; for(let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192));
-  S.dust = btoa(s); S.n = N; S.t = Date.now();
+  let str = ''; for(let i = 0; i < b.length; i += 8192) str += String.fromCharCode.apply(null, b.subarray(i, i + 8192));
+  delete S.dust;
+  S.rest = btoa(str); S.t = Date.now();
   try { localStorage.setItem(KEY, JSON.stringify(S)); }
   catch { memoryOnly = true; say(T.noSave); }
 }
 function restore(){
-  if(!S.dust || S.n !== N) return false;
+  let m = 0;
   try {
-    const s = atob(S.dust); if(s.length !== N * 9) return false;
-    const b = new Uint8Array(s.length); for(let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
+    const str = S.rest ? atob(S.rest) : '';
+    const b = new Uint8Array(str.length); for(let i = 0; i < str.length; i++) b[i] = str.charCodeAt(i);
     const dv = new DataView(b.buffer);
-    for(let i = 0; i < N; i++){
-      const o = i * 9;
+    m = Math.min(Math.floor(b.length / REC), Math.floor(N * .7));
+    for(let i = 0; i < m; i++){
+      const o = i * REC;
       px[i] = dv.getInt16(o) / 8000; py[i] = dv.getInt16(o + 2) / 8000; pz[i] = dv.getInt16(o + 4) / 8000;
-      st[i] = b[o + 6] > 2 ? 0 : b[o + 6]; era[i] = dv.getInt16(o + 7);
+      era[i] = Math.min(dv.getInt16(o + 6), S.eras.length - 1); st[i] = 1;
+      lay(i, dv.getInt8(o + 8) / 100, dv.getInt8(o + 9) / 100, dv.getInt8(o + 10) / 100);
     }
-    return true;
-  } catch { return false; }
+  } catch { m = 0; }
+  // the rest: about two fifths in the air, the others already down
+  for(let i = m; i < N; i++){ spawnTop(i); if(rnd() < .42) py[i] = rnd() * TOP; else { py[i] = .002 + rnd() * .004; st[i] = 2; lay(i, 0, 1, 0); } }
 }
 
 /* ---------- physics ---------- */
@@ -745,7 +778,7 @@ function step(dt){
               if(rnd() < STICK){
                 const sink = d - rnd() * .012;
                 x -= GRAD[0] * sink; y -= GRAD[1] * sink; z -= GRAD[2] * sink;
-                st[i] = 1; era[i] = curEra; freeCount--; paint(i);
+                st[i] = 1; era[i] = curEra; freeCount--; lay(i, GRAD[0], GRAD[1], GRAD[2]); paint(i);
               } else {
                 // most of it does not hold: it slides off and falls on
                 const out = .012 - d; x += GRAD[0] * out; y += GRAD[1] * out; z += GRAD[2] * out;
@@ -757,7 +790,7 @@ function step(dt){
         }
       }
       if(st[i] === 0){
-        if(y < .004){ y = .002 + rnd() * .004; st[i] = 2; age[i] = 0; freeCount--; qPush(i); paint(i); }
+        if(y < .004){ y = .002 + rnd() * .004; st[i] = 2; age[i] = 0; freeCount--; qPush(i); lay(i, 0, 1, 0); paint(i); }
         if(x * x + z * z > BX * BX){ x *= -.97; z *= -.97; }
         if(y > TOP + .6) y = TOP + .6;
       }
@@ -768,8 +801,8 @@ function step(dt){
     else { const j = i - NM, o = j * 3; posG[o] = x; posG[o + 1] = y; posG[o + 2] = z; kG[j] = kick[i]; }
   }
   respawn(dt);
-  for(const g of [gM, gG]){ g.attributes.position.needsUpdate = true; g.attributes.aKick.needsUpdate = true; if(tintDirty) g.attributes.aTint.needsUpdate = true; }
-  tintDirty = false;
+  for(const g of [gM, gG]){ g.attributes.position.needsUpdate = true; g.attributes.aKick.needsUpdate = true; if(tintDirty) g.attributes.aTint.needsUpdate = true; if(normDirty) g.attributes.aNorm.needsUpdate = true; }
+  tintDirty = normDirty = false;
   energy = energy * Math.exp(-6 * dt) + e;
   if(rustle && soundOn){ rustle.g.gain.setTargetAtTime(Math.min(.5, energy / (N * .003)) * .55, AC.currentTime, .05); }
 
@@ -788,9 +821,20 @@ function step(dt){
   stepMs = stepMs * .9 + (performance.now() - t0) * .1;
 }
 let raf = 0, saveT = 0;
+const QL = { level:0, scale:1, avg:1 / 60, t:0 };
+const LEVELS = [[1, 64], [.8, 64], [.66, 40], [.66, 26], [.55, 18]];
+function adapt(real){
+  QL.avg += (real - QL.avg) * .05; QL.t += real;
+  if(QL.t < 4 || document.hidden) return;
+  if(QL.t > 6 && QL.avg > 1 / 38 && QL.level < LEVELS.length - 1){
+    QL.level++; QL.t = 3; [QL.scale, U.uMaxPt.value] = LEVELS[QL.level]; resize();
+  }
+}
 function frame(){
   now = performance.now() / 1000;
-  const dt = Math.min(1 / 30, Math.max(0, now - last)); last = now;
+  const real = Math.max(0, now - last);
+  const dt = Math.min(1 / 30, real); last = now;
+  if(real < .25) adapt(real);
   step(dt);
   renderer.render(scene, camera);
   saveT += dt; if(saveT > 12){ saveT = 0; save(); }
@@ -809,7 +853,7 @@ function frame(){
 /* ---------- start ---------- */
 resize();
 startEra();
-if(!restore()){ for(let i = 0; i < N; i++){ spawnTop(i); if(rnd() < .42) py[i] = rnd() * TOP; else { py[i] = .002 + rnd() * .004; st[i] = 2; } } }
+restore();
 freeCount = 0;
 for(let i = 0; i < N; i++){ if(st[i] === 0) freeCount++; else if(st[i] === 2){ age[i] = 10; qPush(i); } paint(i); }
 measure();
@@ -826,6 +870,8 @@ raf = requestAnimationFrame(frame);
 
 // for checking the piece from outside
 window.__strata = {
+  quality:() => ({ ...QL, maxPt:U.uMaxPt.value, dpr:renderer.getPixelRatio() }),
+  saved:() => (localStorage.getItem(KEY) || '').length,
   state:() => { let rest = 0, flo = 0; for(let i = 0; i < N; i++){ if(st[i] === 1) rest++; else if(st[i] === 2) flo++; }
     return { era:curEra + 1, form:F.type, coverage:+coverage.toFixed(3), goal:GOAL, leaving:+leaving.toFixed(2), n:N, free:freeCount, resting:rest, floor:flo, samples:samples.length / 3, stepMs:+stepMs.toFixed(2), left:S.left.length, light:Lt.p.toArray().map(v => +v.toFixed(2)), mem:memoryOnly }; },
   fast:(sec, mode = 'idle') => {   // run the dust without drawing; mode 'guide' keeps the light circling the thing
