@@ -602,11 +602,12 @@ pM.renderOrder = 2; pG.renderOrder = 4;
 scene.add(pM, pG);
 
 /* ---------- the light ---------- */
+const orbExpression = { glance:new THREE.Vector2(), motion:0, contact:0, release:0, phase:0 };
 const haloMat = new THREE.ShaderMaterial({
-  uniforms:U, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
+  uniforms:{ ...U, uGlance:{value:new THREE.Vector2()} }, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
   vertexShader:`varying vec2 vU; void main(){ vU = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
-  fragmentShader:`precision highp float; varying vec2 vU; uniform vec3 uLCol; uniform float uLPow;
-    void main(){ float r2 = dot(vU, vU); float core = exp(-r2 * 700.) * 3. + exp(-r2 * 110.) * .5; float halo = .14 / (1. + r2 * 28.) * (1. - smoothstep(.55, 1., r2));
+  fragmentShader:`precision highp float; varying vec2 vU; uniform vec3 uLCol; uniform float uLPow; uniform vec2 uGlance;
+    void main(){ float r2 = dot(vU, vU); vec2 nucleus = vU - uGlance; float core = exp(-dot(nucleus,nucleus) * 700.) * 3. + exp(-r2 * 110.) * .5; float halo = .14 / (1. + r2 * 28.) * (1. - smoothstep(.55, 1., r2));
       gl_FragColor = vec4(uLCol * (core + halo) * uLPow, 1.); }`
 });
 const halo = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.6), haloMat);
@@ -1353,6 +1354,30 @@ function respawn(dt){
     if(st[i] === 1 && era[i] < curEra - 1){ spawnTop(i); freeCount++; need--; }
   }
 }
+// The nucleus leads the spring body; its soft edge compresses and relaxes on contact.
+function animateOrb(dt, pressing){
+  const e = orbExpression;
+  if(reduced){ halo.scale.setScalar(1); e.glance.set(0,0); haloMat.uniforms.uGlance.value.set(0,0); U.uLPow.value = Lt.pow; return; }
+  const ease = 1 - Math.exp(-dt * 7);
+  const speed = Math.min(1, Math.hypot(Lt.v.x,Lt.v.z) / 1.8);
+  e.motion += (speed - e.motion) * ease;
+  if(!pressing && e.contact > .25) e.release = Math.max(e.release, e.contact);
+  e.contact += (Number(pressing) - e.contact) * ease;
+  e.release *= Math.exp(-dt * 5);
+  e.phase += dt * (1.28 + e.motion * 1.5);
+  const breath = Math.sin(e.phase) * (.035 + .012 * Math.sin(e.phase * .37));
+  const dust = Math.min(1, energy / (N * .003));
+  const dx = Lt.t.x - Lt.p.x, dz = Lt.t.z - Lt.p.z;
+  const right = Math.cos(ORB.az) * dx - Math.sin(ORB.az) * dz;
+  const up = -Math.sin(ORB.el) * (Math.sin(ORB.az) * dx + Math.cos(ORB.az) * dz);
+  const length = Math.max(.28, Math.hypot(right, up));
+  e.glance.x += (.055 * right / length - e.glance.x) * ease;
+  e.glance.y += (.055 * up / length - e.glance.y) * ease;
+  const size = 1 + breath + .055 * dust - .16 * e.contact + .12 * e.release;
+  const stretch = 1 + .16 * e.motion;
+  halo.scale.set(size * stretch,size / stretch,1);
+  U.uLPow.value = Lt.pow * (1 + breath + .055 * e.contact);
+}
 function step(dt){
   const t0 = performance.now();
   time += dt; U.uTime.value = time;
@@ -1388,17 +1413,20 @@ function step(dt){
   if(Lt.p.y > Lt.h) Lt.h = Lt.p.y;       // resting on top of a thing
   Lt.p.y = clamp(Lt.p.y, GLIDE, HMAX + .2);
   Lt.pow = Math.min(1, Lt.pow + dt * .5);
-  const breath = Math.min(orbSeconds, 1) * Math.sin(orbSeconds * (leaving ? 1.8 : 1.1));
-  const stirred = Math.min(orbSeconds, 1) * Math.min(1, energy / (N * .003));
-  halo.scale.setScalar(1 + breath * .07 + stirred * .055);
-  U.uLight.value.copy(Lt.p); U.uLPow.value = Lt.pow * (1 + breath * .06); U.uKeyPow.value = Lt.pow;
   placeCamera();
+  animateOrb(dt, pressing);
+  U.uLight.value.copy(Lt.p); U.uKeyPow.value = Lt.pow;
   if(F.type === 'frag' && leaving === 0){
     const a = clamp(1 - camera.position.distanceTo(F.eye) / 3.2, 0, 1);   // warmer from a long way off
     align += (a - align) * Math.min(1, dt * 4);
   } else align += (0 - align) * Math.min(1, dt * 2);
   U.uAlign.value = align; hum();
   halo.position.copy(Lt.p); halo.quaternion.copy(camera.quaternion);
+  if(!reduced){
+    const g = orbExpression.glance;
+    halo.rotateZ(Math.atan2(g.y,g.x));
+    haloMat.uniforms.uGlance.value.set(g.length(),0);
+  }
   U.uFocusD.value = camera.position.distanceTo(Lt.p);
 
   // a moving light stirs the air and carries dust; a light held still barely does
