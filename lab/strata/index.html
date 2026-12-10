@@ -84,6 +84,9 @@ body{background:var(--ground); color:var(--ink); font-family:var(--sans); overfl
 #logp li img{display:block; width:100%; max-width:240px; margin:4px 0 2px; border:1px solid var(--line)}
 #logp li .un{color:var(--ink-3)}
 .fail{position:fixed; inset:0; display:grid; place-items:center; padding:24px; text-align:center; color:var(--ink-2); font-size:14px}
+#shadow-test{position:fixed;bottom:max(12px,env(safe-area-inset-bottom));left:max(12px,env(safe-area-inset-left));z-index:10;padding:4px 8px;color:#eee;background:rgba(0,0,0,.85);font:12px/1.4 var(--mono)}
+#shadow-start{min-height:44px;padding:0 8px;font:inherit;color:inherit;background:none;border:1px solid #666;touch-action:manipulation}
+#shadow-result{display:block;white-space:pre-line}
 </style>
 </head>
 <body>
@@ -101,6 +104,7 @@ body{background:var(--ground); color:var(--ink); font-family:var(--sans); overfl
 </header>
 <section id="logp" hidden><h2 id="logh"></h2><details id="compare" hidden><summary id="compareLabel"></summary><div class="pair" id="pair"></div></details><ol id="logl"></ol></section>
 <section id="pickp" hidden><h2 id="pickh"></h2><div id="pickt" class="tabs"></div><ul id="pickl"></ul><p id="pickn"></p></section>
+<div id="shadow-test" hidden><button type="button" id="shadow-start"></button><output id="shadow-result" aria-live="polite"></output></div>
 <p id="say" class="sr" aria-live="polite"></p>
 
 <script type="module">
@@ -457,6 +461,8 @@ scene.add(floorMesh);
 const occMat = new THREE.MeshBasicMaterial({ colorWrite:false });
 const occ = new THREE.Group(); occ.renderOrder = 1; scene.add(occ);
 function buildOccluder(){
+  // Each child owns its geometry. All children share occMat across strata.
+  for(const mesh of occ.children) mesh.geometry.dispose();
   occ.clear();
   for(const P of F.prims){
     let g;
@@ -1508,6 +1514,12 @@ function frame(){
   if(now - boxT > .5){ boxT = now; const [w, h] = boxSize(); if(w !== V.w || h !== V.h) resize(); if(DEBUG) showDebug(); }
   const real = Math.max(0, now - last);
   const dt = Math.min(1 / 30, real); last = now;
+  if(shadowRun){
+    tickShadowRun(now);
+    renderer.render(scene, camera);
+    raf = requestAnimationFrame(frame);
+    return;
+  }
   if(real < .25) adapt(real);
   step(dt);
   renderer.render(scene, camera);
@@ -1516,7 +1528,65 @@ function frame(){
 }
 
 const DEBUG = new URLSearchParams(location.search).has('debug');
-let dbg = null;
+let dbg = null, shadowRun = null;
+const shadowPanel = $('shadow-test'), shadowButton = $('shadow-start'), shadowResult = $('shadow-result');
+const compareLabel = KO ? '공기 그림자 FPS 비교' : 'Compare air shadow FPS';
+const cancelledLabel = KO ? '측정을 취소했습니다.' : 'Test cancelled.';
+function endShadowRun(message){
+  const run = shadowRun;
+  if(!run) return;
+  U.uAirSh.value = run.shadow; air.visible = run.airVisible;
+  shadowRun = null; shadowButton.textContent = compareLabel;
+  shadowResult.textContent = message;
+  last = performance.now() / 1000;
+}
+function tickShadowRun(t){
+  const run = shadowRun;
+  if(!run) return;
+  if(V.w !== run.width || V.h !== run.height || renderer.getPixelRatio() !== run.dpr || document.hidden){
+    endShadowRun(cancelledLabel); return;
+  }
+  if(run.sampleStart === null){
+    if(t - run.start >= 1) run.sampleStart = t;
+    return;
+  }
+  run.frames++;
+  const elapsed = t - run.sampleStart;
+  if(elapsed < 5) return;
+  const fps = run.frames / elapsed;
+  if(run.onFPS === null){
+    run.onFPS = fps; U.uAirSh.value = 0;
+    run.start = t; run.sampleStart = null; run.frames = 0;
+    shadowResult.textContent = KO ? 'OFF 측정 중…' : 'Measuring OFF…';
+  } else {
+    const gain = fps - run.onFPS;
+    endShadowRun(`ON ${run.onFPS.toFixed(1)} FPS · OFF ${fps.toFixed(1)} FPS\nOFF − ON  ${gain >= 0 ? '+' : ''}${gain.toFixed(1)} FPS`);
+  }
+}
+if(DEBUG){
+  shadowPanel.hidden = false; shadowButton.textContent = compareLabel;
+  shadowButton.addEventListener('click', () => {
+    if(shadowRun){ endShadowRun(cancelledLabel); return; }
+    if(U.uFormOn.value < .99 || leaving > 0){
+      shadowResult.textContent = KO ? '다음 사물이 들어온 후 측정해 주세요.' : 'Wait for the next object.';
+      return;
+    }
+    shadowRun = { start:performance.now()/1000, sampleStart:null, frames:0, onFPS:null,
+      shadow:U.uAirSh.value, airVisible:air.visible, width:V.w, height:V.h, dpr:renderer.getPixelRatio() };
+    air.visible = true; U.uAirSh.value = 1;
+    shadowButton.textContent = KO ? '측정 취소' : 'Cancel test';
+    shadowResult.textContent = KO ? '장면 고정 · ON 측정 중…' : 'Scene held · Measuring ON…';
+  });
+  document.addEventListener('visibilitychange', () => { if(document.hidden) endShadowRun(cancelledLabel); });
+  addEventListener('resize', () => endShadowRun(cancelledLabel));
+  // Return control immediately if someone resumes play during a test.
+  document.addEventListener('pointerdown', e => {
+    if(shadowRun && !shadowPanel.contains(e.target)) endShadowRun(cancelledLabel);
+  }, true);
+  document.addEventListener('keydown', e => {
+    if(shadowRun && e.target !== shadowButton) endShadowRun(cancelledLabel);
+  }, true);
+}
 function showDebug(){
   if(!dbg){ dbg = document.createElement('pre'); dbg.style.cssText = 'position:fixed;left:16px;top:56px;margin:0;font:11px/1.4 ui-monospace,monospace;color:#9f9;background:rgba(0,0,0,.6);padding:6px 8px;pointer-events:none;z-index:9'; document.body.append(dbg); }
   const c = renderer.domElement, gl = renderer.getContext(), r = c.getBoundingClientRect();
@@ -1524,6 +1594,7 @@ function showDebug(){
     `box ${V.w}x${V.h}  inner ${innerWidth}x${innerHeight}  vv ${visualViewport ? Math.round(visualViewport.width) + 'x' + Math.round(visualViewport.height) : '-'}`,
     `canvas ${c.width}x${c.height}  css ${Math.round(r.width)}x${Math.round(r.height)}  buffer ${gl.drawingBufferWidth}x${gl.drawingBufferHeight}`,
     `dpr ${devicePixelRatio} -> ${renderer.getPixelRatio().toFixed(2)}  level ${QL.level}  aspect ${camera.aspect.toFixed(3)}`,
+    `geometries ${renderer.info.memory.geometries}`,
     `frame ${(QL.avg * 1000).toFixed(1)}ms  step ${stepMs.toFixed(1)}ms  n ${N}`,
     `stratum ${curEra + 1} ${F.type}${F.moving ? ' moving' : ''}  coverage ${coverage.toFixed(2)} / ${(F.type === 'frag' ? GOAL * .6 : GOAL).toFixed(2)}${F.type === 'frag' ? '  view ' + align.toFixed(2) : ''}`,
     `orb ${orbSeconds ? 'wandering ' + orbSeconds.toFixed(1) + 's' : 'waiting'}`,
