@@ -58,13 +58,21 @@ body{background:var(--ground); color:var(--ink); font-family:var(--sans); overfl
 
 .sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); clip-path:inset(50%); white-space:nowrap}
 
-#logp{position:fixed; right:max(16px, env(safe-area-inset-right)); top:calc(max(14px, env(safe-area-inset-top)) + 34px); width:min(360px, calc(100vw - 32px)); max-height:min(60vh, 520px); overflow:auto;
+#logp,#pickp{position:fixed; right:max(16px, env(safe-area-inset-right)); top:calc(max(14px, env(safe-area-inset-top)) + 34px); width:min(360px, calc(100vw - 32px)); max-height:min(60vh, 520px); overflow:auto;
   background:rgba(8,8,8,.86); -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); border:1px solid var(--line-soft); padding:16px 18px; box-sizing:border-box}
-#logp h2{margin:0 0 12px; font-family:var(--mono); font-weight:400; font-size:var(--t-label); letter-spacing:.08em; text-transform:uppercase; color:var(--ink-3)}
+#logp h2,#pickp h2{margin:0 0 12px; font-family:var(--mono); font-weight:400; font-size:var(--t-label); letter-spacing:.08em; text-transform:uppercase; color:var(--ink-3)}
 #logp ol{margin:0; padding:0; list-style:none; font-family:var(--serif); font-size:15px; line-height:1.7; color:var(--ink-2)}
 #logp li{display:flex; gap:12px}
 #logp li span{font-family:var(--mono); font-size:var(--t-label); color:var(--ink-3); padding-top:4px; min-width:2.2em}
-#logp p{margin:0; font-size:13px; color:var(--ink-3)}
+#logp p,#pickp p{margin:0; font-size:13px; color:var(--ink-3)}
+#pickp .tabs{display:flex; gap:16px; margin:0 0 10px; font-family:var(--mono); font-size:var(--t-label); letter-spacing:.08em; text-transform:uppercase}
+#pickp .tabs button,#pickp ul button{font:inherit; color:var(--ink-3); background:none; border:0; padding:6px 0; cursor:pointer; text-align:left}
+#pickp .tabs button[aria-pressed="true"]{color:var(--ink); border-bottom:1px solid var(--ink-2)}
+#pickp ul{margin:0 0 12px; padding:0; list-style:none; font-family:var(--serif); font-size:15px; line-height:1.5}
+#pickp ul button{color:var(--ink-2); font-size:15px; width:100%}
+#pickp ul button:hover,#pickp ul button[aria-current="true"]{color:var(--ink)}
+#pickp ul button[aria-current="true"]::after{content:' ·'}
+#pickp button:focus-visible{outline:1px solid var(--line); outline-offset:2px}
 #logp li{margin-bottom:10px}
 #logp li img{display:block; width:100%; max-width:240px; margin:4px 0 2px; border:1px solid var(--line)}
 #logp li .un{color:var(--ink-3)}
@@ -78,11 +86,13 @@ body{background:var(--ground); color:var(--ink); font-family:var(--sans); overfl
 <header class="bar">
   <span>Strata</span><span id="era"></span>
   <span class="sp"></span>
+  <button type="button" id="pickb" aria-expanded="false" aria-controls="pickp"></button>
   <button type="button" id="logb" aria-expanded="false" aria-controls="logp"></button>
   <button type="button" id="keep"></button>
   <button type="button" id="snd" aria-pressed="false"></button>
 </header>
 <section id="logp" hidden><h2 id="logh"></h2><ol id="logl"></ol></section>
+<section id="pickp" hidden><h2 id="pickh"></h2><div id="pickt" class="tabs"></div><ul id="pickl"></ul><p id="pickn"></p></section>
 <p id="say" class="sr" aria-live="polite"></p>
 
 <script type="module">
@@ -91,8 +101,10 @@ import * as THREE from '../../assets/vendor/three.module.min.js';
 const KEY = 'strata:v1';
 const KO = (() => { try { const l = localStorage.getItem('ajy-lang-v2'); if(l === 'en' || l === 'ko') return l === 'ko'; } catch {} return true; })();
 const NAMES = KO
-  ? { chair:'의자', table:'탁자', vase:'화병', door:'문틀', stair:'계단', sitter:'앉은 사람', ball:'공', ring:'고리' }
-  : { chair:'a chair', table:'a table', vase:'a vase', door:'a door frame', stair:'a stair', sitter:'someone sitting', ball:'a ball', ring:'a ring' };
+  ? { chair:'의자', table:'탁자', vase:'화병', door:'문틀', stair:'계단', sitter:'앉은 사람', ball:'공', ring:'고리',
+      tree:'크리스마스 트리', snowman:'눈사람', gifts:'선물 상자', sled:'썰매', candles:'촛대', wreath:'리스' }
+  : { chair:'a chair', table:'a table', vase:'a vase', door:'a door frame', stair:'a stair', sitter:'someone sitting', ball:'a ball', ring:'a ring',
+      tree:'a Christmas tree', snowman:'a snowman', gifts:'presents', sled:'a sled', candles:'candles', wreath:'a wreath' };
 const jong = w => { const c = w.charCodeAt(w.length - 1); return c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 !== 0; };
 const T = KO ? {
   first:'포인터로 빛을 바닥 위로 옮깁니다. 끌면 방이 돌고, 휠로 가까이 또는 멀리 봅니다.',
@@ -107,6 +119,9 @@ const T = KO ? {
   era:n => `지층 ${String(n).padStart(2, '0')}`,
   log:'기록', logh:'방에 있었던 것들', none:'아직 떠난 것이 없습니다.', unnamed:'아직 방에 있습니다.',
   soundOn:'● 소리', soundOff:'○ 소리', keep:'남기기', kept:'지금의 방을 이미지로 남겼습니다.',
+  pick:'사물', pickh:'방에 들어올 것', themes:{ winter:'겨울', room:'방' },
+  pickNote:'하나를 고르면 지금 방에 있는 것이 떠나고, 고른 것이 들어옵니다. 그 뒤로는 고른 쪽의 사물들이 찾아옵니다.',
+  picked:n => `${n}${jong(n) ? '이' : '가'} 곧 들어옵니다.`,
   stage:'먼지가 내리는 어두운 방과 작은 빛. 보이지 않는 물체에 먼지가 쌓여 모양이 드러납니다. 포인터나 손가락, 방향키로 빛을 옮기고, 끌어서 방을 돌립니다.',
   fail:'이 브라우저에서는 화면을 그릴 수 없습니다. (WebGL)'
 } : {
@@ -122,6 +137,9 @@ const T = KO ? {
   era:n => `Stratum ${String(n).padStart(2, '0')}`,
   log:'Record', logh:'What has been in the room', none:'Nothing has left yet.', unnamed:'Still in the room.',
   soundOn:'● Sound', soundOff:'○ Sound', keep:'Keep', kept:'The room as it is now was saved as an image.',
+  pick:'Things', pickh:'What comes into the room', themes:{ winter:'Winter', room:'Room' },
+  pickNote:'Choose one and what is in the room now leaves, and that one comes in. After it, things of that kind keep coming.',
+  picked:n => `${n[0].toUpperCase() + n.slice(1)} will come in.`,
   stage:'A dark room where dust falls, and a small light. Dust gathers on an invisible object and shows its shape. Move the light with the pointer, a finger or the arrow keys; drag to turn the room.',
   fail:'This browser cannot draw the piece (WebGL).'
 };
@@ -131,7 +149,7 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const coarse = matchMedia('(pointer: coarse)').matches;
 $('stage').setAttribute('aria-label', T.stage);
-$('logb').textContent = T.log; $('logh').textContent = T.logh; $('snd').textContent = T.soundOff; $('keep').textContent = T.keep;
+$('pickb').textContent = T.pick; $('pickh').textContent = T.pickh; $('pickn').textContent = T.pickNote; $('logb').textContent = T.log; $('logh').textContent = T.logh; $('snd').textContent = T.soundOff; $('keep').textContent = T.keep;
 
 function rng(seed){ return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 let rs = (Math.random() * 2 ** 31) | 1;
@@ -142,9 +160,12 @@ const rnd = () => { rs ^= rs << 13; rs ^= rs >>> 17; rs ^= rs << 5; return (rs >
    of a few primitives, in a local frame with the floor at y = 0.
    type 0 box (c, half) · 1 capsule (a, b, r) · 2 sphere (c, r)
    type 3 ring standing upright (c, R, r) · 4 vase (c, height)
+   type 5 upright cone or cylinder (base centre, height, base r, top r)
    ============================================================ */
 const box = (cx, cy, cz, hx, hy, hz) => [0, cx, cy, cz, hx, hy, hz, 0];
 const cap = (ax, ay, az, bx, by, bz, r) => [1, ax, ay, az, bx, by, bz, r];
+const cone = (cx, y0, cz, h, r1, r2) => [5, cx, y0, cz, h, r1, r2, 0];
+const ball = (cx, cy, cz, r) => [2, cx, cy, cz, 0, 0, 0, r];
 const SHAPES = {
   chair:() => [box(0, .45, 0, .25, .03, .25), box(0, .8, -.23, .25, .33, .025),
     box(.22, .22, .22, .025, .22, .025), box(-.22, .22, .22, .025, .22, .025), box(.22, .22, -.22, .025, .22, .025), box(-.22, .22, -.22, .025, .22, .025)],
@@ -159,8 +180,23 @@ const SHAPES = {
     cap(.22, .62, .14, .12, .55, .36, .045), cap(-.22, .62, .14, -.12, .55, .36, .045),
     box(0, .24, 0, .2, .24, .2)],
   ball:() => [[2, 0, .32, 0, 0, 0, 0, .32]],
-  ring:() => [[3, 0, .5, 0, .4, 0, 0, .075]]
+  ring:() => [[3, 0, .5, 0, .4, 0, 0, .075]],
+  // winter
+  tree:() => [cone(0, 0, 0, .2, .07, .07), cone(0, .14, 0, .5, .54, .14), cone(0, .5, 0, .46, .43, .09), cone(0, .86, 0, .44, .31, .02),
+    ball(0, 1.33, 0, .06), ball(.3, .42, .2, .045), ball(-.22, .78, .22, .04)],
+  snowman:() => [ball(0, .3, 0, .3), ball(0, .76, 0, .21), ball(0, 1.08, 0, .14), cone(0, 1.17, 0, .025, .17, .17), cone(0, 1.17, 0, .2, .1, .1),
+    cap(0, 1.08, .12, 0, 1.06, .27, .025), cap(.17, .8, 0, .44, .98, .04, .018), cap(-.17, .8, 0, -.42, .95, -.06, .018)],
+  gifts:() => [box(0, .24, 0, .28, .24, .28), box(0, .245, 0, .29, .245, .05), box(0, .245, 0, .05, .245, .29),
+    [3, -.07, .54, 0, .07, 0, 0, .024], [3, .07, .54, 0, .07, 0, 0, .024],
+    box(.47, .14, .22, .14, .14, .14), box(.47, .145, .22, .145, .145, .03), box(-.38, .33, -.24, .13, .33, .13), box(-.38, .335, -.24, .03, .335, .135)],
+  sled:() => [cap(-.24, .035, -.52, -.24, .035, .4, .035), cap(-.24, .035, .4, -.24, .24, .58, .035), cap(.24, .035, -.52, .24, .035, .4, .035), cap(.24, .035, .4, .24, .24, .58, .035),
+    box(0, .24, -.04, .3, .045, .44), box(0, .42, -.44, .28, .14, .03), cap(-.24, .035, -.3, -.24, .2, -.3, .03), cap(.24, .035, -.3, .24, .2, -.3, .03), cap(-.24, .035, .22, -.24, .2, .22, .03), cap(.24, .035, .22, .24, .2, .22, .03)],
+  candles:() => [cone(0, 0, 0, .03, .36, .33), cone(-.16, .03, .04, .52, .065, .065), cone(.03, .03, -.08, .78, .07, .07), cone(.18, .03, .08, .36, .06, .06),
+    ball(-.16, .6, .04, .03), ball(.03, .86, -.08, .032), ball(.18, .44, .08, .028)],
+  wreath:() => [[3, 0, .42, 0, .32, 0, 0, .09], ball(-.08, .74, .05, .055), ball(.08, .74, .05, .055), cap(-.03, .72, .06, -.12, .5, .1, .02), cap(.03, .72, .06, .12, .52, .1, .02),
+    cone(0, 0, -.05, .04, .16, .14)]
 };
+const THEMES = { winter:['tree', 'snowman', 'gifts', 'sled', 'candles', 'wreath'], room:['chair', 'table', 'vase', 'door', 'stair', 'sitter', 'ball', 'ring'] };
 const TYPES = Object.keys(SHAPES);
 function vaseR(y){ return .13 + .1 * Math.sin(y * 3.4 + .4); }
 // A stratum seen whole from one place only: twelve short bars hang at different depths along the lines of sight
@@ -217,6 +253,11 @@ function sdfLocal(prims, x, y, z){
         const dx = pax - bax * h, dy = pay - bay * h, dz = paz - baz * h; e = Math.sqrt(dx * dx + dy * dy + dz * dz) - P[7]; break; }
       case 2: { const dx = x - P[1], dy = y - P[2], dz = z - P[3]; e = Math.sqrt(dx * dx + dy * dy + dz * dz) - P[7]; break; }
       case 3: { const qx = x - P[1], qy = y - P[2], qz = z - P[3]; const a = Math.sqrt(qx * qx + qy * qy) - P[4]; e = Math.sqrt(a * a + qz * qz) - P[7]; break; }
+      case 5: { const hh = P[4] / 2, qx = Math.hypot(x - P[1], z - P[3]), qy = y - P[2] - hh, r1 = P[5], r2 = P[6];
+        const cax = qx - Math.min(qx, qy < 0 ? r1 : r2), cay = Math.abs(qy) - hh;
+        const k2x = r2 - r1, k2y = 2 * hh, t = clamp(((r2 - qx) * k2x + (hh - qy) * k2y) / (k2x * k2x + k2y * k2y), 0, 1);
+        const cbx = qx - r2 + k2x * t, cby = qy - hh + k2y * t;
+        e = (cbx < 0 && cay < 0 ? -1 : 1) * Math.sqrt(Math.min(cax * cax + cay * cay, cbx * cbx + cby * cby)); break; }
       default: { const qy = y - P[2]; e = Math.max((Math.hypot(x - P[1], z - P[3]) - vaseR(qy)) * .7, Math.max(-qy, qy - P[4])); }
     }
     if(e < d) d = e;
@@ -277,14 +318,16 @@ try { localStorage.setItem(KEY + ':probe', '1'); localStorage.removeItem(KEY + '
 const fresh = !S;
 function pickType(prev){
   const recent = prev.slice(-3).map(e => e.type);
-  const pool = TYPES.filter(t => !recent.includes(t));
+  const pool = THEMES[S.theme || 'room'].filter(t => !recent.includes(t));
   return pool[Math.floor(Math.random() * pool.length)];
 }
 // The first stratum is always a chair, turned three-quarters to the first view, and the second is someone
 // sitting just where it was: from the front the person's back lies over what is left of the chair's, and only
 // turning the room sets the two apart. After that, whatever comes.
-const FIRST = { type:'chair', x:.04, z:0, rot:1.2, s:1, staged:1 };
-if(!S) S = { v:1, eras:[{ ...FIRST, seed:(Math.random() * 2 ** 31) | 0 }], left:[], dust:'', t:Date.now() };
+// In winter the pair is a tree, and then a snowman standing just where it stood.
+const FIRST = { type:'tree', x:.04, z:0, rot:1.2, s:1, staged:1 };
+const SECOND = { winter:'snowman', room:'sitter' };
+if(!S) S = { v:1, theme:'winter', eras:[{ ...FIRST, seed:(Math.random() * 2 ** 31) | 0 }], left:[], dust:'', t:Date.now() };
 
 /* ---------- renderer ---------- */
 const stage = $('stage');
@@ -335,6 +378,13 @@ const SDF_GLSL = `
       else if(t < 1.5) e = sdCap(p, A.xyz, B.xyz, B.w);
       else if(t < 2.5) e = length(p - A.xyz) - B.w;
       else if(t < 3.5){ vec3 q = p - A.xyz; e = length(vec2(length(q.xy) - B.x, q.z)) - B.w; }
+      else if(t > 4.5){
+        float hh = B.x * .5; vec2 q = vec2(length(p.xz - A.xz), p.y - A.y - hh);
+        vec2 ca = vec2(q.x - min(q.x, q.y < 0. ? B.y : B.z), abs(q.y) - hh);
+        vec2 k2 = vec2(B.z - B.y, 2. * hh);
+        vec2 cb = q - vec2(B.z, hh) + k2 * clamp(dot(vec2(B.z, hh) - q, k2) / dot(k2, k2), 0., 1.);
+        e = (cb.x < 0. && ca.y < 0. ? -1. : 1.) * sqrt(min(dot(ca, ca), dot(cb, cb)));
+      }
       else { vec3 q = p - A.xyz; e = max((length(q.xz) - (.13 + .1 * sin(q.y * 3.4 + .4))) * .7, max(-q.y, q.y - B.x)); }
       r = min(r, e);
     }
@@ -398,6 +448,7 @@ function buildOccluder(){
     }
     else if(P[0] === 2){ g = new THREE.SphereGeometry(P[7], 20, 14); g.translate(P[1], P[2], P[3]); }
     else if(P[0] === 3){ g = new THREE.TorusGeometry(P[4], P[7], 10, 40); g.translate(P[1], P[2], P[3]); }
+    else if(P[0] === 5){ g = new THREE.CylinderGeometry(P[6], P[5], P[4], 28); g.translate(P[1], P[2] + P[4] / 2, P[3]); }
     else { const pts = []; for(let k = 0; k <= 24; k++){ const y = P[4] * k / 24; pts.push(new THREE.Vector2(Math.max(.001, vaseR(y)), y)); } g = new THREE.LatheGeometry(pts, 28); g.translate(P[1], P[2], P[3]); }
     const m = new THREE.Mesh(g, occMat); m.renderOrder = 1; occ.add(m);
   }
@@ -409,6 +460,7 @@ function buildOccluder(){
     else if(P[0] === 1) U.uPB.value[i].set(P[4], P[5], P[6], P[7]);
     else if(P[0] === 2) U.uPB.value[i].set(0, 0, 0, P[7]);
     else if(P[0] === 3) U.uPB.value[i].set(P[4], 0, 0, P[7]);
+    else if(P[0] === 5) U.uPB.value[i].set(P[4], P[5], P[6], 0);
     else U.uPB.value[i].set(P[4], 0, 0, 0);
   });
   U.uPN.value = F.prims.length;
@@ -563,6 +615,7 @@ const airMat = new THREE.ShaderMaterial({
         occl = mix(1., shadow(p, L / dl, dl), uFormOn);
       }
       float a = uAir * uLPow * I * exp(-h * 1.6) * occl * .025;   // close round the light; the room stays dark
+      a += uAir * uLPow * (1. - exp(-min(tmax, 14.) * .06)) * .012 * (.6 + .4 * smoothstep(-.4, .3, d.y));   // and a far haze
       a += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5) / 255.;   // no banding
       gl_FragColor = vec4(uLCol * max(a, 0.), 1.);
     }`,
@@ -750,6 +803,12 @@ function announce(){
 }
 function leave(){
   leaving = 7; U.uFlash.value = 1;
+  // as it goes it breathes out: a part of its coat lifts off and drifts, the rest stays as the shell
+  for(let i = 0; i < N; i++){
+    if(st[i] !== 1 || era[i] !== curEra || ghost[i] || rnd() > .3) continue;
+    const dx = px[i] - F.x, dz = pz[i] - F.z, r = Math.hypot(dx, dz) + 1e-3, sp = .25 + rnd() * .45;
+    st[i] = 0; freeCount++; vx[i] = dx / r * sp; vz[i] = dz / r * sp; vy[i] = .15 + rnd() * .5; kick[i] = .9; paint(i);
+  }
   const E = S.eras[curEra], name = NAMES[F.type];
   // one line per stratum, in its own place, however often the page was left and opened again on the way
   if(S.left.length === curEra) S.left.push(F.type === 'frag' ? T.lineFrag : E.moving ? T.lineMoving(name) : T.line(name));
@@ -762,7 +821,9 @@ function nextEra(){
   const P = S.eras[S.eras.length - 1], seed = (Math.random() * 2 ** 31) | 0, n = S.eras.length, r = Math.random();
   // after the pair: one seen whole from one place only, then one that moves; later, now and then, either again
   const frag = () => ({ type:'frag', seed, view:[ORB.az + Math.PI * (.75 + Math.random() * .5), .22 + Math.random() * .4, +ORB.r.toFixed(3)] });
-  S.eras.push(P.staged === 1 ? { type:'sitter', x:P.x, z:P.z, rot:P.rot, s:P.s, staged:2, seed }
+  const chosen = S.pick; delete S.pick;
+  S.eras.push(chosen ? { type:chosen, seed }
+    : P.staged === 1 ? { type:SECOND[S.theme || 'room'] || 'sitter', x:P.x, z:P.z, rot:P.rot, s:P.s, staged:2, seed }
     : n === 2 || (n > 4 && r < .2 && P.type !== 'frag') ? frag()
     : n === 3 || (n > 4 && r < .45 && !P.moving) ? { type:pickType(S.eras), seed, moving:1 }
     : { type:pickType(S.eras), seed });
@@ -888,7 +949,37 @@ function renderLog(){
     b.append(t); li.append(n, b); ol.append(li);
   }
 }
-$('logb').addEventListener('click', () => { $('logb').classList.remove('new'); const p = $('logp'), open = p.hidden; p.hidden = !open; $('logb').setAttribute('aria-expanded', String(open)); });
+$('logb').addEventListener('click', () => { $('logb').classList.remove('new'); const p = $('logp'), open = p.hidden; p.hidden = !open; $('logb').setAttribute('aria-expanded', String(open)); if(open){ $('pickp').hidden = true; $('pickb').setAttribute('aria-expanded', 'false'); } });
+let pickTheme = S.theme || 'room';
+function renderPick(){
+  const tb = $('pickt'); tb.textContent = '';
+  for(const th of Object.keys(THEMES)){
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = T.themes[th];
+    b.setAttribute('aria-pressed', String(th === pickTheme));
+    b.addEventListener('click', () => { pickTheme = th; renderPick(); });
+    tb.append(b);
+  }
+  const ul = $('pickl'); ul.textContent = '';
+  for(const t of THEMES[pickTheme]){
+    const li = document.createElement('li'), b = document.createElement('button'); b.type = 'button';
+    b.textContent = NAMES[t]; if(S.pick === t) b.setAttribute('aria-current', 'true');
+    b.addEventListener('click', () => choose(t));
+    li.append(b); ul.append(li);
+  }
+}
+function choose(t){
+  S.pick = t; S.theme = pickTheme;
+  // what is in the room now leaves at once; if it is already going, the chosen one simply comes next
+  if(ready === 0 && leaving === 0){ leave(); say(T.picked(NAMES[t]), 6); }
+  else { save(); say(T.picked(NAMES[t]), 6); }
+  renderPick();
+  $('pickp').hidden = true; $('pickb').setAttribute('aria-expanded', 'false');
+}
+$('pickb').addEventListener('click', () => {
+  const p = $('pickp'), open = p.hidden; p.hidden = !open; $('pickb').setAttribute('aria-expanded', String(open));
+  if(open){ pickTheme = S.theme || 'room'; renderPick(); $('logp').hidden = true; $('logb').setAttribute('aria-expanded', 'false'); }
+});
+addEventListener('pointerdown', e => { const p = $('pickp'); if(!p.hidden && !p.contains(e.target) && e.target !== $('pickb')){ p.hidden = true; $('pickb').setAttribute('aria-expanded', 'false'); } });
 addEventListener('pointerdown', e => { const p = $('logp'); if(!p.hidden && !p.contains(e.target) && e.target !== $('logb')){ p.hidden = true; $('logb').setAttribute('aria-expanded', 'false'); } });
 
 $('keep').addEventListener('click', () => {
