@@ -852,6 +852,8 @@ function measure(){
   coverage = ns ? hit / ns : 0;
 }
 const GOAL = .5, STICK = .3;
+// dust the visitor's own light carries holds better than what the wandering light carries: a hand is quicker than waiting
+let HAND = 1.5, handStick = 1;
 let cueKind = '', cueButton, cueTimeout;
 function clearCue(){
   clearTimeout(cueTimeout);
@@ -1423,6 +1425,7 @@ function step(dt){
   const t0 = performance.now();
   time += dt; U.uTime.value = time;
   steerIdleOrb(dt);
+  handStick = orbSeconds ? 1 : HAND;
   if(F.moving && leaving === 0 && ready === 0) movePose(dt);
   // the light: spring-damper toward its aim
   const k = 30, c = 2 * .65 * Math.sqrt(k);
@@ -1547,7 +1550,7 @@ function step(dt){
             if(d < .012){
               // dust brought by the light holds, best beside dust already holding, so a line grows from its end;
               // dust that only fell almost never does, so what changes on a thing is the visitor's doing
-              if(vin < -.04 && rnd() < STICK * (time - warmT[i] < 4 ? (coatNear(x, y, z) ? 1.7 : .75) : .05) && ((x - lx) ** 2 + (z - lz) ** 2 > NEAR2 * 2 || rnd() > linger)){   // nothing holds in the air right over the light
+              if(vin < -.04 && rnd() < STICK * (time - warmT[i] < 4 ? (coatNear(x, y, z) ? 1.7 : .75) * handStick : .05) && ((x - lx) ** 2 + (z - lz) ** 2 > NEAR2 * 2 || rnd() > linger)){   // nothing holds in the air right over the light
                 const sink = d - rnd() * .012;
                 x -= GRAD[0] * sink; y -= GRAD[1] * sink; z -= GRAD[2] * sink;
                 if(time - lastSweep < 2 && warmT[i] >= lastSweep - .35 && d2 < RANGE2) markDust(x,y,z);
@@ -1598,7 +1601,7 @@ function step(dt){
     if(!toldGather && coverage > .14 && !S.left.length){ toldGather = true; say(T.gather, 8); }
     // A watched room can tell its own story; a hand taking over restores the normal coat goal.
     // ...but only once the thing has shown itself well enough to be seen
-    const unattended = orbSeconds >= 60 && coverage >= goal * .7;
+    const unattended = orbSeconds >= 90 && coverage >= goal * .7;
     if(F.type === 'frag'){
       if(!orbSeconds && everTouched && !S.arcHint && !cueKind && $('logp').hidden && $('pickp').hidden && openArc()){
         S.arcHint = true;
