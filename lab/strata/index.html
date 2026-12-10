@@ -721,6 +721,7 @@ function movePose(dt){
 /* ---------- eras ---------- */
 let coverage = 0, leaving = 0, toldGather = false, align = 0, alignHold = 0, ready = 0;
 function startEra(){
+  resetIdle();
   curEra = S.eras.length - 1;
   const E = S.eras[curEra];
   F = makeForm(E); setFormFrame();
@@ -844,7 +845,7 @@ function announce(){
   // shown enough: from now on it will leave, whatever happens to its coat. It holds still a while, new dust
   // falls straight through it, and there is time to choose a last view, or keep a picture
   ready = 8; U.uFlash.value = .35; bell(); say(T.ready, 6);
-  if(curEra === 0 && F.type === 'tree' && !S.shots?.[0]) showCue('keep', T.ready, $('keep'), 8000);
+  if(everTouched && curEra === 0 && F.type === 'tree' && !S.shots?.[0]) showCue('keep', T.ready, $('keep'), 8000);
 }
 function leave(){
   clearCue();
@@ -884,7 +885,7 @@ function nextEra(){
     : { type:pickType(S.eras), seed });
   startEra(); arrive(); seedEdge(); save(); thud();
   say(T.enter, 6);
-  if(S.eras[curEra].staged === 2 && F.type === 'snowman'){
+  if(everTouched && S.eras[curEra].staged === 2 && F.type === 'snowman'){
     showCue('turn', turnHint());
   }
 }
@@ -940,19 +941,53 @@ function aimScreen(cx, cy){
   if(ray.ray.intersectPlane(glidePlane, hit)){ Lt.t.copy(clampLight(hit)); touched(); }
 }
 let firstHand = -1;
-function touched(){ if(cueKind === 'light') clearCue(); Lt.input = now; Lt.anchor.copy(Lt.t); if(!everTouched) firstHand = now; everTouched = true; }
+function touched(){ resetIdle(); if(cueKind === 'light') clearCue(); Lt.input = now; Lt.anchor.copy(Lt.t); if(!everTouched) firstHand = now; everTouched = true; }
 // turning or zooming the room is taking hold of it too: the room stops showing itself and keeps that view
-function looked(){ if(['light','turn','circle'].includes(cueKind)) clearCue(); Lt.input = now; if(!everTouched) firstHand = now; everTouched = true; }
-let everTouched = false, demoT = 0;
+function looked(){ resetIdle(); if(['light','turn','circle'].includes(cueKind)) clearCue(); Lt.input = now; if(!everTouched) firstHand = now; everTouched = true; }
+let everTouched = false;
+let idleSeconds = 0, orbSeconds = 0;
+function resetIdle(){
+  idleSeconds = 0; orbSeconds = 0;
+}
+function steerIdleOrb(dt){
+  if(reduced || document.hidden || pts.size || !$('pickp').hidden || !$('logp').hidden){
+    resetIdle(); return;
+  }
+  idleSeconds += dt;
+  // Give a hand-composed view a longer hold than a newly opened room.
+  if(idleSeconds < (everTouched ? 45 : 12)) return;
+  orbSeconds += dt;
+  const angle = orbSeconds * .29 + F.rot;
+  const cycle = orbSeconds % 18;
+  // Approach the edge, hover there, then sweep a wider arc through the falling dust.
+  let radius = .74 + .14 * Math.cos(angle * 1.7);
+  if(cycle < 5) radius *= 1 - .32 * Math.sin(Math.PI * cycle / 5);
+  if(ready > 0) radius = 1.02;
+  if(leaving > 0) radius = 1.26;
+  const approach = 1 - Math.exp(-dt * (leaving > 0 ? 2.2 : 1.25));
+  Lt.t.x += (F.x + radius * Math.cos(angle) - Lt.t.x) * approach;
+  Lt.t.z += (F.z + radius * Math.sin(angle) - Lt.t.z) * approach;
+  clampLight(Lt.t);
+  if(F.type === 'frag' && orbSeconds > 24 && !ready && !leaving){
+    const view = S.eras[curEra].view;
+    const delta = view[0] - ORB.az;
+    const glide = 1 - Math.exp(-dt * .18);
+    ORB.az += Math.atan2(Math.sin(delta), Math.cos(delta)) * glide;
+    ORB.el += (view[1] - ORB.el) * glide;
+    setZoom(ORB.zoom + (F.eyeR / ORB.r - ORB.zoom) * glide);
+  }
+}
+
 // Touch: one finger carries the light. Once a second finger comes down the gesture
 // belongs to the room alone until every finger is lifted: the light goes back to where
 // it was before the first finger touched, and stays there.
 const pts = new Map(); let orbiting = false, last2 = null, twoHand = false, lastMouse = null;
 const beforeTouch = { t:new THREE.Vector3(), anchor:new THREE.Vector3() };
 stage.addEventListener('pointerdown', e => {
+  resetIdle();
   stage.setPointerCapture?.(e.pointerId); pts.set(e.pointerId, { x:e.clientX, y:e.clientY, type:e.pointerType });
   if(AC && soundOn) AC.resume?.();
-  if(e.pointerType === 'mouse'){ orbiting = true; stage.classList.add('orbiting'); return; }
+  if(e.pointerType === 'mouse'){ looked(); orbiting = true; stage.classList.add('orbiting'); return; }
   if(pts.size === 1 && !twoHand){ beforeTouch.t.copy(Lt.t); beforeTouch.anchor.copy(Lt.anchor); aimScreen(e.clientX, e.clientY - 60); }
   else if(pts.size >= 2){
     if(!twoHand){ twoHand = true; Lt.t.copy(beforeTouch.t); Lt.anchor.copy(beforeTouch.anchor); }
@@ -965,8 +1000,8 @@ stage.addEventListener('pointermove', e => {
     if(orbiting && p){ ORB.az -= (e.clientX - p.x) * .006; ORB.el = clamp(ORB.el + (e.clientY - p.y) * .004, .05, 1.1); p.x = e.clientX; p.y = e.clientY; looked(); }
     else {
       // a browser sends a move when the page opens under a resting mouse; only a real move takes the light
-      if(!lastMouse){ lastMouse = [e.clientX, e.clientY]; return; }
-      if(!everTouched && Math.hypot(e.clientX - lastMouse[0], e.clientY - lastMouse[1]) < 4) return;
+      if(!lastMouse){ lastMouse = [e.clientX, e.clientY]; if(!orbSeconds) return; }
+      if(!everTouched && !orbSeconds && Math.hypot(e.clientX - lastMouse[0], e.clientY - lastMouse[1]) < 4) return;
       lastMouse = [e.clientX, e.clientY]; aimScreen(e.clientX, e.clientY);
     }
     return;
@@ -1095,6 +1130,7 @@ addEventListener('pointerdown', e => { const p = $('pickp'); if(!p.hidden && !p.
 addEventListener('pointerdown', e => { const p = $('logp'); if(!p.hidden && !p.contains(e.target) && e.target !== $('logb')){ p.hidden = true; $('logb').setAttribute('aria-expanded', 'false'); } });
 
 $('keep').addEventListener('click', () => {
+  looked();
   // draw once at full resolution, whatever the quality level, and read the picture in the same task
   const kp = Math.min(2, 4096 / V.w, 4096 / V.h), max = U.uMaxPt.value;
   renderer.setPixelRatio(kp); renderer.setSize(V.w, V.h, false);
@@ -1267,28 +1303,7 @@ function respawn(dt){
 function step(dt){
   const t0 = performance.now();
   time += dt; U.uTime.value = time;
-  // before anyone takes the light, the room shows itself; once someone has, the light and the view stay
-  // where they were left, for as long as they are watched, and only a long-abandoned room wakes again
-  const quiet = now - Lt.input;
-  // the very first thing waits for the visitor: no light moving by itself, no turning room, so the first change
-  // in the dust is plainly theirs. Later, an untouched room shows itself
-  const firstThing = curEra === 0 && !S.left.length;
-  const showing = !reduced && !pts.size && (everTouched ? quiet > 150 : !firstThing);
-  if(showing){
-    // round the thing at a little distance, so the swept dust meets it; every so often go right up to it and
-    // stay, so the edge it was building gives way. Left to itself, the room never finishes a thing
-    demoT += dt;
-    const cyc = demoT % 20;
-    if(cyc > 14){
-      Lt.t.set(F.x, GLIDE, F.z);   // the thing pushes it back out to its edge, where it stays
-    } else {
-      // most of the way there, it keeps its distance: only a visitor's hand finishes a thing
-      const a = demoT * .32, rr = (coverage > GOAL * .8 ? 1.9 : .85) + Math.sin(demoT * .41) * .2;
-      Lt.t.set(F.x + Math.cos(a) * rr, GLIDE, F.z + Math.sin(a) * rr);
-    }
-    clampLight(Lt.t);
-  }
-  if(showing) ORB.az += dt * .03;
+  steerIdleOrb(dt);
   if(F.moving && leaving === 0 && ready === 0) movePose(dt);
   // the light: spring-damper toward its aim
   const k = 30, c = 2 * .65 * Math.sqrt(k);
@@ -1320,7 +1335,10 @@ function step(dt){
   if(Lt.p.y > Lt.h) Lt.h = Lt.p.y;       // resting on top of a thing
   Lt.p.y = clamp(Lt.p.y, GLIDE, HMAX + .2);
   Lt.pow = Math.min(1, Lt.pow + dt * .5);
-  U.uLight.value.copy(Lt.p); U.uLPow.value = Lt.pow; U.uKeyPow.value = Lt.pow;
+  const breath = Math.min(orbSeconds, 1) * Math.sin(orbSeconds * (leaving ? 1.8 : 1.1));
+  const stirred = Math.min(orbSeconds, 1) * Math.min(1, energy / (N * .003));
+  halo.scale.setScalar(1 + breath * .07 + stirred * .055);
+  U.uLight.value.copy(Lt.p); U.uLPow.value = Lt.pow * (1 + breath * .06); U.uKeyPow.value = Lt.pow;
   placeCamera();
   if(F.type === 'frag' && leaving === 0){
     const a = clamp(1 - camera.position.distanceTo(F.eye) / 3.2, 0, 1);   // warmer from a long way off
@@ -1331,8 +1349,8 @@ function step(dt){
   U.uFocusD.value = camera.position.distanceTo(Lt.p);
 
   // a moving light stirs the air and carries dust; a light held still barely does
-  // before the first hand on the first thing the light rests: it touches no dust at all
-  const resting = !everTouched && curEra === 0 && !S.left.length;
+  // Keep the first sweep quiet until the visitor or the orb takes the light.
+  const resting = !everTouched && !orbSeconds && curEra === 0 && !S.left.length;
   const calm = 1 - .8 * (Lt.still || 0), gather = 1.6 * calm, LIFT = (1.5 + Math.min(1.2, Math.hypot(Lt.v.x, Lt.v.z) * 1.2)) * calm;
   const lx = Lt.p.x, ly = Lt.p.y, lz = Lt.p.z, lvx = Lt.v.x, lvy = Lt.v.y, lvz = Lt.v.z;
   // a little way off, the light gathers dust onto the thing; right up close it undoes the coat it made
@@ -1451,13 +1469,15 @@ function step(dt){
     const goal = F.type === 'frag' ? GOAL * .6 : GOAL;
     U.uCoat.value = Math.min(1, coverage / goal);
     if(!toldGather && coverage > .14 && !S.left.length){ toldGather = true; say(T.gather, 8); }
+    // A watched room can tell its own story; a hand taking over restores the normal coat goal.
+    const unattended = orbSeconds >= 60;
     if(F.type === 'frag'){
-      if(coverage >= goal && align < .86 && !S.circleHint && !document.hidden && $('pickp').hidden && $('logp').hidden){
+      if(!orbSeconds && coverage >= goal && align < .86 && !S.circleHint && !document.hidden && $('pickp').hidden && $('logp').hidden){
         S.circleHint = true; showCue('circle', turnHint()); save();
       }
       // shown enough, and seen from its one place for a moment: then it is complete
-      if(coverage >= goal && align > .86){ alignHold += .5; if(alignHold >= 1.5) announce(); } else alignHold = 0;
-    } else if(coverage >= GOAL) announce();
+      if((coverage >= goal || unattended) && align > .86){ alignHold += .5; if(alignHold >= 1.5) announce(); } else alignHold = 0;
+    } else if(coverage >= GOAL || unattended) announce();
   }
   stepMs = stepMs * .9 + (performance.now() - t0) * .1;
 }
@@ -1495,6 +1515,7 @@ function showDebug(){
     `dpr ${devicePixelRatio} -> ${renderer.getPixelRatio().toFixed(2)}  level ${QL.level}  aspect ${camera.aspect.toFixed(3)}`,
     `frame ${(QL.avg * 1000).toFixed(1)}ms  step ${stepMs.toFixed(1)}ms  n ${N}`,
     `stratum ${curEra + 1} ${F.type}${F.moving ? ' moving' : ''}  coverage ${coverage.toFixed(2)} / ${(F.type === 'frag' ? GOAL * .6 : GOAL).toFixed(2)}${F.type === 'frag' ? '  view ' + align.toFixed(2) : ''}`,
+    `orb ${orbSeconds ? 'wandering ' + orbSeconds.toFixed(1) + 's' : 'waiting'}`,
     `hand ${everTouched ? Math.round(now - firstHand) + 's since first' : 'not yet'}  leaving ${ready > 0 ? 'announced, ' + ready.toFixed(1) + 's' : leaving > 0 ? 'now' : 'no'}`
   ].join('\n');
 }
