@@ -776,19 +776,34 @@ function seedEdge(){
   let j = 0;
   for(const [, k] of near.slice(0, Math.max(6, Math.round(ns / 12)))){
     const sx = samples[k * 3], sy = samples[k * 3 + 1], sz = samples[k * 3 + 2];
-    for(let c = 0; c < 9; c++){
-      // borrow dust lying far out on the floor
-      let i = -1;
-      for(let t = 0; t < 60; t++){ const q = (rnd() * N) | 0; if(st[q] === 2 && Math.hypot(px[q] - F.x, pz[q] - F.z) > Math.min(fBound, 1.2) + .4){ i = q; break; } }
-      if(i < 0) return;
-      let x = sx + (rnd() - .5) * .05, y = sy + (rnd() - .5) * .05, z = sz + (rnd() - .5) * .05;
-      for(let it = 0; it < 4; it++){ const d = sdf(x, y, z); grad(x, y, z); x -= GRAD[0] * d; y -= GRAD[1] * d; z -= GRAD[2] * d; }
-      grad(x, y, z);
-      px[i] = x; py[i] = y; pz[i] = z; vx[i] = vy[i] = vz[i] = 0;
-      st[i] = 1; era[i] = curEra; ghost[i] = 0; lay(i, GRAD[0], GRAD[1], GRAD[2]); kick[i] = .5 + rnd() * .4; paint(i); j++;
-    }
+    j += coatPatch(sx, sy, sz, 9);
   }
   return j;
+}
+function coatPatch(sx, sy, sz, count){
+  let j = 0;
+  for(let c = 0; c < count; c++){
+    // borrow dust lying far out on the floor
+    let i = -1;
+    for(let t = 0; t < 60; t++){ const q = (rnd() * N) | 0; if(st[q] === 2 && Math.hypot(px[q] - F.x, pz[q] - F.z) > Math.min(fBound, 1.2) + .4){ i = q; break; } }
+    if(i < 0) break;
+    let x = sx + (rnd() - .5) * .05, y = sy + (rnd() - .5) * .05, z = sz + (rnd() - .5) * .05;
+    for(let it = 0; it < 4; it++){ const d = sdf(x, y, z); grad(x, y, z); x -= GRAD[0] * d; y -= GRAD[1] * d; z -= GRAD[2] * d; }
+    grad(x, y, z);
+    px[i] = x; py[i] = y; pz[i] = z; vx[i] = vy[i] = vz[i] = 0;
+    st[i] = 1; era[i] = curEra; ghost[i] = 0; lay(i, GRAD[0], GRAD[1], GRAD[2]); kick[i] = .5 + rnd() * .4; paint(i); j++;
+  }
+  return j;
+}
+// Grow a visible edge only while the orb is tending the surface itself.
+function tendSurface(){
+  let best = -1, score = Infinity;
+  for(let i = 0; i < samples.length; i += 3){
+    const x = samples[i], y = samples[i+1], z = samples[i+2];
+    const d = (x-Lt.p.x)**2 + (z-Lt.p.z)**2 + .35*(y-Lt.p.y)**2;
+    if(d < score && !coatNear(x,y,z,COAT)){ best = i; score = d; }
+  }
+  if(best >= 0) coatPatch(samples[best], samples[best+1], samples[best+2], 10);
 }
 function arrive(){
   U.uCoat.value = 0; U.uFlash.value = 0;
@@ -805,14 +820,14 @@ function arrive(){
 const occGrid = { cell:.03, nx:0, ny:0, nz:0, a:null };
 const COAT = 6;   // bodies needed around a point of the surface before it counts as coated
 // is there coat already right here? (read from the last measurement)
-function coatNear(x, y, z){
+function coatNear(x, y, z, minimum = 2){
   const g = occGrid, c = g.cell; if(!g.a) return false;
   const ix = ((x + BX) / c) | 0, iy = (y / c) | 0, iz = ((z + BX) / c) | 0; let n = 0;
   for(let dy = -1; dy <= 1; dy++) for(let dz = -1; dz <= 1; dz++) for(let dx = -1; dx <= 1; dx++){
     const X = ix + dx, Y = iy + dy, Z = iz + dz;
     if(X >= 0 && Y >= 0 && Z >= 0 && X < g.nx && Y < g.ny && Z < g.nz) n += g.a[(Y * g.nz + Z) * g.nx + X];
   }
-  return n >= 2;
+  return n >= minimum;
 }
 function measure(){
   const g = occGrid, c = g.cell;
@@ -846,7 +861,7 @@ function clearCue(){
 }
 function showCue(kind, message, button, duration = 6000){
   clearCue(); cueKind = kind;
-  const el = $('cue'); el.textContent = ''; el.hidden = true;   // nothing is written on the screen
+  const el = $('cue'); el.textContent = message; el.hidden = kind !== 'light' && kind !== 'turn';
   cueButton = button; if(button) button.classList.add('cued');
   say(message);
   el.style.left = ''; el.style.top = ''; el.style.bottom = '';
@@ -1000,7 +1015,7 @@ function steerIdleOrb(dt){
   if(leaving > 0) radius = 1.26;
   const approach = 1 - Math.exp(-dt * (leaving > 0 ? 2.2 : 1.25));
   let tx = radius * Math.cos(angle), tz = radius * Math.sin(angle);
-  if(dustMark && orbSeconds <= 7 && !ready && !leaving){
+  if(dustMark && (orbSeconds <= 7 || (orbSeconds % 24 < 5 && coverage < GOAL * .7)) && !ready && !leaving){
     const dx = fc * dustMark.x + fs * dustMark.z, dz = -fs * dustMark.x + fc * dustMark.z;
     const direction = Math.hypot(dx,dz) > .05 ? Math.atan2(dz,dx) : F.rot;
     const side = .24 * Math.sin(orbSeconds * 1.4);
@@ -1338,7 +1353,7 @@ function save(){
   delete S.dust;
   S.rest = btoa(str); S.t = Date.now();
   // where the present stratum is: watched, announced (and how long is left), or leaving; and a moving thing's clock
-  S.phase = { era:curEra, ready:+ready.toFixed(2), leaving:leaving > 0 ? 1 : 0, mt:F && F.moving ? +F.mt.toFixed(2) : 0 };
+  S.phase = { era:curEra, dustMark, ready:+ready.toFixed(2), leaving:leaving > 0 ? 1 : 0, mt:F && F.moving ? +F.mt.toFixed(2) : 0 };
   try { localStorage.setItem(KEY, JSON.stringify(S)); }
   catch { memoryOnly = true; say(T.noSave); }
 }
@@ -1487,7 +1502,7 @@ function step(dt){
           // dust on the floor gives way under the light along a ragged edge, so it leaves a swept track, not a ring
           ? d2 < .16 * (.72 + .56 * ((i * .6180339) % 1))
           : pairedSnow && era[i] === curEra - 1
-            ? everTouched && !orbSeconds && linger > .55 && d2 < .36 * .36 && rnd() < dt * 4 * linger
+            ? everTouched && !orbSeconds && linger > .15 && d2 < .36 * .36 && rnd() < dt * (linger > .55 ? 4 * linger : .8)
             : d2 < .4 * .4;   // an older shell crumbles wherever the light comes near it, high or low
       if(undo){
         const r = Math.sqrt(d2) + 1e-4;
@@ -1577,6 +1592,7 @@ function step(dt){
     if(leaving <= 0){ leaving = 0; nextEra(); }
   } else if(sinceMeasure > .5){
     sinceMeasure = 0; measure();
+    if(orbSeconds > 3) tendSurface();
     const goal = F.type === 'frag' ? GOAL * .6 : GOAL;
     U.uCoat.value = Math.min(1, coverage / goal);
     if(!toldGather && coverage > .14 && !S.left.length){ toldGather = true; say(T.gather, 8); }
@@ -1658,7 +1674,7 @@ function tickShadowRun(t){
     run.start = t; run.sampleStart = null; run.frames = 0;
     shadowResult.textContent = KO ? 'OFF 측정 중…' : 'Measuring OFF…';
   } else {
-    const gain = fps - run.onFPS;
+    const gain = Math.round((fps - run.onFPS) * 10) / 10;
     endShadowRun(`ON ${run.onFPS.toFixed(1)} FPS · OFF ${fps.toFixed(1)} FPS\nOFF − ON  ${gain >= 0 ? '+' : ''}${gain.toFixed(1)} FPS`);
   }
 }
@@ -1720,6 +1736,14 @@ if(PH && F.moving && PH.mt) setPose(PH.mt);
 restore();
 placeCamera();
 { let held = 0; for(let i = 0; i < N; i++) if(st[i] === 1 && era[i] === curEra) held++; if(held < 40) seedEdge(); }
+if(PH?.dustMark && [PH.dustMark.x, PH.dustMark.y, PH.dustMark.z].every(Number.isFinite)){
+  dustMark = { ...PH.dustMark };
+} else if(!dustMark){
+  // Older saves have the coat but no contact point. Recover one from this stratum.
+  for(let i = 0; i < N; i++){
+    if(st[i] === 1 && era[i] === curEra && !ghost[i]){ markDust(px[i],py[i],pz[i]); break; }
+  }
+}
 freeCount = 0;
 for(let i = 0; i < N; i++){ if(st[i] === 0) freeCount++; else if(st[i] === 2){ age[i] = 10; qPush(i); } paint(i); }
 measure();
