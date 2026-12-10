@@ -91,7 +91,7 @@ body{background:var(--ground); color:var(--ink); font-family:var(--sans); overfl
 <div class="lens" aria-hidden="true"></div>
 <div class="grain" id="grain" aria-hidden="true"></div>
 <div id="cue" hidden aria-hidden="true"></div>
-<header class="bar">
+<header class="bar" id="bar">
   <span>Strata</span><span id="era"></span>
   <span class="sp"></span>
   <button type="button" id="pickb" aria-expanded="false" aria-controls="pickp"></button>
@@ -114,7 +114,7 @@ const NAMES = KO
   : { chair:'a chair', table:'a table', vase:'a vase', door:'a door frame', stair:'a stair', sitter:'someone sitting', ball:'a ball', ring:'a ring',
       tree:'a Christmas tree', snowman:'a snowman', gifts:'presents', sled:'a sled', candles:'candles', wreath:'a wreath' };
 const jong = w => { const c = w.charCodeAt(w.length - 1); return c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 !== 0; };
-const T = KO ? {
+const TK = {
   first:'포인터로 빛을 바닥 위로 옮깁니다. 끌면 방이 돌고, 휠로 가까이 또는 멀리 봅니다.',
   firstTouch:'한 손가락으로 빛을 바닥 위로 옮깁니다. 두 손가락으로는 방을 돌리고, 벌리거나 오므려 가까이 또는 멀리 봅니다.',
   gather:'먼지가 보이지 않는 무언가에 내려앉고 있습니다.',
@@ -132,7 +132,8 @@ const T = KO ? {
   picked:n => `${n}${jong(n) ? '이' : '가'} 곧 들어옵니다.`,
   stage:'먼지가 내리는 어두운 방과 작은 빛. 보이지 않는 물체에 먼지가 쌓여 모양이 드러납니다. 포인터나 손가락, 방향키로 빛을 옮기고, 끌어서 방을 돌립니다.',
   fail:'이 브라우저에서는 화면을 그릴 수 없습니다. (WebGL)'
-} : {
+};
+const TE = {
   first:'The pointer moves the light over the floor. Drag to turn the room; the wheel looks closer or further.',
   firstTouch:'One finger moves the light over the floor. Two fingers turn the room, and spread or pinch to look closer or further.',
   gather:'The dust is settling on something that cannot be seen.',
@@ -151,13 +152,20 @@ const T = KO ? {
   stage:'A dark room where dust falls, and a small light. Dust gathers on an invisible object and shows its shape. Move the light with the pointer, a finger or the arrow keys; drag to turn the room.',
   fail:'This browser cannot draw the piece (WebGL).'
 };
+const T = KO ? TK : TE;   // what is read out to screen readers follows the site's language
+const M = TE;              // the menus and the record are always in English
+const NAMES_EN = { chair:'a chair', table:'a table', vase:'a vase', door:'a door frame', stair:'a stair', sitter:'someone sitting', ball:'a ball', ring:'a ring',
+  tree:'a Christmas tree', snowman:'a snowman', gifts:'presents', sled:'a sled', candles:'candles', wreath:'a wreath' };
+const LABEL_EN = { chair:'Chair', table:'Table', vase:'Vase', door:'Door frame', stair:'Stair', sitter:'Someone sitting', ball:'Ball', ring:'Ring',
+  tree:'Christmas tree', snowman:'Snowman', gifts:'Presents', sled:'Sled', candles:'Candles', wreath:'Wreath' };
 document.documentElement.lang = KO ? 'ko' : 'en';
+for(const id of ['bar', 'logp', 'pickp']) document.getElementById(id)?.setAttribute('lang', 'en');
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const coarse = matchMedia('(pointer: coarse)').matches;
 $('stage').setAttribute('aria-label', T.stage + (KO ? ' Shift와 좌우 방향키로 회전, Shift와 상하 방향키로 확대·축소, Page Up과 Page Down으로 시점 높이를 조절합니다.' : ' Shift and Left or Right turn the room. Shift and Up or Down zoom. Page Up and Page Down tilt the view.'));
-$('pickb').textContent = T.pick; $('pickh').textContent = T.pickh; $('pickn').textContent = T.pickNote; $('logb').textContent = T.log; $('logh').textContent = T.logh; $('snd').textContent = T.soundOff; $('keep').textContent = T.keep;
+$('pickb').textContent = M.pick; $('pickh').textContent = M.pickh; $('pickn').textContent = M.pickNote; $('logb').textContent = M.log; $('logh').textContent = M.logh; $('snd').textContent = M.soundOff; $('keep').textContent = M.keep;
 
 function rng(seed){ return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 let rs = (Math.random() * 2 ** 31) | 1;
@@ -728,7 +736,7 @@ function startEra(){
   buildOccluder(); makeSamples();
   U.uFormOn.value = 1;
   for(let i = 0; i < N; i++) paint(i);
-  $('era').textContent = T.era(curEra + 1);
+  $('era').textContent = M.era(curEra + 1);
   coverage = 0; toldGather = false; alignHold = 0; movingNow = false; ready = 0;
 }
 function seedEdge(){
@@ -828,7 +836,7 @@ function clearCue(){
 }
 function showCue(kind, message, button, duration = 6000){
   clearCue(); cueKind = kind;
-  const el = $('cue'); el.textContent = message; el.hidden = false;
+  const el = $('cue'); el.textContent = ''; el.hidden = true;   // nothing is written on the screen
   cueButton = button; if(button) button.classList.add('cued');
   say(message);
   el.style.left = ''; el.style.top = ''; el.style.bottom = '';
@@ -860,9 +868,9 @@ function leave(){
     vy[i] = .15 + rnd() * .3 + sp * .45 * ny[i] / 100;
     kick[i] = .9; paint(i);
   }
-  const E = S.eras[curEra], name = NAMES[F.type];
+  const E = S.eras[curEra], name = NAMES_EN[F.type];
   // one line per stratum, in its own place, however often the page was left and opened again on the way
-  if(S.left.length === curEra) S.left.push(F.type === 'frag' ? T.lineFrag : E.moving ? T.lineMoving(name) : T.line(name));
+  if(S.left.length === curEra) S.left.push(F.type === 'frag' ? M.lineFrag : E.moving ? M.lineMoving(name) : M.line(name));
   save();
   say(T.left, 9);
   renderLog(); chime();
@@ -953,6 +961,8 @@ function steerIdleOrb(dt){
   if(reduced || document.hidden || pts.size || !$('pickp').hidden || !$('logp').hidden){
     resetIdle(); return;
   }
+  // the very first thing waits for the visitor: the first change in the dust is theirs
+  if(!everTouched && curEra === 0 && !S.left.length){ resetIdle(); return; }
   idleSeconds += dt;
   // Give a hand-composed view a longer hold than a newly opened room.
   if(idleSeconds < (everTouched ? 45 : 12)) return;
@@ -1057,14 +1067,14 @@ function renderComparison(shots){
   const panels = $('pair'), details = $('compare');
   const photos = Object.entries(shots).flatMap(([era, value]) =>
     photosAt(value).map((src, index, frames) => {
-      const role = frames.length === 1 ? '' : index === 0 ? (KO ? ' · 처음' : ' · First') : (KO ? ' · 최근' : ' · Latest');
-      return { src, label:T.era(Number(era) + 1) + role, key:era + '-' + index };
+      const role = frames.length === 1 ? '' : index === 0 ? ' · First' : ' · Latest';
+      return { src, label:M.era(Number(era) + 1) + role, key:era + '-' + index };
     }));
   const selection = Array.from(panels.querySelectorAll('select'), el => el.value);
   panels.replaceChildren();
   details.hidden = photos.length < 2;
   if(details.hidden){ details.open = false; return; }
-  $('compareLabel').textContent = KO ? '두 장 비교' : 'Compare photographs';
+  $('compareLabel').textContent = 'Compare photographs';
   const selects = [], images = [];
   function show(side){
     const photo = photos.find(p => p.key === selects[side].value);
@@ -1074,7 +1084,7 @@ function renderComparison(shots){
   const keepSelection = details.open && selection.length === 2 && selection.every(key => photos.some(p => p.key === key));
   for(let side = 0; side < 2; side++){
     const card = document.createElement('div'), img = new Image(), select = document.createElement('select');
-    select.setAttribute('aria-label', (KO ? ['왼쪽 사진','오른쪽 사진'] : ['Left photograph','Right photograph'])[side]);
+    select.setAttribute('aria-label', ['Left photograph','Right photograph'][side]);
     for(const p of photos) select.add(new Option(p.label,p.key));
     select.value = keepSelection ? selection[side] : photos[photos.length - 2 + side].key;
     select.addEventListener('change', () => show(side));
@@ -1086,13 +1096,13 @@ function renderLog(){
   const ol = $('logl'); ol.textContent = '';
   const shots = S.shots || {}, here = S.left.length;   // the stratum still in the room is the one after the last that left
   renderComparison(shots);
-  if(!here && !shots[here]){ const p = document.createElement('p'); p.textContent = T.none; ol.append(p); return; }
+  if(!here && !shots[here]){ const p = document.createElement('p'); p.textContent = M.none; ol.append(p); return; }
   for(let i = 0; i <= here; i++){
     if(i === here && !shots[i]) break;
     const li = document.createElement('li'), n = document.createElement('span'), b = document.createElement('div');
     n.textContent = String(i + 1).padStart(2, '0');
     if(shots[i]){ const im = new Image(); im.src = photosAt(shots[i]).at(-1); im.alt = ''; b.append(im); }
-    const t = document.createElement('div'); t.textContent = i < here ? S.left[i] : T.unnamed; if(i === here) t.className = 'un';
+    const t = document.createElement('div'); t.textContent = i < here ? S.left[i] : M.unnamed; if(i === here) t.className = 'un';
     b.append(t); li.append(n, b); ol.append(li);
   }
 }
@@ -1101,7 +1111,7 @@ let pickTheme = S.theme || 'room';
 function renderPick(){
   const tb = $('pickt'); tb.textContent = '';
   for(const th of Object.keys(THEMES)){
-    const b = document.createElement('button'); b.type = 'button'; b.textContent = T.themes[th];
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = M.themes[th];
     b.setAttribute('aria-pressed', String(th === pickTheme));
     b.addEventListener('click', () => { pickTheme = th; renderPick(); });
     tb.append(b);
@@ -1109,7 +1119,7 @@ function renderPick(){
   const ul = $('pickl'); ul.textContent = '';
   for(const t of THEMES[pickTheme]){
     const li = document.createElement('li'), b = document.createElement('button'); b.type = 'button';
-    b.textContent = NAMES[t]; if(S.pick === t) b.setAttribute('aria-current', 'true');
+    b.textContent = LABEL_EN[t]; if(S.pick === t) b.setAttribute('aria-current', 'true');
     b.addEventListener('click', () => choose(t));
     li.append(b); ul.append(li);
   }
@@ -1201,7 +1211,7 @@ $('snd').addEventListener('click', () => {
     } catch { soundOn = false; }
   }
   if(AC){ AC.resume?.(); rustle.master.gain.setTargetAtTime(soundOn ? .9 : 0, AC.currentTime, .08); }
-  $('snd').textContent = soundOn ? T.soundOn : T.soundOff; $('snd').setAttribute('aria-pressed', String(soundOn));
+  $('snd').textContent = soundOn ? M.soundOn : M.soundOff; $('snd').setAttribute('aria-pressed', String(soundOn));
 });
 let humO = null;
 function hum(){
@@ -1470,7 +1480,8 @@ function step(dt){
     U.uCoat.value = Math.min(1, coverage / goal);
     if(!toldGather && coverage > .14 && !S.left.length){ toldGather = true; say(T.gather, 8); }
     // A watched room can tell its own story; a hand taking over restores the normal coat goal.
-    const unattended = orbSeconds >= 60;
+    // ...but only once the thing has shown itself well enough to be seen
+    const unattended = orbSeconds >= 60 && coverage >= goal * .7;
     if(F.type === 'frag'){
       if(!orbSeconds && coverage >= goal && align < .86 && !S.circleHint && !document.hidden && $('pickp').hidden && $('logp').hidden){
         S.circleHint = true; showCue('circle', turnHint()); save();
