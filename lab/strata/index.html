@@ -803,7 +803,7 @@ function tendSurface(){
     const d = (x-Lt.p.x)**2 + (z-Lt.p.z)**2 + .35*(y-Lt.p.y)**2;
     if(d < score && !coatNear(x,y,z,COAT)){ best = i; score = d; }
   }
-  if(best >= 0) coatPatch(samples[best], samples[best+1], samples[best+2], 10);
+  if(best >= 0) coatPatch(samples[best], samples[best+1], samples[best+2], 5);   // slow enough to watch a shape come
 }
 function arrive(){
   U.uCoat.value = 0; U.uFlash.value = 0;
@@ -861,7 +861,7 @@ function clearCue(){
 }
 function showCue(kind, message, button, duration = 6000){
   clearCue(); cueKind = kind;
-  const el = $('cue'); el.textContent = message; el.hidden = kind !== 'light' && kind !== 'turn';
+  const el = $('cue'); el.textContent = ''; el.hidden = true;   // nothing is written on the screen: cues are read out only
   cueButton = button; if(button) button.classList.add('cued');
   say(message);
   el.style.left = ''; el.style.top = ''; el.style.bottom = '';
@@ -1609,7 +1609,7 @@ function step(dt){
       }
       // shown enough, and seen from its one place for a moment: then it is complete
       if((coverage >= goal || unattended) && align > .86){ alignHold += .5; if(alignHold >= 1.5) announce(); } else alignHold = 0;
-    } else if(coverage >= GOAL || unattended) announce();
+    } else if((coverage >= GOAL || unattended) && (!F.moving || F.mt > 20)) announce();   // a moving thing is seen to move at least once
   }
   stepMs = stepMs * .9 + (performance.now() - t0) * .1;
 }
