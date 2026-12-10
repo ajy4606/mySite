@@ -695,7 +695,7 @@ function movePose(dt){
   // it was: the room keeps a long exposure of the move
   for(let i = 0; i < N; i++){
     if(st[i] !== 1 || era[i] !== curEra || ghost[i]) continue;
-    if(movingNow && rnd() < dt * .07){ ghost[i] = 1; kick[i] = .5; continue; }
+    if(movingNow && rnd() < dt * .07){ ghost[i] = 1; kick[i] = .5; paint(i); continue; }
     const dx = px[i] - ox, dz = pz[i] - oz, lx = oc * dx - os * dz, lz = os * dx + oc * dz;
     px[i] = F.x + fc * lx + fs * lz; pz[i] = F.z - fs * lx + fc * lz;
     const nlx = oc * nx[i] - os * nz[i], nlz = os * nx[i] + oc * nz[i];
@@ -724,7 +724,16 @@ function seedEdge(){
   let best = 0, bs = -1e9;
   for(let k = 0; k < ns; k++){
     const sx = samples[k * 3] - F.x, sy = samples[k * 3 + 1], sz = samples[k * 3 + 2] - F.z;
-    const v = sy * 1.2 + (sx * cx + sz * cz) / cl;
+    const front = (sx * cx + sz * cz) / cl;
+    let v = sy * 1.2 + front;
+    if(F.type === 'tree') v = front - 4 * Math.abs(sy - .52 * F.s);
+    if(F.type === 'wreath'){
+      // Start on a side arc, halfway between its inner and outer edges.
+      const localX = fc * sx - fs * sz;
+      const localZ = fs * sx + fc * sz;
+      v = -Math.abs(Math.abs(localX) - .31 * F.s) - Math.abs(sy - .48 * F.s)
+        - .2 * Math.abs(localZ) + .12 * front;
+    }
     if(v > bs){ bs = v; best = k; }
   }
   const ax = samples[best * 3], ay = samples[best * 3 + 1], az = samples[best * 3 + 2];
@@ -807,7 +816,11 @@ function leave(){
   for(let i = 0; i < N; i++){
     if(st[i] !== 1 || era[i] !== curEra || ghost[i] || rnd() > .3) continue;
     const dx = px[i] - F.x, dz = pz[i] - F.z, r = Math.hypot(dx, dz) + 1e-3, sp = .25 + rnd() * .45;
-    st[i] = 0; freeCount++; vx[i] = dx / r * sp; vz[i] = dz / r * sp; vy[i] = .15 + rnd() * .5; kick[i] = .9; paint(i);
+    st[i] = 0; freeCount++;
+    vx[i] = sp * (.35 * dx / r + .65 * nx[i] / 100);
+    vz[i] = sp * (.35 * dz / r + .65 * nz[i] / 100);
+    vy[i] = .15 + rnd() * .3 + sp * .45 * ny[i] / 100;
+    kick[i] = .9; paint(i);
   }
   const E = S.eras[curEra], name = NAMES[F.type];
   // one line per stratum, in its own place, however often the page was left and opened again on the way
@@ -988,7 +1001,29 @@ $('keep').addEventListener('click', () => {
   renderer.setPixelRatio(kp); renderer.setSize(V.w, V.h, false);
   U.uProj.value = (V.h * kp) / (2 * Math.tan(THREE.MathUtils.degToRad(FOV / 2))); U.uMaxPt.value = 64 * kp;
   renderer.render(scene, camera);
-  const canvas = renderer.domElement;
+  const source = renderer.domElement;
+  const canvas = document.createElement('canvas');
+  canvas.width = source.width; canvas.height = source.height;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(source, 0, 0);
+  ctx.save();
+  ctx.scale(canvas.width / V.w, canvas.height / V.h);
+  // Match the CSS lens and the grain tile's current screen position at export resolution.
+  ctx.save();
+  ctx.translate(V.w * .5, V.h * .48);
+  ctx.scale(V.w * 1.2, V.h * .95);
+  const lens = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+  lens.addColorStop(.52, 'rgba(0,0,0,0)');
+  lens.addColorStop(1, 'rgba(0,0,0,.6)');
+  ctx.fillStyle = lens;
+  ctx.fillRect(-1, -1, 2, 2);
+  ctx.restore();
+  const tile = $('grain').getBoundingClientRect();
+  ctx.translate(tile.left, tile.top);
+  ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = .07;
+  ctx.fillStyle = ctx.createPattern(grainTile, 'repeat');
+  ctx.fillRect(-tile.left, -tile.top, V.w, V.h);
+  ctx.restore();
   // a small copy for the record: the last picture kept in each stratum
   try {
     const tw = 240, th = Math.round(tw * V.h / V.w), tc = document.createElement('canvas'); tc.width = tw; tc.height = th;
@@ -1357,12 +1392,13 @@ function showDebug(){
 }
 
 /* ---------- grain ---------- */
-(() => {
+const grainTile = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 160;
   const x = c.getContext('2d'), im = x.createImageData(160, 160);
   for(let i = 0; i < im.data.length; i += 4){ const v = Math.random() * 255; im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 255; }
   x.putImageData(im, 0, 0);
   $('grain').style.backgroundImage = `url(${c.toDataURL()})`;
+  return c;
 })();
 
 /* ---------- start ---------- */
