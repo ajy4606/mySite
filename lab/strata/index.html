@@ -100,6 +100,7 @@ const T = KO ? {
   gather:'먼지가 보이지 않는 무언가에 내려앉고 있습니다.',
   left:'무언가가 떠났습니다. 먼지만 남았습니다.',
   line:n => `${n}${jong(n) ? '이' : '가'} 있던 자리`,
+  lineFrag:'한 자리에서만 원이었던 것', lineMoving:n => `움직이던 ${n}${jong(n) ? '이' : '가'} 있던 자리`,
   enter:'방에 다른 무언가가 들어왔습니다.',
   back:'먼지는 그사이에도 계속 내려앉았습니다.',
   noSave:'이 브라우저에 저장할 수 없어, 창을 닫으면 진행이 사라집니다.',
@@ -114,6 +115,7 @@ const T = KO ? {
   gather:'The dust is settling on something that cannot be seen.',
   left:'Something has left. Only the dust stayed.',
   line:n => `where ${n} was`,
+  lineFrag:'what was a circle from one place only', lineMoving:n => `where ${n} was, moving`,
   enter:'Something else has come into the room.',
   back:'The dust kept falling while you were away.',
   noSave:'This browser cannot keep anything; progress is lost when the page is closed.',
@@ -161,11 +163,44 @@ const SHAPES = {
 };
 const TYPES = Object.keys(SHAPES);
 function vaseR(y){ return .13 + .1 * Math.sin(y * 3.4 + .4); }
+// A stratum seen whole from one place only: twelve short bars hang at different depths along the lines of sight
+// from that place, so from there, and only there, they close into one circle.
+function makeFrag(E){
+  const r = rng(E.seed), [az0, el0] = E.view, R0 = ORB.r;
+  const eye = new THREE.Vector3(ORB.target.x + Math.sin(az0) * Math.cos(el0) * R0, ORB.target.y + Math.sin(el0) * R0, ORB.target.z + Math.cos(az0) * Math.cos(el0) * R0);
+  const dir = eye.clone().sub(ORB.target).normalize();
+  const u = new THREE.Vector3(0, 1, 0).cross(dir).normalize(), w = dir.clone().cross(u).normalize();
+  const C0 = new THREE.Vector3(0, .82, 0), RAD = .48;
+  const Q = th => C0.clone().addScaledVector(u, Math.cos(th) * RAD).addScaledVector(w, Math.sin(th) * RAD);
+  const prims = []; let bound = 0;
+  for(let k = 0; k < 12; k++){
+    const q0 = Q(k / 12 * 6.2832), q1 = Q((k + 1) / 12 * 6.2832);
+    let a, b, lam = 1;
+    for(let t = 0; t < 30; t++){
+      lam = .8 + r() * .4;
+      a = eye.clone().lerp(q0, lam); b = eye.clone().lerp(q1, lam);
+      if(Math.min(a.y, b.y) > .1 && Math.max(Math.hypot(a.x, a.z), Math.hypot(b.x, b.z)) < BX * .8) break;
+      lam = 1; a = q0.clone(); b = q1.clone();
+    }
+    prims.push([1, a.x, a.y, a.z, b.x, b.y, b.z, .032 * lam]);
+    bound = Math.max(bound, Math.hypot(a.x, a.z), Math.hypot(b.x, b.z));
+  }
+  return { type:'frag', seed:E.seed, prims, x:0, z:0, rot:0, s:1, on:1, eye, bound:bound + .25 };
+}
 function makeForm(E){
+  if(E.type === 'frag') return makeFrag(E);
   const r = rng(E.seed);
   const prims = SHAPES[E.type]();
   const f = { type:E.type, seed:E.seed, prims, x:(r() - .5) * .7, z:(r() - .5) * .5, rot:r() * 6.283, s:.95 + r() * .2, on:1 };
   if(E.x != null){ f.x = E.x; f.z = E.z; f.rot = E.rot; f.s = E.s; }   // placed by hand
+  if(E.moving){
+    // it rests, then slides and turns to a second place, rests, and goes back: what lay on it stays where it was
+    const d = r() * 6.2832;
+    f.poseA = [f.x, f.z, f.rot];
+    let bx = f.x + Math.cos(d) * .5, bz = f.z + Math.sin(d) * .5; const m = Math.hypot(bx, bz); if(m > .9){ bx *= .9 / m; bz *= .9 / m; }
+    f.poseB = [bx, bz, f.rot + .9];
+    f.moving = 1; f.mt = 0;
+  }
   return f;
 }
 // world → local: undo the turn about y (three's rotation.y), then the scale
@@ -189,7 +224,7 @@ function sdfLocal(prims, x, y, z){
   return d;
 }
 let F = null, fc = 1, fs = 0, fBound = 1;      // current form, its cos/sin, bounding radius
-function setFormFrame(){ fc = Math.cos(F.rot); fs = Math.sin(F.rot); fBound = 1.35 * F.s; }
+function setFormFrame(){ fc = Math.cos(F.rot); fs = Math.sin(F.rot); fBound = F.bound || 1.35 * F.s; }
 function sdf(x, y, z){
   const dx = x - F.x, dz = z - F.z;
   const lx = fc * dx - fs * dz, lz = fs * dx + fc * dz;
@@ -204,15 +239,32 @@ function grad(x, y, z){
 }
 // points on the surface a coat of dust can reach (not the underside), to tell how much of it is covered
 let samples = new Float32Array(0);
+let samplesL = new Float32Array(0);
+function placeSamples(){
+  for(let k = 0; k < samplesL.length; k += 3){
+    const lx = samplesL[k], lz = samplesL[k + 2];
+    samples[k] = F.x + fc * lx + fs * lz; samples[k + 1] = samplesL[k + 1]; samples[k + 2] = F.z - fs * lx + fc * lz;
+  }
+}
 function makeSamples(){
   const out = [], r = rng(F.seed ^ 0x2545f491);
   for(let t = 0; t < 9000 && out.length < 300 * 3; t++){
     let x = F.x + (r() - .5) * 2.4 * F.s, y = r() * 1.7 * F.s, z = F.z + (r() - .5) * 2.4 * F.s;
+    if(F.type === 'frag'){
+      // near one of the bars
+      const P = F.prims[(r() * F.prims.length) | 0], q = r();
+      x = P[1] + (P[4] - P[1]) * q + (r() - .5) * .12; y = P[2] + (P[5] - P[2]) * q + r() * .08; z = P[3] + (P[6] - P[3]) * q + (r() - .5) * .12;
+    }
     let d = 0;
     for(let k = 0; k < 8; k++){ d = sdf(x, y, z); grad(x, y, z); x -= GRAD[0] * d; y -= GRAD[1] * d; z -= GRAD[2] * d; }
     if(Math.abs(sdf(x, y, z)) < .004 && y > .02 && GRAD[1] > -.35) out.push(x, y, z);
   }
   samples = new Float32Array(out);
+  samplesL = new Float32Array(out.length);
+  for(let k = 0; k < out.length; k += 3){
+    const dx = out[k] - F.x, dz = out[k + 2] - F.z;
+    samplesL[k] = fc * dx - fs * dz; samplesL[k + 1] = out[k + 1]; samplesL[k + 2] = fs * dx + fc * dz;
+  }
 }
 
 /* ---------- saved state ---------- */
@@ -260,7 +312,7 @@ const ERA_TINT = [[1, .96, .9], [.86, .88, .9], [.98, .84, .72], [.8, .84, .93],
 
 const U = {
   uTime:{ value:0 }, uLight:{ value:new THREE.Vector3(0, 1.2, .8) }, uLCol:{ value:LCOL }, uLPow:{ value:0 }, uFallK:{ value:2.2 },
-  uProj:{ value:1 }, uAper:{ value:.016 }, uFocusD:{ value:5 }, uMaxPt:{ value:64 }, uCoat:{ value:0 }, uFlash:{ value:0 },
+  uProj:{ value:1 }, uAper:{ value:.016 }, uFocusD:{ value:5 }, uMaxPt:{ value:64 }, uCoat:{ value:0 }, uFlash:{ value:0 }, uAlign:{ value:0 },
   uKey:{ value:new THREE.Vector3(.35, 1, .25).normalize() }, uKeyPow:{ value:0 },
   uPA:{ value:Array.from({ length:12 }, () => new THREE.Vector4()) }, uPB:{ value:Array.from({ length:12 }, () => new THREE.Vector4()) },
   uPN:{ value:0 }, uForm:{ value:new THREE.Vector4() }, uFormS:{ value:1 }, uFormOn:{ value:0 }
@@ -385,7 +437,7 @@ function bodies(from, count, glint){
 const VS = `
   precision highp float;
   attribute vec4 aSeed, aTint; attribute float aKick; attribute vec3 aNorm;
-  uniform float uTime, uProj, uAper, uFocusD, uLPow, uFallK, uKeyPow, uMaxPt, uCoat, uFlash;
+  uniform float uTime, uProj, uAper, uFocusD, uLPow, uFallK, uKeyPow, uMaxPt, uCoat, uFlash, uAlign;
   uniform vec3 uLight, uLCol, uKey;
   varying vec3 vCol; varying float vAlpha, vBlur, vRot, vTilt, vFit;
   vec3 rot(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v*c + cross(k, v)*s + k*dot(k, v)*(1.-c); }
@@ -421,7 +473,7 @@ const VS = `
   #else
     float tone = .75 + aSeed.w * .5;
     // the coat grows brighter as it closes, breathes when it is nearly whole, and flares as the thing leaves
-    float glow = 1. + cur * (uCoat * .55 + smoothstep(.78, 1., uCoat) * (.35 + .35 * sin(uTime * 2.4 + aSeed.y)) + uFlash * 3.);
+    float glow = 1. + cur * (uCoat * .55 + smoothstep(.78, 1., uCoat) * (.35 + .35 * sin(uTime * 2.4 + aSeed.y)) + uFlash * 3. + uAlign * uAlign * 1.4);
     vCol = vec3(.03, .027, .024) * tone + tint * glow * (uLCol * fall * (.12 + diff * 1.1) * .7 + uLCol * spec * fall * .9 + (kd * (.2 + still * .3) + ks * .45 + still * .05) * uKeyPow) * tone + vec3(1., .55, .3) * aKick * fall * .45;
     vAlpha = mix(1., clamp(area * 1.8, .05, 1.), vBlur);
   #endif
@@ -489,8 +541,34 @@ function spawnTop(i){
   vx[i] = vy[i] = vz[i] = 0; paint(i);
 }
 
+/* ---------- a thing that moves ---------- */
+let movingNow = false;
+function movePose(dt){
+  F.mt += dt;
+  const P = 20, k = Math.floor(F.mt / P), ph = F.mt - k * P;
+  const from = k % 2 ? F.poseB : F.poseA, to = k % 2 ? F.poseA : F.poseB;
+  const q = ph < 14 ? 0 : (t => t * t * (3 - 2 * t))((ph - 14) / 6);   // fourteen seconds still, six moving
+  const was = movingNow; movingNow = q > 0 && q < 1;
+  if(!movingNow && !was) return;
+  const ox = F.x, oz = F.z, oc = fc, os = fs;
+  F.x = from[0] + (to[0] - from[0]) * q; F.z = from[1] + (to[1] - from[1]) * q; F.rot = from[2] + (to[2] - from[2]) * q;
+  setFormFrame(); placeSamples();
+  // what lies on it is carried along, except that a little is shaken loose as it goes and stays hanging where
+  // it was: the room keeps a long exposure of the move
+  for(let i = 0; i < N; i++){
+    if(st[i] !== 1 || era[i] !== curEra) continue;
+    if(movingNow && rnd() < dt * .07){ kick[i] = .5; continue; }
+    const dx = px[i] - ox, dz = pz[i] - oz, lx = oc * dx - os * dz, lz = os * dx + oc * dz;
+    px[i] = F.x + fc * lx + fs * lz; pz[i] = F.z - fs * lx + fc * lz;
+    const nlx = oc * nx[i] - os * nz[i], nlz = os * nx[i] + oc * nz[i];
+    lay(i, (fc * nlx + fs * nlz) / 100, ny[i] / 100, (-fs * nlx + fc * nlz) / 100);
+  }
+  occ.position.set(F.x, 0, F.z); occ.rotation.y = F.rot;
+  U.uForm.value.set(F.x, F.z, 0, F.rot);
+}
+
 /* ---------- eras ---------- */
-let coverage = 0, leaving = 0, toldGather = false;
+let coverage = 0, leaving = 0, toldGather = false, align = 0, alignHold = 0;
 function startEra(){
   curEra = S.eras.length - 1;
   const E = S.eras[curEra];
@@ -499,7 +577,7 @@ function startEra(){
   U.uFormOn.value = 1;
   for(let i = 0; i < N; i++) paint(i);
   $('era').textContent = T.era(curEra + 1);
-  coverage = 0; toldGather = false;
+  coverage = 0; toldGather = false; alignHold = 0; movingNow = false;
 }
 function seedEdge(){
   // a thing never arrives wholly unseen: one edge, on the side facing the viewer, already holds a little dust
@@ -522,7 +600,7 @@ function seedEdge(){
     for(let c = 0; c < 9; c++){
       // borrow dust lying far out on the floor
       let i = -1;
-      for(let t = 0; t < 60; t++){ const q = (rnd() * N) | 0; if(st[q] === 2 && Math.hypot(px[q] - F.x, pz[q] - F.z) > fBound + .6){ i = q; break; } }
+      for(let t = 0; t < 60; t++){ const q = (rnd() * N) | 0; if(st[q] === 2 && Math.hypot(px[q] - F.x, pz[q] - F.z) > Math.min(fBound, 1.2) + .4){ i = q; break; } }
       if(i < 0) return;
       let x = sx + (rnd() - .5) * .05, y = sy + (rnd() - .5) * .05, z = sz + (rnd() - .5) * .05;
       for(let it = 0; it < 4; it++){ const d = sdf(x, y, z); grad(x, y, z); x -= GRAD[0] * d; y -= GRAD[1] * d; z -= GRAD[2] * d; }
@@ -539,7 +617,7 @@ function arrive(){
     if(st[i] === 0) continue;
     const dx = px[i] - F.x, dz = pz[i] - F.z, r = Math.hypot(dx, dz) + 1e-4;
     const inside = sdf(px[i], py[i], pz[i]) < .02;
-    if(inside || (st[i] === 2 && r < fBound + .5)){
+    if(inside || (st[i] === 2 && r < fBound + .5 && F.type !== 'frag')){
       const push = inside ? 1.2 : 1.4 * (1 - r / (fBound + .5)) + .2;
       st[i] = 0; freeCount++; vx[i] = dx / r * push; vz[i] = dz / r * push; vy[i] = .5 + rnd() * .6; kick[i] = .6; paint(i);
     }
@@ -572,15 +650,20 @@ function measure(){
 const GOAL = .5, STICK = .3;
 function leave(){
   leaving = 7; U.uFlash.value = 1;
-  const name = NAMES[F.type];
-  S.left.push(T.line(name));
+  const E = S.eras[curEra], name = NAMES[F.type];
+  S.left.push(F.type === 'frag' ? T.lineFrag : E.moving ? T.lineMoving(name) : T.line(name));
   say(T.left, 9);
   renderLog(); chime();
   $('logb').classList.add('new');   // what it was is told only in the record
 }
 function nextEra(){
-  const P = S.eras[S.eras.length - 1], seed = (Math.random() * 2 ** 31) | 0;
-  S.eras.push(P.staged === 1 ? { type:'sitter', x:P.x, z:P.z, rot:P.rot, s:P.s, staged:2, seed } : { type:pickType(S.eras), seed });
+  const P = S.eras[S.eras.length - 1], seed = (Math.random() * 2 ** 31) | 0, n = S.eras.length, r = Math.random();
+  // after the pair: one seen whole from one place only, then one that moves; later, now and then, either again
+  const frag = () => ({ type:'frag', seed, view:[ORB.az + Math.PI * (.75 + Math.random() * .5), .22 + Math.random() * .4] });
+  S.eras.push(P.staged === 1 ? { type:'sitter', x:P.x, z:P.z, rot:P.rot, s:P.s, staged:2, seed }
+    : n === 2 || (n > 4 && r < .2 && P.type !== 'frag') ? frag()
+    : n === 3 || (n > 4 && r < .45 && !P.moving) ? { type:pickType(S.eras), seed, moving:1 }
+    : { type:pickType(S.eras), seed });
   startEra(); arrive(); seedEdge(); save(); thud();
   say(T.enter, 6);
 }
@@ -735,6 +818,20 @@ $('snd').addEventListener('click', () => {
   if(AC){ AC.resume?.(); rustle.master.gain.setTargetAtTime(soundOn ? .9 : 0, AC.currentTime, .08); }
   $('snd').textContent = soundOn ? T.soundOn : T.soundOff; $('snd').setAttribute('aria-pressed', String(soundOn));
 });
+let humO = null;
+function hum(){
+  if(!AC || !rustle) return;
+  const on = soundOn && F.type === 'frag' && leaving === 0;
+  if(!humO){
+    if(!on) return;
+    const g = AC.createGain(); g.gain.value = 0; g.connect(rustle.master);
+    const a = AC.createOscillator(), b = AC.createOscillator(); a.type = b.type = 'sine'; a.frequency.value = 220; b.frequency.value = 226;
+    a.connect(g); b.connect(g); a.start(); b.start(); humO = { g, b };
+  }
+  const t = AC.currentTime;
+  humO.g.gain.setTargetAtTime(on ? .012 + .05 * align * align : 0, t, .15);
+  humO.b.frequency.setTargetAtTime(220 + (1 - align) * 6, t, .1);
+}
 function thud(){
   if(!AC || !soundOn) return;
   const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain();
@@ -830,6 +927,7 @@ function step(dt){
     clampLight(Lt.t);
   }
   if(showing) ORB.az += dt * .03;
+  if(F.moving && leaving === 0) movePose(dt);
   // the light: spring-damper toward its aim
   const k = 30, c = 2 * .65 * Math.sqrt(k);
   Lt.v.x += ((Lt.t.x - Lt.p.x) * k - Lt.v.x * c) * dt; Lt.v.y += ((Lt.t.y - Lt.p.y) * k - Lt.v.y * c) * dt; Lt.v.z += ((Lt.t.z - Lt.p.z) * k - Lt.v.z * c) * dt;
@@ -862,6 +960,11 @@ function step(dt){
   Lt.pow = Math.min(1, Lt.pow + dt * .5);
   U.uLight.value.copy(Lt.p); U.uLPow.value = Lt.pow; U.uKeyPow.value = Lt.pow;
   placeCamera();
+  if(F.type === 'frag' && leaving === 0){
+    const a = clamp(1 - camera.position.distanceTo(F.eye) / 3.2, 0, 1);   // warmer from a long way off
+    align += (a - align) * Math.min(1, dt * 4);
+  } else align += (0 - align) * Math.min(1, dt * 2);
+  U.uAlign.value = align; hum();
   halo.position.copy(Lt.p); halo.quaternion.copy(camera.quaternion);
   U.uFocusD.value = camera.position.distanceTo(Lt.p);
 
@@ -971,9 +1074,13 @@ function step(dt){
     if(leaving <= 0){ leaving = 0; nextEra(); }
   } else if(sinceMeasure > .5){
     sinceMeasure = 0; measure();
-    U.uCoat.value = Math.min(1, coverage / GOAL);
+    const goal = F.type === 'frag' ? GOAL * .6 : GOAL;
+    U.uCoat.value = Math.min(1, coverage / goal);
     if(!toldGather && coverage > .14 && !S.left.length){ toldGather = true; say(T.gather, 8); }
-    if(coverage >= GOAL) leave();
+    if(F.type === 'frag'){
+      // shown enough, and seen from its one place for a moment: then it is complete
+      if(coverage >= goal && align > .86){ alignHold += .5; if(alignHold >= 1.5) leave(); } else alignHold = 0;
+    } else if(coverage >= GOAL) leave();
   }
   stepMs = stepMs * .9 + (performance.now() - t0) * .1;
 }
@@ -1066,6 +1173,9 @@ window.__strata = {
   orbit:(az, el) => { ORB.az = az; if(el != null) ORB.el = el; },
   form:() => ({ x:F.x, z:F.z, type:F.type }),
   height:() => +Lt.p.y.toFixed(3),
+  align:() => ({ align:+align.toFixed(3), hold:alignHold, view:S.eras[curEra].view || null, moving:!!F.moving, movingNow, pose:[+F.x.toFixed(2), +F.z.toFixed(2), +F.rot.toFixed(2)] }),
+  zoom:z => { ORB.zoom = z; },
+  next:() => { leave(); leaving = 0; U.uFlash.value = 0; nextEra(); },
   lightScreen:() => { const v = Lt.p.clone().project(camera), r = stage.getBoundingClientRect(); return [Math.round(r.left + (v.x + 1) / 2 * r.width), Math.round(r.top + (1 - v.y) / 2 * r.height)]; },
   heldAt:() => { let x = 0, y = 0, z = 0, n = 0; for(let i = 0; i < N; i++) if(st[i] === 1 && era[i] === curEra){ x += px[i]; y += py[i]; z += pz[i]; n++; } return n ? [x / n, y / n, z / n, n] : null; },
   quiet:() => ({ now, input:Lt.input, touched:everTouched }),
