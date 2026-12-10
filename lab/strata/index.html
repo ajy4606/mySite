@@ -101,7 +101,7 @@ const T = KO ? {
   left:'무언가가 떠났습니다. 먼지만 남았습니다.',
   line:n => `${n}${jong(n) ? '이' : '가'} 있던 자리`,
   lineFrag:'한 자리에서만 원이었던 것', lineMoving:n => `움직이던 ${n}${jong(n) ? '이' : '가'} 있던 자리`,
-  enter:'방에 다른 무언가가 들어왔습니다.',
+  enter:'방에 다른 무언가가 들어왔습니다.', ready:'무언가가 곧 떠나려 합니다.',
   back:'먼지는 그사이에도 계속 내려앉았습니다.',
   noSave:'이 브라우저에 저장할 수 없어, 창을 닫으면 진행이 사라집니다.',
   era:n => `지층 ${String(n).padStart(2, '0')}`,
@@ -116,7 +116,7 @@ const T = KO ? {
   left:'Something has left. Only the dust stayed.',
   line:n => `where ${n} was`,
   lineFrag:'what was a circle from one place only', lineMoving:n => `where ${n} was, moving`,
-  enter:'Something else has come into the room.',
+  enter:'Something else has come into the room.', ready:'Something is about to leave.',
   back:'The dust kept falling while you were away.',
   noSave:'This browser cannot keep anything; progress is lost when the page is closed.',
   era:n => `Stratum ${String(n).padStart(2, '0')}`,
@@ -568,7 +568,7 @@ function movePose(dt){
 }
 
 /* ---------- eras ---------- */
-let coverage = 0, leaving = 0, toldGather = false, align = 0, alignHold = 0;
+let coverage = 0, leaving = 0, toldGather = false, align = 0, alignHold = 0, ready = 0;
 function startEra(){
   curEra = S.eras.length - 1;
   const E = S.eras[curEra];
@@ -577,7 +577,7 @@ function startEra(){
   U.uFormOn.value = 1;
   for(let i = 0; i < N; i++) paint(i);
   $('era').textContent = T.era(curEra + 1);
-  coverage = 0; toldGather = false; alignHold = 0; movingNow = false;
+  coverage = 0; toldGather = false; alignHold = 0; movingNow = false; ready = 0;
 }
 function seedEdge(){
   // a thing never arrives wholly unseen: one edge, on the side facing the viewer, already holds a little dust
@@ -625,6 +625,16 @@ function arrive(){
 }
 const occGrid = { cell:.03, nx:0, ny:0, nz:0, a:null };
 const COAT = 6;   // bodies needed around a point of the surface before it counts as coated
+// is there coat already right here? (read from the last measurement)
+function coatNear(x, y, z){
+  const g = occGrid, c = g.cell; if(!g.a) return false;
+  const ix = ((x + BX) / c) | 0, iy = (y / c) | 0, iz = ((z + BX) / c) | 0; let n = 0;
+  for(let dy = -1; dy <= 1; dy++) for(let dz = -1; dz <= 1; dz++) for(let dx = -1; dx <= 1; dx++){
+    const X = ix + dx, Y = iy + dy, Z = iz + dz;
+    if(X >= 0 && Y >= 0 && Z >= 0 && X < g.nx && Y < g.ny && Z < g.nz) n += g.a[(Y * g.nz + Z) * g.nx + X];
+  }
+  return n >= 2;
+}
 function measure(){
   const g = occGrid, c = g.cell;
   if(!g.a){ g.nx = Math.ceil(BX * 2 / c) + 2; g.ny = Math.ceil(TOP / c) + 2; g.nz = g.nx; g.a = new Uint8Array(g.nx * g.ny * g.nz); }
@@ -648,6 +658,11 @@ function measure(){
   coverage = ns ? hit / ns : 0;
 }
 const GOAL = .5, STICK = .3;
+function announce(){
+  // shown enough: from now on it will leave, whatever happens to its coat. It holds still a while, new dust
+  // falls straight through it, and there is time to choose a last view, or keep a picture
+  ready = 8; U.uFlash.value = .35; bell(); say(T.ready, 6);
+}
 function leave(){
   leaving = 7; U.uFlash.value = 1;
   const E = S.eras[curEra], name = NAMES[F.type];
@@ -703,14 +718,15 @@ function aimScreen(cx, cy){
   glidePlane.constant = -Lt.p.y;   // read at the light's own height, so it stays under the finger, low or high
   if(ray.ray.intersectPlane(glidePlane, hit)){ Lt.t.copy(clampLight(hit)); touched(); }
 }
-function touched(){ Lt.input = now; Lt.anchor.copy(Lt.t); everTouched = true; }
+let firstHand = -1;
+function touched(){ Lt.input = now; Lt.anchor.copy(Lt.t); if(!everTouched) firstHand = now; everTouched = true; }
 // turning or zooming the room is taking hold of it too: the room stops showing itself and keeps that view
-function looked(){ Lt.input = now; everTouched = true; }
+function looked(){ Lt.input = now; if(!everTouched) firstHand = now; everTouched = true; }
 let everTouched = false, demoT = 0;
 // Touch: one finger carries the light. Once a second finger comes down the gesture
 // belongs to the room alone until every finger is lifted: the light goes back to where
 // it was before the first finger touched, and stays there.
-const pts = new Map(); let orbiting = false, last2 = null, twoHand = false;
+const pts = new Map(); let orbiting = false, last2 = null, twoHand = false, lastMouse = null;
 const beforeTouch = { t:new THREE.Vector3(), anchor:new THREE.Vector3() };
 stage.addEventListener('pointerdown', e => {
   stage.setPointerCapture?.(e.pointerId); pts.set(e.pointerId, { x:e.clientX, y:e.clientY, type:e.pointerType });
@@ -726,7 +742,12 @@ stage.addEventListener('pointermove', e => {
   const p = pts.get(e.pointerId);
   if(e.pointerType === 'mouse'){
     if(orbiting && p){ ORB.az -= (e.clientX - p.x) * .006; ORB.el = clamp(ORB.el + (e.clientY - p.y) * .004, .05, 1.1); p.x = e.clientX; p.y = e.clientY; looked(); }
-    else aimScreen(e.clientX, e.clientY);
+    else {
+      // a browser sends a move when the page opens under a resting mouse; only a real move takes the light
+      if(!lastMouse){ lastMouse = [e.clientX, e.clientY]; return; }
+      if(!everTouched && Math.hypot(e.clientX - lastMouse[0], e.clientY - lastMouse[1]) < 4) return;
+      lastMouse = [e.clientX, e.clientY]; aimScreen(e.clientX, e.clientY);
+    }
     return;
   }
   if(!p) return;
@@ -832,6 +853,13 @@ function hum(){
   humO.g.gain.setTargetAtTime(on ? .012 + .05 * align * align : 0, t, .15);
   humO.b.frequency.setTargetAtTime(220 + (1 - align) * 6, t, .1);
 }
+function bell(){
+  if(!AC || !soundOn) return;
+  const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain();
+  o.type = 'sine'; o.frequency.value = 587.3;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.05, t + .02); g.gain.exponentialRampToValueAtTime(.0001, t + 3);
+  o.connect(g); g.connect(rustle.master); o.start(t); o.stop(t + 3.1);
+}
 function thud(){
   if(!AC || !soundOn) return;
   const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain();
@@ -911,7 +939,10 @@ function step(dt){
   // before anyone takes the light, the room shows itself; once someone has, the light and the view stay
   // where they were left, for as long as they are watched, and only a long-abandoned room wakes again
   const quiet = now - Lt.input;
-  const showing = !reduced && !pts.size && (!everTouched || quiet > 150);
+  // the very first thing waits for the visitor: no light moving by itself, no turning room, so the first change
+  // in the dust is plainly theirs. Later, an untouched room shows itself
+  const firstThing = curEra === 0 && !S.left.length;
+  const showing = !reduced && !pts.size && (everTouched ? quiet > 150 : !firstThing);
   if(showing){
     // round the thing at a little distance, so the swept dust meets it; every so often go right up to it and
     // stay, so the edge it was building gives way. Left to itself, the room never finishes a thing
@@ -927,7 +958,7 @@ function step(dt){
     clampLight(Lt.t);
   }
   if(showing) ORB.az += dt * .03;
-  if(F.moving && leaving === 0) movePose(dt);
+  if(F.moving && leaving === 0 && ready === 0) movePose(dt);
   // the light: spring-damper toward its aim
   const k = 30, c = 2 * .65 * Math.sqrt(k);
   Lt.v.x += ((Lt.t.x - Lt.p.x) * k - Lt.v.x * c) * dt; Lt.v.y += ((Lt.t.y - Lt.p.y) * k - Lt.v.y * c) * dt; Lt.v.z += ((Lt.t.z - Lt.p.z) * k - Lt.v.z * c) * dt;
@@ -953,7 +984,7 @@ function step(dt){
     }
   }
   if(pressing) Lt.h = Math.min(HMAX, Lt.h + dt * .7);
-  else if((Lt.still || 0) > .6) Lt.h = Math.min(HMAX * .8, Lt.h + dt * .22);
+  else if((Lt.still || 0) > .6 && everTouched) Lt.h = Math.min(HMAX * .8, Lt.h + dt * .22);
   else Lt.h = Math.max(GLIDE, Lt.h - dt * .6);
   if(Lt.p.y > Lt.h) Lt.h = Lt.p.y;       // resting on top of a thing
   Lt.p.y = clamp(Lt.p.y, GLIDE, HMAX + .2);
@@ -969,6 +1000,8 @@ function step(dt){
   U.uFocusD.value = camera.position.distanceTo(Lt.p);
 
   // a moving light stirs the air and carries dust; a light held still barely does
+  // before the first hand on the first thing the light rests: it touches no dust at all
+  const resting = !everTouched && curEra === 0 && !S.left.length;
   const calm = 1 - .8 * (Lt.still || 0), gather = 1.6 * calm, LIFT = (1.5 + Math.min(1.2, Math.hypot(Lt.v.x, Lt.v.z) * 1.2)) * calm;
   const lx = Lt.p.x, ly = Lt.p.y, lz = Lt.p.z, lvx = Lt.v.x, lvy = Lt.v.y, lvz = Lt.v.z;
   // a little way off, the light gathers dust onto the thing; right up close it undoes the coat it made
@@ -977,9 +1010,9 @@ function step(dt){
   // (judged by where the light actually went: held against a thing it stays put even while it presses on)
   const moved = Lt.prev ? Math.hypot(Lt.p.x - Lt.prev[0], Lt.p.z - Lt.prev[1]) / Math.max(dt, 1e-3) : 0;
   Lt.prev = [Lt.p.x, Lt.p.z];
-  Lt.still = moved < .18 ? Math.min(1, (Lt.still || 0) + dt / .8) : Math.max(0, (Lt.still || 0) - dt * 3);
+  Lt.still = moved < .18 && !pressing ? Math.min(1, (Lt.still || 0) + dt / .8) : Math.max(0, (Lt.still || 0) - dt * 3);
   const linger = Lt.still;
-  const fx = F.x, fz = F.z, fb2 = fBound * fBound, formOn = leaving === 0;
+  const fx = F.x, fz = F.z, fb2 = fBound * fBound, formOn = leaving === 0 && ready === 0;
   const drag = 1 - Math.exp(-2.4 * dt), kdec = Math.exp(-1.3 * dt);
   const posM = gM.attributes.position.array, posG = gG.attributes.position.array;
   const kM = gM.attributes.aKick.array, kG = gG.attributes.aKick.array;
@@ -1008,7 +1041,7 @@ function step(dt){
       const ax = Math.sin(y * 1.9 + time * .23 + ph[i]) * .07 + Math.sin(z * 1.3 - time * .17) * .05;
       const az = Math.cos(y * 1.7 - time * .19 + ph[i] * 1.3) * .07 + Math.cos(x * 1.4 + time * .13) * .05;
       vx[i] += (ax - vx[i]) * drag; vy[i] += (-.16 * (.6 + .4 / m) - vy[i]) * drag; vz[i] += (az - vz[i]) * drag;
-      if(d2 < RANGE2){
+      if(d2 < RANGE2 && !resting){
         warmT[i] = time;
         const r = Math.sqrt(d2) + 1e-4, ux = dx / r, uy = dy / r, uz = dz / r;
         if(r < R){
@@ -1031,9 +1064,13 @@ function step(dt){
             grad(x, y, z);
             const pull = (.12 - d) * 1.2;
             vx[i] -= GRAD[0] * pull * dt; vy[i] -= GRAD[1] * pull * dt; vz[i] -= GRAD[2] * pull * dt;
+            // one chance to hold, at the moment of striking it: dust already lying and sliding on it does not get
+            // to try again every frame
+            const vin = vx[i] * GRAD[0] + vy[i] * GRAD[1] + vz[i] * GRAD[2];
             if(d < .012){
-              // dust brought by the light holds; dust that only fell seldom does
-              if(rnd() < STICK * (time - warmT[i] < 4 ? 1 : .2) && ((x - lx) ** 2 + (z - lz) ** 2 > NEAR2 * 2 || rnd() > linger)){   // nothing holds in the air right over the light
+              // dust brought by the light holds, best beside dust already holding, so a line grows from its end;
+              // dust that only fell almost never does, so what changes on a thing is the visitor's doing
+              if(vin < -.04 && rnd() < STICK * (time - warmT[i] < 4 ? (coatNear(x, y, z) ? 1.7 : .75) : .05) && ((x - lx) ** 2 + (z - lz) ** 2 > NEAR2 * 2 || rnd() > linger)){   // nothing holds in the air right over the light
                 const sink = d - rnd() * .012;
                 x -= GRAD[0] * sink; y -= GRAD[1] * sink; z -= GRAD[2] * sink;
                 st[i] = 1; era[i] = curEra; freeCount--; lay(i, GRAD[0], GRAD[1], GRAD[2]); paint(i); kick[i] = .8;
@@ -1066,7 +1103,10 @@ function step(dt){
 
   // how much of the thing is coated
   sinceMeasure += dt;
-  if(leaving > 0){
+  if(ready > 0){
+    ready -= dt; U.uFlash.value = Math.max(0, U.uFlash.value - dt * .3);
+    if(ready <= 0){ ready = 0; leave(); }
+  } else if(leaving > 0){
     leaving -= dt;
     U.uFlash.value = Math.max(0, U.uFlash.value - dt * .6);
     U.uFormOn.value = Math.max(0, leaving - 5) / 2;
@@ -1079,8 +1119,8 @@ function step(dt){
     if(!toldGather && coverage > .14 && !S.left.length){ toldGather = true; say(T.gather, 8); }
     if(F.type === 'frag'){
       // shown enough, and seen from its one place for a moment: then it is complete
-      if(coverage >= goal && align > .86){ alignHold += .5; if(alignHold >= 1.5) leave(); } else alignHold = 0;
-    } else if(coverage >= GOAL) leave();
+      if(coverage >= goal && align > .86){ alignHold += .5; if(alignHold >= 1.5) announce(); } else alignHold = 0;
+    } else if(coverage >= GOAL) announce();
   }
   stepMs = stepMs * .9 + (performance.now() - t0) * .1;
 }
@@ -1116,7 +1156,9 @@ function showDebug(){
     `box ${V.w}x${V.h}  inner ${innerWidth}x${innerHeight}  vv ${visualViewport ? Math.round(visualViewport.width) + 'x' + Math.round(visualViewport.height) : '-'}`,
     `canvas ${c.width}x${c.height}  css ${Math.round(r.width)}x${Math.round(r.height)}  buffer ${gl.drawingBufferWidth}x${gl.drawingBufferHeight}`,
     `dpr ${devicePixelRatio} -> ${renderer.getPixelRatio().toFixed(2)}  level ${QL.level}  aspect ${camera.aspect.toFixed(3)}`,
-    `frame ${(QL.avg * 1000).toFixed(1)}ms  step ${stepMs.toFixed(1)}ms  n ${N}`
+    `frame ${(QL.avg * 1000).toFixed(1)}ms  step ${stepMs.toFixed(1)}ms  n ${N}`,
+    `stratum ${curEra + 1} ${F.type}${F.moving ? ' moving' : ''}  coverage ${coverage.toFixed(2)} / ${(F.type === 'frag' ? GOAL * .6 : GOAL).toFixed(2)}${F.type === 'frag' ? '  view ' + align.toFixed(2) : ''}`,
+    `hand ${everTouched ? Math.round(now - firstHand) + 's since first' : 'not yet'}  leaving ${ready > 0 ? 'announced, ' + ready.toFixed(1) + 's' : leaving > 0 ? 'now' : 'no'}`
   ].join('\n');
 }
 
@@ -1173,7 +1215,7 @@ window.__strata = {
   orbit:(az, el) => { ORB.az = az; if(el != null) ORB.el = el; },
   form:() => ({ x:F.x, z:F.z, type:F.type }),
   height:() => +Lt.p.y.toFixed(3),
-  align:() => ({ align:+align.toFixed(3), hold:alignHold, view:S.eras[curEra].view || null, moving:!!F.moving, movingNow, pose:[+F.x.toFixed(2), +F.z.toFixed(2), +F.rot.toFixed(2)] }),
+  align:() => ({ ready:+ready.toFixed(2), align:+align.toFixed(3), hold:alignHold, view:S.eras[curEra].view || null, moving:!!F.moving, movingNow, pose:[+F.x.toFixed(2), +F.z.toFixed(2), +F.rot.toFixed(2)] }),
   zoom:z => { ORB.zoom = z; },
   next:() => { leave(); leaving = 0; U.uFlash.value = 0; nextEra(); },
   lightScreen:() => { const v = Lt.p.clone().project(camera), r = stage.getBoundingClientRect(); return [Math.round(r.left + (v.x + 1) / 2 * r.width), Math.round(r.top + (1 - v.y) / 2 * r.height)]; },
