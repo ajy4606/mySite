@@ -64,6 +64,11 @@ body{background:var(--ground); color:var(--ink); font-family:var(--sans); overfl
 #logp ol{margin:0; padding:0; list-style:none; font-family:var(--serif); font-size:15px; line-height:1.7; color:var(--ink-2)}
 #logp li{display:flex; gap:12px}
 #logp li span{font-family:var(--mono); font-size:var(--t-label); color:var(--ink-3); padding-top:4px; min-width:2.2em}
+#logp details{margin:0 0 16px}
+#logp summary{cursor:pointer;color:var(--ink-2);font:14px var(--serif)}
+#logp .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:8px}
+#logp .pair img{display:block;width:100%;height:clamp(90px,16vh,160px);object-fit:contain;background:var(--ground)}
+#logp .pair select{width:100%;margin-top:4px;background:var(--ground);color:var(--ink-2);font:13px var(--sans)}
 #logp p,#pickp p{margin:0; font-size:13px; color:var(--ink-3)}
 #pickp .tabs{display:flex; gap:16px; margin:0 0 10px; font-family:var(--mono); font-size:var(--t-label); letter-spacing:.08em; text-transform:uppercase}
 #pickp .tabs button,#pickp ul button{font:inherit; color:var(--ink-3); background:none; border:0; padding:6px 0; cursor:pointer; text-align:left}
@@ -91,7 +96,7 @@ body{background:var(--ground); color:var(--ink); font-family:var(--sans); overfl
   <button type="button" id="keep"></button>
   <button type="button" id="snd" aria-pressed="false"></button>
 </header>
-<section id="logp" hidden><h2 id="logh"></h2><ol id="logl"></ol></section>
+<section id="logp" hidden><h2 id="logh"></h2><details id="compare" hidden><summary id="compareLabel"></summary><div class="pair" id="pair"></div></details><ol id="logl"></ol></section>
 <section id="pickp" hidden><h2 id="pickh"></h2><div id="pickt" class="tabs"></div><ul id="pickl"></ul><p id="pickn"></p></section>
 <p id="say" class="sr" aria-live="polite"></p>
 
@@ -949,15 +954,61 @@ stage.addEventListener('keydown', e => {
 /* ---------- words ---------- */
 let sayTimer = 0;
 function say(html){ $('say').innerHTML = html; }   // read out to screen readers; nothing is written on the screen
+// Older records store one JPEG string. A second exposure turns it into a pair.
+function photosAt(value){
+  return Array.isArray(value) ? value : value ? [value] : [];
+}
+function keepExposure(shots, era, image){
+  const previous = photosAt(shots[era]);
+  shots[era] = previous.length ? [previous[0], image] : [image];
+  const eras = Object.keys(shots).map(Number).sort((a,b) => a-b);
+  let total = eras.reduce((n,e) => n + photosAt(shots[e]).length, 0);
+  for(const e of eras){
+    if(total <= 12) break;
+    const photos = photosAt(shots[e]);
+    if(photos.length === 2 && total === 13){ shots[e] = [photos[1]]; break; }
+    total -= photos.length; delete shots[e];
+  }
+}
+function renderComparison(shots){
+  const panels = $('pair'), details = $('compare');
+  const photos = Object.entries(shots).flatMap(([era, value]) =>
+    photosAt(value).map((src, index, frames) => {
+      const role = frames.length === 1 ? '' : index === 0 ? (KO ? ' · 처음' : ' · First') : (KO ? ' · 최근' : ' · Latest');
+      return { src, label:T.era(Number(era) + 1) + role, key:era + '-' + index };
+    }));
+  const selection = Array.from(panels.querySelectorAll('select'), el => el.value);
+  panels.replaceChildren();
+  details.hidden = photos.length < 2;
+  if(details.hidden){ details.open = false; return; }
+  $('compareLabel').textContent = KO ? '두 장 비교' : 'Compare photographs';
+  const selects = [], images = [];
+  function show(side){
+    const photo = photos.find(p => p.key === selects[side].value);
+    images[side].src = photo.src; images[side].alt = photo.label;
+    for(const option of selects[1-side].options) option.disabled = option.value === photo.key;
+  }
+  const keepSelection = details.open && selection.length === 2 && selection.every(key => photos.some(p => p.key === key));
+  for(let side = 0; side < 2; side++){
+    const card = document.createElement('div'), img = new Image(), select = document.createElement('select');
+    select.setAttribute('aria-label', (KO ? ['왼쪽 사진','오른쪽 사진'] : ['Left photograph','Right photograph'])[side]);
+    for(const p of photos) select.add(new Option(p.label,p.key));
+    select.value = keepSelection ? selection[side] : photos[photos.length - 2 + side].key;
+    select.addEventListener('change', () => show(side));
+    selects.push(select); images.push(img); card.append(img,select); panels.append(card);
+  }
+  show(0); show(1);
+}
 function renderLog(){
   const ol = $('logl'); ol.textContent = '';
   const shots = S.shots || {}, here = S.left.length;   // the stratum still in the room is the one after the last that left
+  renderComparison(shots);
   if(!here && !shots[here]){ const p = document.createElement('p'); p.textContent = T.none; ol.append(p); return; }
   for(let i = 0; i <= here; i++){
     if(i === here && !shots[i]) break;
     const li = document.createElement('li'), n = document.createElement('span'), b = document.createElement('div');
     n.textContent = String(i + 1).padStart(2, '0');
-    if(shots[i]){ const im = new Image(); im.src = shots[i]; im.alt = ''; b.append(im); }
+    if(shots[i]){ const im = new Image(); im.src = photosAt(shots[i]).at(-1); im.alt = ''; b.append(im); }
     const t = document.createElement('div'); t.textContent = i < here ? S.left[i] : T.unnamed; if(i === here) t.className = 'un';
     b.append(t); li.append(n, b); ol.append(li);
   }
@@ -1024,12 +1075,12 @@ $('keep').addEventListener('click', () => {
   ctx.fillStyle = ctx.createPattern(grainTile, 'repeat');
   ctx.fillRect(-tile.left, -tile.top, V.w, V.h);
   ctx.restore();
-  // a small copy for the record: the last picture kept in each stratum
+  // Keep the first and most recent exposure in each stratum.
   try {
     const tw = 240, th = Math.round(tw * V.h / V.w), tc = document.createElement('canvas'); tc.width = tw; tc.height = th;
     tc.getContext('2d').drawImage(canvas, 0, 0, tw, th);
-    S.shots = S.shots || {}; S.shots[curEra] = tc.toDataURL('image/jpeg', .72);
-    const keys = Object.keys(S.shots).map(Number).sort((a, b) => a - b); while(keys.length > 12) delete S.shots[keys.shift()];
+    S.shots = S.shots || {};
+    keepExposure(S.shots, curEra, tc.toDataURL('image/jpeg', .72));
     save(); renderLog(); $('logb').classList.add('new');
   } catch {}
   canvas.toBlob(b => {
