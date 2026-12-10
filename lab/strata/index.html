@@ -901,10 +901,21 @@ function nextEra(){
     : n === 2 || (n > 4 && r < .2 && P.type !== 'frag') ? frag()
     : n === 3 || (n > 4 && r < .45 && !P.moving) ? { type:pickType(S.eras), seed, moving:1 }
     : { type:pickType(S.eras), seed });
+  const incoming = S.eras[n];
+  if(P.type === 'tree' && incoming.type === 'snowman' && incoming.staged === 2){
+    // Place the shoulder beside the surviving branch that the visitor coated.
+    let dx = 0, dz = 0, weight = 0;
+    for(let i = 0; i < N; i++){
+      if(st[i] !== 1 || era[i] !== curEra || ghost[i]) continue;
+      const w = 1 / (1 + 12 * Math.abs(py[i] - .76 * P.s));
+      dx += (px[i] - P.x) * w; dz += (pz[i] - P.z) * w; weight += w;
+    }
+    if(weight){ incoming.x += clamp(dx / weight, -.24, .24); incoming.z += clamp(dz / weight, -.24, .24); }
+  }
   startEra(); arrive(); seedEdge(); save(); thud();
   say(T.enter, 6);
   if(everTouched && S.eras[curEra].staged === 2 && F.type === 'snowman'){
-    showCue('turn', turnHint());
+    showCue('turn', turnHint() + (KO ? ' 옛 흔적 가까이 빛을 멈추면 그 자리가 걷힙니다.' : ' Rest the light near an old trace to brush it away.'));
   }
 }
 function turnHint(){
@@ -1100,12 +1111,26 @@ function keepExposure(shots, era, image){
     total -= photos.length; delete shots[e];
   }
 }
+const arcEnd = new THREE.Vector3(), arcStart = new THREE.Vector3();
+function openArc(){
+  if(F.type !== 'frag' || leaving || ready || camera.position.distanceTo(F.eye) < .50) return false;
+  camera.updateMatrixWorld();
+  for(let k = 0; k < F.prims.length; k++){
+    const a = F.prims[k], b = F.prims[(k + 1) % F.prims.length];
+    if(!coatNear(a[4],a[5],a[6]) || !coatNear(b[1],b[2],b[3])) continue;
+    arcEnd.set(a[4],a[5],a[6]).project(camera);
+    arcStart.set(b[1],b[2],b[3]).project(camera);
+    if(Math.abs(arcEnd.x) >= .98 || Math.abs(arcEnd.y) >= .98 || Math.abs(arcEnd.z) >= 1) continue;
+    if(Math.hypot((arcEnd.x-arcStart.x)*V.w, (arcEnd.y-arcStart.y)*V.h) < 2 * Math.max(3, V.h*.012)) return true;
+  }
+  return false;
+}
 function renderComparison(shots){
   const panels = $('pair'), details = $('compare');
   const photos = Object.entries(shots).flatMap(([era, value]) =>
     photosAt(value).map((photo, index, frames) => {
       const role = frames.length === 1 ? '' : index === 0 ? ' · First' : ' · Latest';
-      return { src:photo.src || photo, view:photo.view, label:M.era(Number(era) + 1) + role, key:era + '-' + index };
+      return { src:photo.src || photo, view:photo.view, label:M.era(Number(era) + 1) + role + (photo.arc ? ' · Open arc' : ''), key:era + '-' + index };
     }));
   const selection = Array.from(panels.querySelectorAll('select'), el => el.value);
   panels.replaceChildren();
@@ -1143,6 +1168,7 @@ function renderLog(){
     if(shots[i]){
       const photo = photosAt(shots[i]).at(-1), im = new Image();
       im.src = photo.src || photo; im.alt = ''; b.append(im);
+      if(photo.arc){ const caption = document.createElement('div'); caption.textContent = 'Open arc'; b.append(caption); }
       if(photo.view) b.append(revisitButton(() => photo));
     }
     const t = document.createElement('div'); t.textContent = i < here ? S.left[i] : M.unnamed; if(i === here) t.className = 'un';
@@ -1219,7 +1245,7 @@ $('keep').addEventListener('click', () => {
     S.shots = S.shots || {};
     const firstPair = !S.comparedStrata && !S.shots[curEra] && Object.keys(S.shots).length === 1;
     keepExposure(S.shots, curEra, { src:tc.toDataURL('image/jpeg', .72),
-      view:{az:ORB.az, el:ORB.el, distance:ORB.r * ORB.zoom} });
+      arc:openArc(), view:{az:ORB.az, el:ORB.el, distance:ORB.r * ORB.zoom} });
     if(cueKind === 'keep') clearCue();
     if(firstPair){
       S.comparedStrata = true;
@@ -1442,6 +1468,7 @@ function step(dt){
   Lt.prev = [Lt.p.x, Lt.p.z];
   Lt.still = moved < .18 && !pressing ? Math.min(1, (Lt.still || 0) + dt / .8) : Math.max(0, (Lt.still || 0) - dt * 3);
   const linger = Lt.still;
+  const pairedSnow = F.type === 'snowman' && S.eras[curEra].staged === 2;
   const fx = F.x, fz = F.z, fb2 = fBound * fBound, formOn = leaving === 0 && ready === 0;
   const drag = 1 - Math.exp(-2.4 * dt), kdec = Math.exp(-1.3 * dt);
   const posM = gM.attributes.position.array, posG = gG.attributes.position.array;
@@ -1459,7 +1486,9 @@ function step(dt){
         : s === 2
           // dust on the floor gives way under the light along a ragged edge, so it leaves a swept track, not a ring
           ? d2 < .16 * (.72 + .56 * ((i * .6180339) % 1))
-          : d2 < .4 * .4;   // an older shell crumbles wherever the light comes near it, high or low
+          : pairedSnow && era[i] === curEra - 1
+            ? everTouched && !orbSeconds && linger > .55 && d2 < .36 * .36 && rnd() < dt * 4 * linger
+            : d2 < .4 * .4;   // an older shell crumbles wherever the light comes near it, high or low
       if(undo){
         const r = Math.sqrt(d2) + 1e-4;
         st[i] = 0; freeCount++; vx[i] = dx / r * 1.1 + lvx * .4; vy[i] = dy / r * 1.1 + .35 + lvy * .4; vz[i] = dz / r * 1.1 + lvz * .4;
@@ -1555,6 +1584,10 @@ function step(dt){
     // ...but only once the thing has shown itself well enough to be seen
     const unattended = orbSeconds >= 60 && coverage >= goal * .7;
     if(F.type === 'frag'){
+      if(!orbSeconds && everTouched && !S.arcHint && !cueKind && $('logp').hidden && $('pickp').hidden && openArc()){
+        S.arcHint = true;
+        showCue('arc', KO ? '두 조각이 이어졌습니다. 이 구도를 남길 수 있어요.' : 'Two edges meet. You can keep this view.', $('keep'));
+      }
       if(!orbSeconds && coverage >= goal && align < .86 && !S.circleHint && !document.hidden && $('pickp').hidden && $('logp').hidden){
         S.circleHint = true; showCue('circle', turnHint()); save();
       }
