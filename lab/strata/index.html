@@ -56,6 +56,8 @@ body{background:var(--ground); color:var(--ink); font-family:var(--sans); overfl
 #logb.new::after{content:''; display:inline-block; width:4px; height:4px; margin-left:6px; vertical-align:middle; border-radius:50%; background:var(--ink)}
 #era{color:var(--ink-2)}
 
+#cue{position:fixed;z-index:3;left:50%;bottom:max(32px,env(safe-area-inset-bottom));transform:translateX(-50%);pointer-events:none;color:var(--ink-2);background:rgba(3,3,3,.76);padding:5px 9px;font:13px/1.45 var(--sans);width:max-content;max-width:calc(100vw - 40px);text-align:center}
+.bar button.cued{color:var(--ink);box-shadow:0 1px currentColor}
 .sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); clip-path:inset(50%); white-space:nowrap}
 
 #logp,#pickp{position:fixed; right:max(16px, env(safe-area-inset-right)); top:calc(max(14px, env(safe-area-inset-top)) + 34px); width:min(360px, calc(100vw - 32px)); max-height:min(60vh, 520px); overflow:auto;
@@ -88,6 +90,7 @@ body{background:var(--ground); color:var(--ink); font-family:var(--sans); overfl
 <div id="stage" tabindex="0" role="img"></div>
 <div class="lens" aria-hidden="true"></div>
 <div class="grain" id="grain" aria-hidden="true"></div>
+<div id="cue" hidden aria-hidden="true"></div>
 <header class="bar">
   <span>Strata</span><span id="era"></span>
   <span class="sp"></span>
@@ -153,7 +156,7 @@ const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const coarse = matchMedia('(pointer: coarse)').matches;
-$('stage').setAttribute('aria-label', T.stage);
+$('stage').setAttribute('aria-label', T.stage + (KO ? ' Shift와 좌우 방향키로 회전, Shift와 상하 방향키로 확대·축소, Page Up과 Page Down으로 시점 높이를 조절합니다.' : ' Shift and Left or Right turn the room. Shift and Up or Down zoom. Page Up and Page Down tilt the view.'));
 $('pickb').textContent = T.pick; $('pickh').textContent = T.pickh; $('pickn').textContent = T.pickNote; $('logb').textContent = T.log; $('logh').textContent = T.logh; $('snd').textContent = T.soundOff; $('keep').textContent = T.keep;
 
 function rng(seed){ return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -222,6 +225,11 @@ function makeFrag(E){
       a = eye.clone().lerp(q0, lam); b = eye.clone().lerp(q1, lam);
       if(Math.min(a.y, b.y) > .1 && Math.max(Math.hypot(a.x, a.z), Math.hypot(b.x, b.z)) < BX * .8) break;
       lam = 1; a = q0.clone(); b = q1.clone();
+    }
+    // Near the top, two separate ends are already close when the visitor starts to turn.
+    if(E.guided && (k === 2 || k === 3)){
+      lam = 1 + (k === 2 ? -.08 : .08) / R0;
+      a = eye.clone().lerp(q0, lam); b = eye.clone().lerp(q1, lam);
     }
     prims.push([1, a.x, a.y, a.z, b.x, b.y, b.z, .032 * lam]);
     bound = Math.max(bound, Math.hypot(a.x, a.z), Math.hypot(b.x, b.z));
@@ -810,12 +818,36 @@ function measure(){
   coverage = ns ? hit / ns : 0;
 }
 const GOAL = .5, STICK = .3;
+let cueKind = '', cueButton, cueTimeout;
+function clearCue(){
+  clearTimeout(cueTimeout);
+  $('cue').hidden = true; cueKind = '';
+  if(cueButton) cueButton.classList.remove('cued');
+  cueButton = null;
+}
+function showCue(kind, message, button, duration = 6000){
+  clearCue(); cueKind = kind;
+  const el = $('cue'); el.textContent = message; el.hidden = false;
+  cueButton = button; if(button) button.classList.add('cued');
+  say(message);
+  el.style.left = ''; el.style.top = ''; el.style.bottom = '';
+  if(kind === 'light'){
+    const p = Lt.p.clone().project(camera);
+    const margin = el.offsetWidth / 2 + 12;
+    el.style.left = clamp((p.x + 1) * V.w / 2, margin, V.w - margin) + 'px';
+    el.style.top = clamp((1 - p.y) * V.h / 2 + 20, 55, V.h - el.offsetHeight - 12) + 'px';
+    el.style.bottom = 'auto';
+  }
+  cueTimeout = setTimeout(clearCue, duration);
+}
 function announce(){
   // shown enough: from now on it will leave, whatever happens to its coat. It holds still a while, new dust
   // falls straight through it, and there is time to choose a last view, or keep a picture
   ready = 8; U.uFlash.value = .35; bell(); say(T.ready, 6);
+  if(curEra === 0 && F.type === 'tree' && !S.shots?.[0]) showCue('keep', T.ready, $('keep'), 8000);
 }
 function leave(){
+  clearCue();
   leaving = 7; U.uFlash.value = 1;
   // as it goes it breathes out: a part of its coat lifts off and drifts, the rest stays as the shell
   for(let i = 0; i < N; i++){
@@ -838,7 +870,12 @@ function leave(){
 function nextEra(){
   const P = S.eras[S.eras.length - 1], seed = (Math.random() * 2 ** 31) | 0, n = S.eras.length, r = Math.random();
   // after the pair: one seen whole from one place only, then one that moves; later, now and then, either again
-  const frag = () => ({ type:'frag', seed, view:[ORB.az + Math.PI * (.75 + Math.random() * .5), .22 + Math.random() * .4, +ORB.r.toFixed(3)] });
+  // The first circle is a small turn from the entry view. Later ones range farther afield.
+  const frag = () => {
+    const first = !S.eras.some(e => e.type === 'frag');
+    const turn = first ? (.32 + Math.random() * .18) : Math.PI * (.75 + Math.random() * .5);
+    return { type:'frag', seed, guided:first, view:[ORB.az + turn, first ? ORB.el : .22 + Math.random() * .4, +(ORB.r * (first ? ORB.zoom : 1)).toFixed(3)] };
+  };
   const chosen = S.pick; delete S.pick;
   S.eras.push(chosen ? { type:chosen, seed }
     : P.staged === 1 ? { type:SECOND[S.theme || 'room'] || 'sitter', x:P.x, z:P.z, rot:P.rot, s:P.s, staged:2, seed }
@@ -847,6 +884,14 @@ function nextEra(){
     : { type:pickType(S.eras), seed });
   startEra(); arrive(); seedEdge(); save(); thud();
   say(T.enter, 6);
+  if(S.eras[curEra].staged === 2 && F.type === 'snowman'){
+    showCue('turn', turnHint());
+  }
+}
+function turnHint(){
+  if(stage.matches(':focus-visible')) return KO ? 'Shift + ← →로 방을 돌려보세요.' : 'Turn the room with Shift + Left or Right.';
+  if(coarse) return KO ? '두 손가락으로 방을 돌려보세요.' : 'Turn the room with two fingers.';
+  return KO ? '드래그해서 방을 돌려보세요.' : 'Drag to turn the room.';
 }
 
 /* ---------- camera and pointer ---------- */
@@ -895,9 +940,9 @@ function aimScreen(cx, cy){
   if(ray.ray.intersectPlane(glidePlane, hit)){ Lt.t.copy(clampLight(hit)); touched(); }
 }
 let firstHand = -1;
-function touched(){ Lt.input = now; Lt.anchor.copy(Lt.t); if(!everTouched) firstHand = now; everTouched = true; }
+function touched(){ if(cueKind === 'light') clearCue(); Lt.input = now; Lt.anchor.copy(Lt.t); if(!everTouched) firstHand = now; everTouched = true; }
 // turning or zooming the room is taking hold of it too: the room stops showing itself and keeps that view
-function looked(){ Lt.input = now; if(!everTouched) firstHand = now; everTouched = true; }
+function looked(){ if(['light','turn','circle'].includes(cueKind)) clearCue(); Lt.input = now; if(!everTouched) firstHand = now; everTouched = true; }
 let everTouched = false, demoT = 0;
 // Touch: one finger carries the light. Once a second finger comes down the gesture
 // belongs to the room alone until every finger is lifted: the light goes back to where
@@ -946,8 +991,11 @@ stage.addEventListener('keydown', e => {
   // arrows move the light over the floor as seen from here; with shift they turn and bring the view closer
   const fx = -Math.sin(ORB.az), fz = -Math.cos(ORB.az), rx = -fz, rz = fx;
   const k = { ArrowLeft:[-1, 0], ArrowRight:[1, 0], ArrowUp:[0, 1], ArrowDown:[0, -1] }[e.key];
+  if(e.key === 'PageUp' || e.key === 'PageDown'){
+    e.preventDefault(); ORB.el = clamp(ORB.el + (e.key === 'PageUp' ? .025 : -.025), .05, 1.1); looked(); return;
+  }
   if(k && !e.shiftKey){ e.preventDefault(); Lt.t.x += (rx * k[0] + fx * k[1]) * .12; Lt.t.z += (rz * k[0] + fz * k[1]) * .12; clampLight(Lt.t); touched(); }
-  else if(k && e.shiftKey){ e.preventDefault(); if(k[0]) ORB.az -= k[0] * .12; if(k[1]) setZoom(ORB.zoom * (1 - k[1] * .08)); looked(); }
+  else if(k && e.shiftKey){ e.preventDefault(); if(k[0]) ORB.az -= k[0] * (F.type === 'frag' ? Math.min(.055, .22 / F.eyeR) : .12); if(k[1]) setZoom(ORB.zoom * (1 - k[1] * (F.type === 'frag' ? Math.min(.04, .2 / F.eyeR) : .08))); looked(); }
   if(e.key === 'R' && e.shiftKey && e.altKey){ try { localStorage.removeItem(KEY); } catch {} location.reload(); }
 });
 
@@ -1013,7 +1061,7 @@ function renderLog(){
     b.append(t); li.append(n, b); ol.append(li);
   }
 }
-$('logb').addEventListener('click', () => { $('logb').classList.remove('new'); const p = $('logp'), open = p.hidden; p.hidden = !open; $('logb').setAttribute('aria-expanded', String(open)); if(open){ $('pickp').hidden = true; $('pickb').setAttribute('aria-expanded', 'false'); } });
+$('logb').addEventListener('click', () => { if(cueKind === 'pair') clearCue(); $('logb').classList.remove('new'); const p = $('logp'), open = p.hidden; p.hidden = !open; $('logb').setAttribute('aria-expanded', String(open)); if(open){ $('pickp').hidden = true; $('pickb').setAttribute('aria-expanded', 'false'); } });
 let pickTheme = S.theme || 'room';
 function renderPick(){
   const tb = $('pickt'); tb.textContent = '';
@@ -1080,7 +1128,13 @@ $('keep').addEventListener('click', () => {
     const tw = 240, th = Math.round(tw * V.h / V.w), tc = document.createElement('canvas'); tc.width = tw; tc.height = th;
     tc.getContext('2d').drawImage(canvas, 0, 0, tw, th);
     S.shots = S.shots || {};
+    const firstPair = !S.comparedStrata && !S.shots[curEra] && Object.keys(S.shots).length === 1;
     keepExposure(S.shots, curEra, tc.toDataURL('image/jpeg', .72));
+    if(cueKind === 'keep') clearCue();
+    if(firstPair){
+      S.comparedStrata = true;
+      showCue('pair', KO ? '기록에서 두 지층의 사진을 비교할 수 있어요.' : 'Compare photographs from both strata in Record.', $('logb'));
+    }
     save(); renderLog(); $('logb').classList.add('new');
   } catch {}
   canvas.toBlob(b => {
@@ -1088,7 +1142,7 @@ $('keep').addEventListener('click', () => {
     const a = document.createElement('a'); a.href = URL.createObjectURL(b);
     a.download = `strata-${String(curEra + 1).padStart(2, '0')}.png`;
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    say(T.kept, 4);
+    if(cueKind !== 'pair') say(T.kept, 4);
   }, 'image/png');
   U.uMaxPt.value = max; resize();
 });
@@ -1398,6 +1452,9 @@ function step(dt){
     U.uCoat.value = Math.min(1, coverage / goal);
     if(!toldGather && coverage > .14 && !S.left.length){ toldGather = true; say(T.gather, 8); }
     if(F.type === 'frag'){
+      if(coverage >= goal && align < .86 && !S.circleHint && !document.hidden && $('pickp').hidden && $('logp').hidden){
+        S.circleHint = true; showCue('circle', turnHint()); save();
+      }
       // shown enough, and seen from its one place for a moment: then it is complete
       if(coverage >= goal && align > .86){ alignHold += .5; if(alignHold >= 1.5) announce(); } else alignHold = 0;
     } else if(coverage >= GOAL) announce();
@@ -1478,6 +1535,10 @@ document.addEventListener('visibilitychange', () => { if(!document.hidden) resiz
 if('ResizeObserver' in window) new ResizeObserver(() => resize()).observe(stage);
 addEventListener('pagehide', save);
 document.addEventListener('visibilitychange', () => { if(document.hidden) save(); });
+if(fresh) setTimeout(() => {
+  if(!everTouched && curEra === 0 && !leaving && !ready && !document.hidden && $('pickp').hidden && $('logp').hidden)
+    showCue('light', KO ? '빛을 옆으로 쓸어보세요.' : 'Sweep the light sideways.');
+}, 3500);
 last = performance.now() / 1000;
 raf = requestAnimationFrame(frame);
 
