@@ -66,6 +66,7 @@ body{background:var(--ground); color:var(--ink); font-family:var(--sans); overfl
 #logp ol{margin:0; padding:0; list-style:none; font-family:var(--serif); font-size:15px; line-height:1.7; color:var(--ink-2)}
 #logp li{display:flex; gap:12px}
 #logp li span{font-family:var(--mono); font-size:var(--t-label); color:var(--ink-3); padding-top:4px; min-width:2.2em}
+#logp .revisit{min-height:40px;padding:4px 0;color:var(--ink-2);font:13px var(--sans);background:none;border:0;text-decoration:underline;cursor:pointer}
 #logp details{margin:0 0 16px}
 #logp summary{cursor:pointer;color:var(--ink-2);font:14px var(--serif)}
 #logp .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:8px}
@@ -735,6 +736,7 @@ function movePose(dt){
 /* ---------- eras ---------- */
 let coverage = 0, leaving = 0, toldGather = false, align = 0, alignHold = 0, ready = 0;
 function startEra(){
+  dustMark = null; lastSweep = -Infinity;
   resetIdle();
   curEra = S.eras.length - 1;
   const E = S.eras[curEra];
@@ -765,6 +767,7 @@ function seedEdge(){
     if(v > bs){ bs = v; best = k; }
   }
   const ax = samples[best * 3], ay = samples[best * 3 + 1], az = samples[best * 3 + 2];
+  markDust(ax, ay, az);
   // the nearest twelfth of the surface around that point, whatever the thing's size
   const near = [];
   for(let k = 0; k < ns; k++) near.push([(samples[k * 3] - ax) ** 2 + (samples[k * 3 + 1] - ay) ** 2 + (samples[k * 3 + 2] - az) ** 2, k]);
@@ -955,11 +958,16 @@ function aimScreen(cx, cy){
   if(ray.ray.intersectPlane(glidePlane, hit)){ Lt.t.copy(clampLight(hit)); touched(); }
 }
 let firstHand = -1;
-function touched(){ resetIdle(); if(cueKind === 'light') clearCue(); Lt.input = now; Lt.anchor.copy(Lt.t); if(!everTouched) firstHand = now; everTouched = true; }
+function touched(){ lastSweep = time; resetIdle(); if(cueKind === 'light') clearCue(); Lt.input = now; Lt.anchor.copy(Lt.t); if(!everTouched) firstHand = now; everTouched = true; }
 // turning or zooming the room is taking hold of it too: the room stops showing itself and keeps that view
-function looked(){ resetIdle(); if(['light','turn','circle'].includes(cueKind)) clearCue(); Lt.input = now; if(!everTouched) firstHand = now; everTouched = true; }
+function looked(){ lastSweep = -Infinity; resetIdle(); if(['light','turn','circle'].includes(cueKind)) clearCue(); Lt.input = now; if(!everTouched) firstHand = now; everTouched = true; }
 let everTouched = false;
-let idleSeconds = 0, orbSeconds = 0;
+let idleSeconds = 0, orbSeconds = 0, lastSweep = -Infinity, dustMark = null;
+// Store the contact in the form's frame so it follows a moving object.
+function markDust(x,y,z){
+  const dx = x - F.x, dz = z - F.z;
+  dustMark = { x:fc * dx - fs * dz, y, z:fs * dx + fc * dz };
+}
 function resetIdle(){
   idleSeconds = 0; orbSeconds = 0;
 }
@@ -967,8 +975,6 @@ function steerIdleOrb(dt){
   if(reduced || document.hidden || pts.size || !$('pickp').hidden || !$('logp').hidden){
     resetIdle(); return;
   }
-  // the very first thing waits for the visitor: the first change in the dust is theirs
-  if(!everTouched && curEra === 0 && !S.left.length){ resetIdle(); return; }
   idleSeconds += dt;
   // Give a hand-composed view a longer hold than a newly opened room.
   if(idleSeconds < (everTouched ? 45 : 12)) return;
@@ -981,8 +987,17 @@ function steerIdleOrb(dt){
   if(ready > 0) radius = 1.02;
   if(leaving > 0) radius = 1.26;
   const approach = 1 - Math.exp(-dt * (leaving > 0 ? 2.2 : 1.25));
-  Lt.t.x += (F.x + radius * Math.cos(angle) - Lt.t.x) * approach;
-  Lt.t.z += (F.z + radius * Math.sin(angle) - Lt.t.z) * approach;
+  let tx = radius * Math.cos(angle), tz = radius * Math.sin(angle);
+  if(dustMark && orbSeconds <= 7 && !ready && !leaving){
+    const dx = fc * dustMark.x + fs * dustMark.z, dz = -fs * dustMark.x + fc * dustMark.z;
+    const direction = Math.hypot(dx,dz) > .05 ? Math.atan2(dz,dx) : F.rot;
+    const side = .24 * Math.sin(orbSeconds * 1.4);
+    tx = dx + .37 * Math.cos(direction) - side * Math.sin(direction);
+    tz = dz + .37 * Math.sin(direction) + side * Math.cos(direction);
+    Lt.h = (Lt.h ?? GLIDE) + (Math.min(HMAX, Math.max(GLIDE, dustMark.y)) - (Lt.h ?? GLIDE)) * approach;
+  }
+  Lt.t.x += (F.x + tx - Lt.t.x) * approach;
+  Lt.t.z += (F.z + tz - Lt.t.z) * approach;
   clampLight(Lt.t);
   if(F.type === 'frag' && orbSeconds > 24 && !ready && !leaving){
     const view = S.eras[curEra].view;
@@ -1057,6 +1072,21 @@ function say(html){ $('say').innerHTML = html; }   // read out to screen readers
 function photosAt(value){
   return Array.isArray(value) ? value : value ? [value] : [];
 }
+function revisitPhoto(photo){
+  if(!photo?.view) return;
+  const {az,el,distance} = photo.view;
+  if(![az,el,distance].every(Number.isFinite) || distance <= 0) return;
+  ORB.az = az; ORB.el = el; ORB.zoom = distance / ORB.r;
+  looked(); placeCamera();
+  $('logp').hidden = true; $('logb').setAttribute('aria-expanded','false');
+  stage.focus({preventScroll:true});
+}
+function revisitButton(getPhoto){
+  const button = document.createElement('button');
+  button.type = 'button'; button.className = 'revisit'; button.textContent = 'Revisit view';
+  button.addEventListener('click', () => revisitPhoto(getPhoto()));
+  return button;
+}
 function keepExposure(shots, era, image){
   const previous = photosAt(shots[era]);
   shots[era] = previous.length ? [previous[0], image] : [image];
@@ -1072,18 +1102,19 @@ function keepExposure(shots, era, image){
 function renderComparison(shots){
   const panels = $('pair'), details = $('compare');
   const photos = Object.entries(shots).flatMap(([era, value]) =>
-    photosAt(value).map((src, index, frames) => {
+    photosAt(value).map((photo, index, frames) => {
       const role = frames.length === 1 ? '' : index === 0 ? ' · First' : ' · Latest';
-      return { src, label:M.era(Number(era) + 1) + role, key:era + '-' + index };
+      return { src:photo.src || photo, view:photo.view, label:M.era(Number(era) + 1) + role, key:era + '-' + index };
     }));
   const selection = Array.from(panels.querySelectorAll('select'), el => el.value);
   panels.replaceChildren();
   details.hidden = photos.length < 2;
   if(details.hidden){ details.open = false; return; }
   $('compareLabel').textContent = 'Compare photographs';
-  const selects = [], images = [];
+  const selects = [], images = [], revisit = [];
   function show(side){
     const photo = photos.find(p => p.key === selects[side].value);
+    revisit[side].hidden = !photo.view;
     images[side].src = photo.src; images[side].alt = photo.label;
     for(const option of selects[1-side].options) option.disabled = option.value === photo.key;
   }
@@ -1094,7 +1125,8 @@ function renderComparison(shots){
     for(const p of photos) select.add(new Option(p.label,p.key));
     select.value = keepSelection ? selection[side] : photos[photos.length - 2 + side].key;
     select.addEventListener('change', () => show(side));
-    selects.push(select); images.push(img); card.append(img,select); panels.append(card);
+    const button = revisitButton(() => photos.find(p => p.key === select.value));
+    selects.push(select); images.push(img); revisit.push(button); card.append(img,select,button); panels.append(card);
   }
   show(0); show(1);
 }
@@ -1107,7 +1139,11 @@ function renderLog(){
     if(i === here && !shots[i]) break;
     const li = document.createElement('li'), n = document.createElement('span'), b = document.createElement('div');
     n.textContent = String(i + 1).padStart(2, '0');
-    if(shots[i]){ const im = new Image(); im.src = photosAt(shots[i]).at(-1); im.alt = ''; b.append(im); }
+    if(shots[i]){
+      const photo = photosAt(shots[i]).at(-1), im = new Image();
+      im.src = photo.src || photo; im.alt = ''; b.append(im);
+      if(photo.view) b.append(revisitButton(() => photo));
+    }
     const t = document.createElement('div'); t.textContent = i < here ? S.left[i] : M.unnamed; if(i === here) t.className = 'un';
     b.append(t); li.append(n, b); ol.append(li);
   }
@@ -1181,7 +1217,8 @@ $('keep').addEventListener('click', () => {
     tc.getContext('2d').drawImage(canvas, 0, 0, tw, th);
     S.shots = S.shots || {};
     const firstPair = !S.comparedStrata && !S.shots[curEra] && Object.keys(S.shots).length === 1;
-    keepExposure(S.shots, curEra, tc.toDataURL('image/jpeg', .72));
+    keepExposure(S.shots, curEra, { src:tc.toDataURL('image/jpeg', .72),
+      view:{az:ORB.az, el:ORB.el, distance:ORB.r * ORB.zoom} });
     if(cueKind === 'keep') clearCue();
     if(firstPair){
       S.comparedStrata = true;
@@ -1441,6 +1478,7 @@ function step(dt){
               if(vin < -.04 && rnd() < STICK * (time - warmT[i] < 4 ? (coatNear(x, y, z) ? 1.7 : .75) : .05) && ((x - lx) ** 2 + (z - lz) ** 2 > NEAR2 * 2 || rnd() > linger)){   // nothing holds in the air right over the light
                 const sink = d - rnd() * .012;
                 x -= GRAD[0] * sink; y -= GRAD[1] * sink; z -= GRAD[2] * sink;
+                if(time - lastSweep < 2 && warmT[i] >= lastSweep - .35 && d2 < RANGE2) markDust(x,y,z);
                 st[i] = 1; era[i] = curEra; ghost[i] = 0; freeCount--; lay(i, GRAD[0], GRAD[1], GRAD[2]); paint(i); kick[i] = .8;
               } else {
                 // most of it does not hold: it slides off and falls on
