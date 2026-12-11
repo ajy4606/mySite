@@ -388,7 +388,9 @@ const BX = 1.75, TOP = 2.6, LCOL = new THREE.Color(1.0, 0.93, 0.84);
 const LAMP = { head:new THREE.Vector3(-1.3, 4.2, -1.0), dir:new THREE.Vector3(.26, -1, .2).normalize() };
 const LAMP_COL = { sodium:[1, .52, .2], led:[.8, .87, 1] };   // the white one is the lamp; sodium is the old street
 const LAMP_POW = { sodium:3, led:2.6 };
-const SHW = 6.4;     // the lamp's shadow map covers the floor from -3.2 to 3.2
+const SHW = 6.4;
+// further lamps down the street, receding into the dark: only their pools and the glow in the air
+const FAR_LAMPS = [new THREE.Vector3(-3.1, 4.2, -4.4), new THREE.Vector3(-5.2, 4.2, -8.1), new THREE.Vector3(-7.3, 4.2, -11.8), new THREE.Vector3(-9.4, 4.2, -15.5)];     // the lamp's shadow map covers the floor from -3.2 to 3.2
 const ERA_TINT = [[1, .96, .9], [.86, .88, .9], [.98, .84, .72], [.8, .84, .93], [.96, .86, .88], [.9, .92, .8]];
 
 const U = {
@@ -399,13 +401,14 @@ const U = {
   uPN:{ value:0 }, uForm:{ value:new THREE.Vector4() }, uFormS:{ value:1 }, uFormOn:{ value:0 },
   uAir:{ value:1 }, uAirSh:{ value:1 },
   uLamp:{ value:LAMP.head }, uLampDir:{ value:LAMP.dir }, uLampCol:{ value:new THREE.Color(.84, .89, 1) }, uLampPow:{ value:0 },
-  uLampSh:{ value:null }, uNight:{ value:0 }, uLampShK:{ value:.25 }, uLampSteps:{ value:CONE_STEPS }, uShSteps:{ value:Q.shadowSteps }, uGround:{ value:null }
+  uLampSh:{ value:null }, uNight:{ value:0 }, uFar:{ value:FAR_LAMPS }, uFarPow:{ value:0 }, uLampShK:{ value:.25 }, uLampSteps:{ value:CONE_STEPS }, uShSteps:{ value:Q.shadowSteps }, uGround:{ value:null }
 };
 // how the lamp's light reaches a point: through a cone, falling off, and stopped by the thing. The floor's shadow
 // is worked out once per pose into a small map: red is the soft shadow on the floor, green how far up the ray
 // toward the lamp the thing begins, so a point in the air is dark only below that.
 const LAMP_GLSL = `
   uniform vec3 uLamp, uLampDir, uLampCol; uniform float uLampPow, uNight, uLampShK; uniform sampler2D uLampSh;
+  uniform vec3 uFar[4]; uniform float uFarPow;
   float lampCone(vec3 toL){ float c = smoothstep(.8, .985, dot(-toL, uLampDir)); return c * c; }
   float lampShade(vec3 p){
     float dy = uLamp.y - p.y; if(dy < .05) return 1.;
@@ -491,6 +494,16 @@ const floorMat = new THREE.ShaderMaterial({
         c += uLampCol * lf * (albedo * (.55 + .9 * stain) * max(lL.y, 0.) * 1.05 + gl * .8);
       }
       c *= 1. - smoothstep(2.4, 5.5, length(vW.xz));
+      if(uFarPow > .001){
+        // the street goes on: each further lamp leaves its own pool, fainter with distance
+        vec3 toC = normalize(cameraPosition - vW);
+        for(int k = 0; k < 4; k++){
+          vec3 FL = uFar[k] - vW; float fd2 = dot(FL, FL); vec3 fl = FL * inversesqrt(fd2);
+          float pool = smoothstep(.8, .97, fl.y) * 3.2 / (1. + fd2 * .2);
+          float wetg = pow(max(dot(reflect(-fl, vec3(0., 1., 0.)), toC), 0.), 30.) * G.a;
+          c += uLampCol * uFarPow * pool * (albedo * (.55 + .9 * stain) * 1.05 + wetg * .5) / (1. + length(uFar[k].xz) * .09);
+        }
+      }
       gl_FragColor = vec4(c, 1.);
     }`
 });
@@ -513,9 +526,10 @@ const floorMat = new THREE.ShaderMaterial({
   const sc = new THREE.Scene(), q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m); q.frustumCulled = false; sc.add(q);
   renderer.setRenderTarget(rt); renderer.render(sc, new THREE.Camera()); renderer.setRenderTarget(null);
   m.dispose(); q.geometry.dispose();
+  rt.texture.wrapS = rt.texture.wrapT = THREE.RepeatWrapping;   // the street beyond the room repeats the ground
   U.uGround.value = rt.texture;
 }
-const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(12, 12).rotateX(-Math.PI / 2), floorMat);
+const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(44, 44).rotateX(-Math.PI / 2), floorMat);
 floorMesh.renderOrder = 0;
 scene.add(floorMesh);
 
@@ -765,6 +779,12 @@ const airMat = new THREE.ShaderMaterial({
         }
         col += uLampCol * uLampPow * uAir * la * dt * .028;
         col += vec3(.012, .016, .028) * uNight * uAir * (.4 + .6 * smoothstep(-.2, .4, d.y));   // the night sky's faint blue
+        for(int k = 0; k < 4; k++){
+          vec3 lo2 = uFar[k] - o; float t2 = dot(lo2, d);
+          if(t2 < 0. || t2 > tmax + 4.) continue;
+          float h2 = max(length(lo2 - d * t2), .05);
+          col += uLampCol * uFarPow * uAir * (exp(-h2 * 6.) * .5 + exp(-h2 * 1.4) * .05) / (1. + t2 * .06);
+        }
       }
       col += (jit - .5) / 255.;   // no banding
       gl_FragColor = vec4(max(col, 0.), 1.);
@@ -826,7 +846,7 @@ function setLamp(kind){
   lampDirty = true;
 }
 function stepLamp(dt){
-  if(S.lamp === 'off'){ U.uLampPow.value = 0; return; }
+  if(S.lamp === 'off'){ U.uLampPow.value = 0; U.uFarPow.value = 0; return; }
   // now and then it falters, the way old lamps do, and for a moment only the small light is left
   if(!flick.next) flick.next = now + 25 + Math.random() * 40;
   if(flick.t < 0 && now > flick.next && !reduced){ flick.t = 0; flick.next = now + 45 + Math.random() * 70; }
@@ -839,6 +859,7 @@ function stepLamp(dt){
   }
   flick.v = v;
   U.uLampPow.value = (LAMP_POW[S.lamp] || 1) * v;
+  U.uFarPow.value = (LAMP_POW[S.lamp] || 1) * .9;
   lampShadowPass();
 }
 const Lt = { p:new THREE.Vector3(1.2, .3, 1.0), v:new THREE.Vector3(), t:new THREE.Vector3(1.2, .3, 1.0), anchor:new THREE.Vector3(1.2, .3, 1.0), input:-1e9, pow:0 };
@@ -853,6 +874,14 @@ function lay(i, x, y, z){
   const a = i < NM ? normM : normG, o = (i < NM ? i : i - NM) * 3;
   a[o] = x; a[o + 1] = y; a[o + 2] = z; normDirty = true;
 }
+// in a hollow (under a tier of the tree, between the snowman's spheres) the coat lies in its own shade
+function hollow(i){
+  if(!F || !F.prims) return 1;
+  const n0 = nx[i] / 100, n1 = ny[i] / 100, n2 = nz[i] / 100;
+  const a = sdf(px[i] + n0 * .07, py[i] + n1 * .07, pz[i] + n2 * .07) / .07;
+  const b = sdf(px[i] + n0 * .16, py[i] + n1 * .16, pz[i] + n2 * .16) / .16;
+  return .42 + .58 * Math.min(1, Math.max(0, (a + b) * .5));
+}
 function paint(i){
   const a = i < NM ? tintM : tintG, o = (i < NM ? i : i - NM) * 4;
   let c, still = 1, k = 1;
@@ -860,7 +889,7 @@ function paint(i){
   else if(st[i] === 2){ c = [.7, .68, .66]; k = .55; }
   else {
     const old = curEra - era[i], base = ERA_TINT[era[i] % ERA_TINT.length];
-    if(!old && !ghost[i]){ c = base; k = 1.35; still = 2; }
+    if(!old && !ghost[i]){ c = base; k = 1.35 * hollow(i); still = 2; }
     else if(!old){ c = base; k = .95; }   // shed by a moving thing: of this stratum, but no longer its coat
     else {
       // each stratum down weathers: the last one goes to warm sand, the older ones to a cool ash, and they dim
@@ -1041,6 +1070,12 @@ const GOAL = .5, STICK = .3;
 let HAND = 1.5, handStick = 1;
 // dust settles as dust does: thick on what faces up, thin and broken on walls, hardly at all underneath
 const facing = ny => ny > 0 ? .62 + .68 * ny : Math.max(.2, .62 + .9 * ny);
+// an edge or a rim (the distance field bends outward there) catches a little more dust than a flat face
+function edgeAt(x, y, z){
+  const e = .03, d = sdf(x, y, z);
+  const L = sdf(x + e, y, z) + sdf(x - e, y, z) + sdf(x, y + e, z) + sdf(x, y - e, z) + sdf(x, y, z + e) + sdf(x, y, z - e) - 6 * d;
+  return 1 + Math.min(.6, Math.max(0, L / .01));
+}
 let cueKind = '', cueButton, cueTimeout;
 function clearCue(){
   clearTimeout(cueTimeout);
@@ -1802,7 +1837,7 @@ function step(dt){
             if(d < .012){
               // dust brought by the light holds, best beside dust already holding, so a line grows from its end;
               // dust that only fell almost never does, so what changes on a thing is the visitor's doing
-              if(vin < -.04 && rnd() < STICK * facing(GRAD[1]) * (time - warmT[i] < 4 ? (coatNear(x, y, z) ? 1.7 : .75) * handStick : .05) && ((x - lx) ** 2 + (z - lz) ** 2 > NEAR2 * 2 || rnd() > linger)){   // nothing holds in the air right over the light
+              if(vin < -.04 && rnd() < STICK * facing(GRAD[1]) * (rnd() < .5 ? edgeAt(x, y, z) : 1) * (time - warmT[i] < 4 ? (coatNear(x, y, z) ? 1.7 : .75) * handStick : .05) && ((x - lx) ** 2 + (z - lz) ** 2 > NEAR2 * 2 || rnd() > linger)){   // nothing holds in the air right over the light
                 const sink = d - rnd() * .012;
                 x -= GRAD[0] * sink; y -= GRAD[1] * sink; z -= GRAD[2] * sink;
                 if(time - lastSweep < 2 && warmT[i] >= lastSweep - .35 && d2 < RANGE2) markDust(x,y,z);
