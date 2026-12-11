@@ -73,6 +73,7 @@ body{background:var(--ground); color:var(--ink); font-family:var(--sans); overfl
 #logp .pair img{display:block;width:100%;height:clamp(90px,16vh,160px);object-fit:contain;background:var(--ground)}
 #logp .pair select{width:100%;margin-top:4px;background:var(--ground);color:var(--ink-2);font:13px var(--sans)}
 #logp p,#pickp p{margin:0; font-size:13px; color:var(--ink-3)}
+#pickp #lamph{margin-top:18px}
 #pickp .tabs{display:flex; gap:16px; margin:0 0 10px; font-family:var(--mono); font-size:var(--t-label); letter-spacing:.08em; text-transform:uppercase}
 #pickp .tabs button,#pickp ul button{font:inherit; color:var(--ink-3); background:none; border:0; padding:6px 0; cursor:pointer; text-align:left}
 #pickp .tabs button[aria-pressed="true"]{color:var(--ink); border-bottom:1px solid var(--ink-2)}
@@ -104,7 +105,7 @@ body{background:var(--ground); color:var(--ink); font-family:var(--sans); overfl
   <button type="button" id="snd" aria-pressed="false"></button>
 </header>
 <section id="logp" hidden><h2 id="logh"></h2><details id="compare" hidden><summary id="compareLabel"></summary><div class="pair" id="pair"></div></details><ol id="logl"></ol></section>
-<section id="pickp" hidden><h2 id="pickh"></h2><div id="pickt" class="tabs"></div><ul id="pickl"></ul><p id="pickn"></p></section>
+<section id="pickp" hidden><h2 id="pickh"></h2><div id="pickt" class="tabs"></div><ul id="pickl"></ul><p id="pickn"></p><h2 id="lamph">Lamp</h2><div id="lampt" class="tabs"></div></section>
 <div id="shadow-test" hidden><button type="button" id="shadow-start"></button><output id="shadow-result" aria-live="polite"></output></div>
 <p id="say" class="sr" aria-live="polite"></p>
 
@@ -132,7 +133,7 @@ const TK = {
   era:n => `지층 ${String(n).padStart(2, '0')}`,
   log:'기록', logh:'방에 있었던 것들', none:'아직 떠난 것이 없습니다.', unnamed:'아직 방에 있습니다.',
   soundOn:'● 소리', soundOff:'○ 소리', keep:'남기기', kept:'지금의 방을 이미지로 남겼습니다.',
-  pick:'사물', pickh:'방에 들어올 것', themes:{ winter:'겨울', room:'방' },
+  pick:'사물', pickh:'방에 들어올 것', themes:{ winter:'겨울', room:'방' }, lamp:'Lamp', lamps:{ led:'White', sodium:'Sodium', off:'Off' },
   pickNote:'하나를 고르면 지금 방에 있는 것이 떠나고, 고른 것이 들어옵니다. 그 뒤로는 고른 쪽의 사물들이 찾아옵니다.',
   picked:n => `${n}${jong(n) ? '이' : '가'} 곧 들어옵니다.`,
   stage:'먼지가 내리는 어두운 방과 작은 빛. 보이지 않는 물체에 먼지가 쌓여 모양이 드러납니다. 포인터나 손가락, 방향키로 빛을 옮기고, 끌어서 방을 돌립니다.',
@@ -151,7 +152,7 @@ const TE = {
   era:n => `Stratum ${String(n).padStart(2, '0')}`,
   log:'Record', logh:'What has been in the room', none:'Nothing has left yet.', unnamed:'Still in the room.',
   soundOn:'● Sound', soundOff:'○ Sound', keep:'Keep', kept:'The room as it is now was saved as an image.',
-  pick:'Things', pickh:'What comes into the room', themes:{ winter:'Winter', room:'Room' },
+  pick:'Things', pickh:'What comes into the room', themes:{ winter:'Winter', room:'Room' }, lamp:'Lamp', lamps:{ led:'White', sodium:'Sodium', off:'Off' },
   pickNote:'Choose one and what is in the room now leaves, and that one comes in. After it, things of that kind keep coming.',
   picked:n => `${n[0].toUpperCase() + n.slice(1)} will come in.`,
   stage:'A dark room where dust falls, and a small light. Dust gathers on an invisible object and shows its shape. Move the light with the pointer, a finger or the arrow keys; drag to turn the room.',
@@ -377,6 +378,11 @@ const GLIDE = .3;          // the light's resting height over the floor: low eno
 const HMAX = 1.75;         // as high as it can climb or float
 const CLEAR = .2;          // how close the light may come to a thing: it goes round, never through
 const BX = 1.75, TOP = 2.6, LCOL = new THREE.Color(1.0, 0.93, 0.84);
+// a street lamp behind the room, just outside the dust: it changes how everything looks, never what happens
+const LAMP = { head:new THREE.Vector3(-.95, 2.95, -.7), base:new THREE.Vector3(-1.45, 0, -1.05), dir:new THREE.Vector3(.18, -1, .14).normalize() };
+const LAMP_COL = { sodium:[1, .52, .2], led:[.84, .89, 1] };   // the white one is the lamp; sodium is the old street
+const LAMP_POW = { sodium:2.5, led:2.1 };
+const SHW = 6.4;     // the lamp's shadow map covers the floor from -3.2 to 3.2
 const ERA_TINT = [[1, .96, .9], [.86, .88, .9], [.98, .84, .72], [.8, .84, .93], [.96, .86, .88], [.9, .92, .8]];
 
 const U = {
@@ -385,8 +391,26 @@ const U = {
   uKey:{ value:new THREE.Vector3(.35, 1, .25).normalize() }, uKeyPow:{ value:0 },
   uPA:{ value:Array.from({ length:12 }, () => new THREE.Vector4()) }, uPB:{ value:Array.from({ length:12 }, () => new THREE.Vector4()) },
   uPN:{ value:0 }, uForm:{ value:new THREE.Vector4() }, uFormS:{ value:1 }, uFormOn:{ value:0 },
-  uAir:{ value:1 }, uAirSh:{ value:1 }
+  uAir:{ value:1 }, uAirSh:{ value:1 },
+  uLamp:{ value:LAMP.head }, uLampDir:{ value:LAMP.dir }, uLampCol:{ value:new THREE.Color(.84, .89, 1) }, uLampPow:{ value:0 },
+  uLampSh:{ value:null }, uNight:{ value:0 }
 };
+// how the lamp's light reaches a point: through a cone, falling off, and stopped by the thing. The floor's shadow
+// is worked out once per pose into a small map: red is the soft shadow on the floor, green how far up the ray
+// toward the lamp the thing begins, so a point in the air is dark only below that.
+const LAMP_GLSL = `
+  uniform vec3 uLamp, uLampDir, uLampCol; uniform float uLampPow, uNight; uniform sampler2D uLampSh;
+  float lampCone(vec3 toL){ return smoothstep(.7, .94, dot(-toL, uLampDir)); }
+  float lampShade(vec3 p){
+    float dy = uLamp.y - p.y; if(dy < .05) return 1.;
+    vec3 f = p + (p - uLamp) * (p.y / dy);
+    vec2 uv = f.xz / ${SHW.toFixed(1)} + .5;
+    if(uv.x < 0. || uv.y < 0. || uv.x > 1. || uv.y > 1.) return 1.;
+    vec4 m = texture2D(uLampSh, uv);
+    float s = length(p - f);
+    float below = 1. - smoothstep(m.g * 4. - .06, m.g * 4. + .01, s);
+    return mix(1., mix(1., .42 + .58 * m.r, below), uFormOn);   // a lamp shadow is never quite black: the street is full of other light
+  }`;
 
 /* ---------- floor, with the shadow of what is not there ---------- */
 const SDF_GLSL = `
@@ -424,6 +448,7 @@ const floorMat = new THREE.ShaderMaterial({
     varying vec3 vW;
     uniform vec3 uLight, uLCol; uniform float uLPow, uFallK, uKeyPow;
     ${SDF_GLSL}
+    ${LAMP_GLSL}
     float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
     float shadow(vec3 ro, vec3 rd, float maxT){
@@ -448,7 +473,17 @@ const floorMat = new THREE.ShaderMaterial({
       float sh = 1.;
       if(uFormOn > .01 && fall * lam > .01) sh = mix(1., shadow(vW + vec3(0., .002, 0.), L / dl, dl), uFormOn);
       float ks = 1. / (1. + dot(vW.xz - vec2(.3, -.2), vW.xz - vec2(.3, -.2)) * .25);
-      vec3 c = albedo * (uLCol * fall * lam * sh * 2.2 + vec3(.05, .048, .045) * ks * uKeyPow);
+      vec3 c = albedo * (uLCol * fall * lam * sh * 2.2 + mix(vec3(.05, .048, .045), vec3(.03, .04, .065), uNight) * ks * uKeyPow);
+      if(uLampPow > .001){
+        vec3 LL = uLamp - vW; float ld2 = dot(LL, LL); vec3 lL = LL * inversesqrt(ld2);
+        float lf = uLampPow * lampCone(lL) / (1. + ld2 * .2) * lampShade(vW + vec3(0., .002, 0.));
+        // wet in places: the lamp lies on the ground as a long broken streak toward the eye
+        vec3 nn = normalize(vec3((n2(vW.xz * 7.) - .5) * .3, 1., (n2(vW.xz * 7. + 9.) - .5) * .3));
+        vec3 toC = normalize(cameraPosition - vW);
+        float wet = smoothstep(.45, .75, stain + (n2(vW.xz * 1.7) - .5) * .4);
+        float gl = pow(max(dot(reflect(-lL, nn), toC), 0.), 14. + wet * 50.) * (.04 + wet * .5);
+        c += uLampCol * lf * (albedo * (.55 + .9 * stain) * max(lL.y, 0.) * 2.4 + gl * .8);
+      }
       c *= 1. - smoothstep(2.4, 5.5, length(vW.xz));
       gl_FragColor = vec4(c, 1.);
     }`,
@@ -493,6 +528,7 @@ function buildOccluder(){
   });
   U.uPN.value = F.prims.length;
   U.uForm.value.set(F.x, F.z, 0, F.rot); U.uFormS.value = F.s;
+  lampDirty = true;
 }
 
 /* ---------- dust ---------- */
@@ -524,6 +560,8 @@ const VS = `
   attribute vec4 aSeed, aTint; attribute float aKick; attribute vec3 aNorm;
   uniform float uTime, uProj, uAper, uFocusD, uLPow, uFallK, uKeyPow, uMaxPt, uCoat, uFlash, uAlign;
   uniform vec3 uLight, uLCol, uKey;
+  uniform float uFormOn;
+  ${LAMP_GLSL}
   varying vec3 vCol; varying float vAlpha, vBlur, vRot, vTilt, vFit, vFilm;
   vec3 rot(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v*c + cross(k, v)*s + k*dot(k, v)*(1.-c); }
   void main(){
@@ -558,14 +596,27 @@ const VS = `
     vRot = spin * .7; vTilt = max(abs(dot(n, toC)), .2);
     float area = clamp((sz * sz + 1.) / (s * s + 1.), .04, 1.);
     vec3 tint = aTint.rgb;
+    vec3 lampC = vec3(0.);
+    if(uLampPow > .001){
+      vec3 LLv = uLamp - position; float ld2 = dot(LLv, LLv); vec3 tl = LLv * inversesqrt(ld2);
+      float lf = uLampPow * lampCone(tl) / (1. + ld2 * .2);
+      if(lf > .002) lf *= lampShade(position);
+      float ld = max(dot(n, tl), 0.), ls = pow(max(dot(n, normalize(tl + toC)), 0.), GLOSS);
+      float back = pow(max(-dot(tl, toC), 0.), 5.);          // snow against the lamp glows
+    #ifdef GLINT
+      lampC = uLampCol * lf * (ls * 4. + .05 + back * .5);
+    #else
+      lampC = uLampCol * lf * (.06 + ld * .8 + ls * .5 + back * .35) * .7;
+    #endif
+    }
   #ifdef GLINT
-    vCol = uLCol * tint * (spec * fall * 6. + fall * .1 + ks * uKeyPow * .55) + vec3(1., .6, .35) * aKick * fall * .4;
+    vCol = uLCol * tint * (spec * fall * 6. + fall * .1 + ks * uKeyPow * .55) + vec3(1., .6, .35) * aKick * fall * .4 + tint * lampC;
     vAlpha = mix(1., area * 1.4, vBlur);
   #else
     float tone = .75 + aSeed.w * .5;
     // the coat grows brighter as it closes, breathes when it is nearly whole, and flares as the thing leaves
     float glow = 1. + cur * (uCoat * .55 + smoothstep(.78, 1., uCoat) * (.35 + .35 * sin(uTime * 2.4 + aSeed.y)) + uFlash * 3. + uAlign * uAlign * 1.4);
-    vCol = vec3(.03, .027, .024) * tone + tint * glow * (uLCol * fall * (.12 + diff * 1.1) * .7 + uLCol * spec * fall * .9 + (kd * (.2 + still * .3) + ks * .45 + still * .05) * uKeyPow) * tone + vec3(1., .55, .3) * aKick * fall * .45;
+    vCol = vec3(.03, .027, .024) * tone + tint * glow * (uLCol * fall * (.12 + diff * 1.1) * .7 + uLCol * spec * fall * .9 + (kd * (.2 + still * .3) + ks * .45 + still * .05) * uKeyPow) * tone + vec3(1., .55, .3) * aKick * fall * .45 + tint * glow * lampC * tone;
     vAlpha = mix(1., clamp(area * 1.8, .05, 1.), vBlur) * mix(1., .75, film);
   #endif
     vFilm = film;
@@ -622,6 +673,7 @@ const airMat = new THREE.ShaderMaterial({
     varying vec3 vW;
     uniform vec3 uLight, uLCol; uniform float uLPow, uAir, uAirSh;
     ${SDF_GLSL}
+    ${LAMP_GLSL}
     float shadow(vec3 ro, vec3 rd, float maxT){
       float res = 1., t = .03;
       for(int i = 0; i < SH_STEPS; i++){
@@ -645,8 +697,22 @@ const airMat = new THREE.ShaderMaterial({
       }
       float a = uAir * uLPow * I * exp(-h * 1.6) * occl * .025;   // close round the light; the room stays dark
       a += uAir * uLPow * (1. - exp(-min(tmax, 14.) * .06)) * .012 * (.6 + .4 * smoothstep(-.4, .3, d.y));   // and a far haze
-      a += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5) / 255.;   // no banding
-      gl_FragColor = vec4(uLCol * max(a, 0.), 1.);
+      float jit = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+      vec3 col = uLCol * max(a, 0.);
+      if(uLampPow > .001){
+        // a few steps through the lamp's cone: it hangs in the air, and the thing stands dark inside it
+        float te = min(tmax, 9.), dt = te / 10., la = 0.;
+        for(int i = 0; i < 10; i++){
+          vec3 q = o + d * (dt * (float(i) + jit));
+          vec3 LL = uLamp - q; float ld2 = dot(LL, LL); vec3 tl = LL * inversesqrt(ld2);
+          float c = lampCone(tl); if(c < .001) continue;
+          la += c / (1. + ld2 * .9) * (uAirSh > .5 ? lampShade(q) : 1.) * (.35 + .65 * pow(max(-dot(tl, d), 0.), 3.));
+        }
+        col += uLampCol * uLampPow * uAir * la * dt * .028;
+        col += vec3(.012, .016, .028) * uNight * uAir * (.4 + .6 * smoothstep(-.2, .4, d.y));   // the night sky's faint blue
+      }
+      col += (jit - .5) / 255.;   // no banding
+      gl_FragColor = vec4(max(col, 0.), 1.);
     }`,
   defines:{ SH_STEPS:Math.max(8, Math.round(Q.shadowSteps / 2)) }
 });
@@ -658,6 +724,91 @@ function placeAir(){
   air.position.copy(camera.position).addScaledVector(camDir, .5);
   air.quaternion.copy(camera.quaternion);
   air.scale.set(hh * camera.aspect, hh, 1);
+}
+/* ---------- the lamp ---------- */
+const lampRT = new THREE.WebGLRenderTarget(256, 256, { depthBuffer:false, minFilter:THREE.LinearFilter, magFilter:THREE.LinearFilter });
+U.uLampSh.value = lampRT.texture;
+const lampShMat = new THREE.ShaderMaterial({
+  uniforms:U, depthTest:false, depthWrite:false,
+  vertexShader:`varying vec2 vU; void main(){ vU = uv; gl_Position = vec4(position.xy, 0., 1.); }`,
+  fragmentShader:`
+    precision highp float;
+    varying vec2 vU;
+    uniform vec3 uLamp;
+    ${SDF_GLSL}
+    void main(){
+      vec3 ro = vec3((vU.x - .5) * ${SHW.toFixed(1)}, .002, (vU.y - .5) * ${SHW.toFixed(1)});
+      vec3 L = uLamp - ro; float maxT = length(L); vec3 rd = L / maxT;
+      float res = 1., t = .02, first = 4.;
+      for(int i = 0; i < 64; i++){
+        float d = sdf(ro + rd * t);
+        if(d < .004){ first = min(first, t); res = 0.; break; }
+        res = min(res, 9. * d / t);
+        t += clamp(d, .01, .25);
+        if(t > maxT) break;
+      }
+      gl_FragColor = vec4(clamp(res, 0., 1.), clamp(first / 4., 0., 1.), 0., 1.);
+    }`
+});
+const lampShScene = new THREE.Scene(), lampShCam = new THREE.Camera();
+{ const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), lampShMat); q.frustumCulled = false; lampShScene.add(q); }
+let lampDirty = true;
+function lampShadowPass(){
+  if(!lampDirty || !U.uLampPow.value) return;
+  lampDirty = false;
+  const prev = renderer.getRenderTarget();
+  renderer.setRenderTarget(lampRT); renderer.render(lampShScene, lampShCam); renderer.setRenderTarget(prev);
+}
+// the post, an arm, the head, and its glare
+const lampGroup = new THREE.Group(); scene.add(lampGroup);
+{
+  const dark = new THREE.MeshBasicMaterial({ color:0x17181c });   // just visible against the night
+  const top = LAMP.head.y + .12;
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(.018, .028, top, 10).translate(0, top / 2, 0), dark);
+  pole.position.set(LAMP.base.x, 0, LAMP.base.z);
+  const a = new THREE.Vector3(LAMP.base.x, top, LAMP.base.z), b = new THREE.Vector3(LAMP.head.x, top, LAMP.head.z);
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(.012, .012, a.distanceTo(b), 8), dark);
+  arm.position.copy(a).add(b).multiplyScalar(.5);
+  arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+  const head = new THREE.Mesh(new THREE.BoxGeometry(.2, .06, .12), dark);
+  head.position.set(LAMP.head.x, LAMP.head.y + .06, LAMP.head.z);
+  lampGroup.add(pole, arm, head);
+}
+const glareMat = new THREE.ShaderMaterial({
+  uniforms:U, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
+  vertexShader:`varying vec2 vU; void main(){ vU = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+  fragmentShader:`precision highp float; varying vec2 vU; uniform vec3 uLampCol; uniform float uLampPow;
+    void main(){ float r2 = dot(vU, vU); float g = (exp(-r2 * 90.) * .6 + .03 / (1. + r2 * 30.)) * (1. - smoothstep(.5, 1., r2));
+      gl_FragColor = vec4(uLampCol * g * uLampPow, 1.); }`
+});
+const glare = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.4), glareMat);
+glare.position.copy(LAMP.head); glare.renderOrder = 5; lampGroup.add(glare);
+const flick = { next:0, t:-1, v:1 };
+function setLamp(kind){
+  S.lamp = kind;
+  const on = kind !== 'off';
+  lampGroup.visible = on;
+  if(on) U.uLampCol.value.setRGB(...LAMP_COL[kind]);
+  U.uNight.value = on ? 1 : 0;
+  renderer.setClearColor(on ? 0x04060a : 0x030303, 1);
+  lampDirty = true;
+}
+function stepLamp(dt){
+  if(S.lamp === 'off'){ U.uLampPow.value = 0; return; }
+  // now and then it falters, the way old lamps do, and for a moment only the small light is left
+  if(!flick.next) flick.next = now + 25 + Math.random() * 40;
+  if(flick.t < 0 && now > flick.next && !reduced){ flick.t = 0; flick.next = now + 45 + Math.random() * 70; }
+  let v = 1;
+  if(flick.t >= 0){
+    flick.t += dt;
+    const k = flick.t;
+    v = k < .08 ? .15 : k < .2 ? .9 : k < .27 ? .1 : k < .9 ? .02 : k < 1.05 ? .6 : k < 1.12 ? .05 : Math.min(1, .3 + (k - 1.12) * 1.5);
+    if(k > 1.6) flick.t = -1;
+  }
+  flick.v = v;
+  U.uLampPow.value = (LAMP_POW[S.lamp] || 1) * v;
+  glare.quaternion.copy(camera.quaternion);
+  lampShadowPass();
 }
 const Lt = { p:new THREE.Vector3(1.2, .3, 1.0), v:new THREE.Vector3(), t:new THREE.Vector3(1.2, .3, 1.0), anchor:new THREE.Vector3(1.2, .3, 1.0), input:-1e9, pow:0 };
 
@@ -709,6 +860,7 @@ function setPose(mt){
   setFormFrame(); placeSamples();
   occ.position.set(F.x, 0, F.z); occ.rotation.y = F.rot;
   U.uForm.value.set(F.x, F.z, 0, F.rot);
+  lampDirty = true;
 }
 function movePose(dt){
   F.mt += dt;
@@ -732,6 +884,7 @@ function movePose(dt){
   }
   occ.position.set(F.x, 0, F.z); occ.rotation.y = F.rot;
   U.uForm.value.set(F.x, F.z, 0, F.rot);
+  lampDirty = true;
 }
 
 /* ---------- eras ---------- */
@@ -1210,6 +1363,15 @@ function renderPick(){
     li.append(b); ul.append(li);
   }
 }
+function renderLamp(){
+  const tb = $('lampt'); tb.textContent = '';
+  for(const k of ['led', 'sodium', 'off']){
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = M.lamps[k];
+    b.setAttribute('aria-pressed', String((S.lamp || 'led') === k));
+    b.addEventListener('click', () => { setLamp(k); save(); renderLamp(); });
+    tb.append(b);
+  }
+}
 function choose(t){
   S.pick = t; S.theme = pickTheme;
   // what is in the room now leaves at once; if it is already going, the chosen one simply comes next
@@ -1220,7 +1382,7 @@ function choose(t){
 }
 $('pickb').addEventListener('click', () => {
   const p = $('pickp'), open = p.hidden; p.hidden = !open; $('pickb').setAttribute('aria-expanded', String(open));
-  if(open){ pickTheme = S.theme || 'room'; renderPick(); $('logp').hidden = true; $('logb').setAttribute('aria-expanded', 'false'); }
+  if(open){ pickTheme = S.theme || 'room'; renderPick(); renderLamp(); $('logp').hidden = true; $('logb').setAttribute('aria-expanded', 'false'); }
 });
 addEventListener('pointerdown', e => { const p = $('pickp'); if(!p.hidden && !p.contains(e.target) && e.target !== $('pickb')){ p.hidden = true; $('pickb').setAttribute('aria-expanded', 'false'); } });
 addEventListener('pointerdown', e => { const p = $('logp'); if(!p.hidden && !p.contains(e.target) && e.target !== $('logb')){ p.hidden = true; $('logb').setAttribute('aria-expanded', 'false'); } });
@@ -1313,6 +1475,19 @@ function hum(){
   const t = AC.currentTime;
   humO.g.gain.setTargetAtTime(on ? .012 + .05 * align * align : 0, t, .15);
   humO.b.frequency.setTargetAtTime(220 + (1 - align) * 6, t, .1);
+}
+let lampO = null;
+function lampHum(){
+  if(!AC || !rustle) return;
+  const on = soundOn && S.lamp !== 'off';
+  if(!lampO){
+    if(!on) return;
+    const g = AC.createGain(); g.gain.value = 0;
+    const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420; lp.Q.value = 2;
+    const o = AC.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 120;
+    o.connect(lp); lp.connect(g); g.connect(rustle.master); o.start(); lampO = { g };
+  }
+  lampO.g.gain.setTargetAtTime(on ? .0045 * flick.v : 0, AC.currentTime, flick.t >= 0 ? .01 : .3);
 }
 function bell(){
   if(!AC || !soundOn) return;
@@ -1460,6 +1635,7 @@ function step(dt){
   placeCamera();
   animateOrb(dt, pressing);
   U.uLight.value.copy(Lt.p); U.uKeyPow.value = Lt.pow;
+  stepLamp(dt); lampHum();
   if(F.type === 'frag' && leaving === 0){
     const a = clamp(1 - camera.position.distanceTo(F.eye) / 3.2, 0, 1);   // warmer from a long way off
     align += (a - align) * Math.min(1, dt * 4);
@@ -1731,6 +1907,7 @@ const grainTile = (() => {
 })();
 
 /* ---------- start ---------- */
+setLamp(S.lamp || 'led');
 resize();
 startEra();
 // a moving thing is put back where it was in its own time, so its coat and the dust it shed still fit it
@@ -1773,6 +1950,8 @@ raf = requestAnimationFrame(frame);
 
 // for checking the piece from outside
 window.__strata = {
+  lamp:k => { setLamp(k); },
+  lampPass:() => { lampDirty = true; lampShadowPass(); },
   quality:() => ({ ...QL, maxPt:U.uMaxPt.value, dpr:renderer.getPixelRatio() }),
   saved:() => (localStorage.getItem(KEY) || '').length,
   state:() => { let rest = 0, flo = 0, held = 0; for(let i = 0; i < N; i++){ if(st[i] === 1){ rest++; if(era[i] === curEra) held++; } else if(st[i] === 2) flo++; }
