@@ -121,9 +121,9 @@ const KEY = 'strata:v1';
 const KO = (() => { try { const l = localStorage.getItem('ajy-lang-v2'); if(l === 'en' || l === 'ko') return l === 'ko'; } catch {} return true; })();
 const NAMES = KO
   ? { chair:'의자', table:'탁자', vase:'화병', door:'문틀', stair:'계단', sitter:'앉은 사람', ball:'공', ring:'고리',
-      tree:'크리스마스 트리', snowman:'눈사람', gifts:'선물 상자', sled:'썰매', candles:'촛대', wreath:'리스' }
+      tree:'크리스마스 트리', snowman:'눈사람', gifts:'선물 상자', sled:'썰매', candles:'촛대', wreath:'리스', self:'작은 빛' }
   : { chair:'a chair', table:'a table', vase:'a vase', door:'a door frame', stair:'a stair', sitter:'someone sitting', ball:'a ball', ring:'a ring',
-      tree:'a Christmas tree', snowman:'a snowman', gifts:'presents', sled:'a sled', candles:'candles', wreath:'a wreath' };
+      tree:'a Christmas tree', snowman:'a snowman', gifts:'presents', sled:'a sled', candles:'candles', wreath:'a wreath', self:'the small light' };
 const jong = w => { const c = w.charCodeAt(w.length - 1); return c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 !== 0; };
 const TK = {
   first:'포인터로 빛을 바닥 위로 옮깁니다. 끌면 방이 돌고, 휠로 가까이 또는 멀리 봅니다.',
@@ -166,9 +166,9 @@ const TE = {
 const T = KO ? TK : TE;   // what is read out to screen readers follows the site's language
 const M = TE;              // the menus and the record are always in English
 const NAMES_EN = { chair:'a chair', table:'a table', vase:'a vase', door:'a door frame', stair:'a stair', sitter:'someone sitting', ball:'a ball', ring:'a ring',
-  tree:'a Christmas tree', snowman:'a snowman', gifts:'presents', sled:'a sled', candles:'candles', wreath:'a wreath' };
+  tree:'a Christmas tree', snowman:'a snowman', gifts:'presents', sled:'a sled', candles:'candles', wreath:'a wreath', self:'the small light itself' };
 const LABEL_EN = { chair:'Chair', table:'Table', vase:'Vase', door:'Door frame', stair:'Stair', sitter:'Someone sitting', ball:'Ball', ring:'Ring',
-  tree:'Christmas tree', snowman:'Snowman', gifts:'Presents', sled:'Sled', candles:'Candles', wreath:'Wreath' };
+  tree:'Christmas tree', snowman:'Snowman', gifts:'Presents', sled:'Sled', candles:'Candles', wreath:'Wreath', self:'The light' };
 document.documentElement.lang = KO ? 'ko' : 'en';
 for(const id of ['bar', 'logp', 'pickp']) document.getElementById(id)?.setAttribute('lang', 'en');
 const $ = id => document.getElementById(id);
@@ -221,7 +221,9 @@ const SHAPES = {
   candles:() => [cone(0, 0, 0, .03, .36, .33), cone(-.16, .03, .04, .52, .065, .065), cone(.03, .03, -.08, .78, .07, .07), cone(.18, .03, .08, .36, .06, .06),
     ball(-.16, .6, .04, .03), ball(.03, .86, -.08, .032), ball(.18, .44, .08, .028)],
   wreath:() => [[3, 0, .42, 0, .32, 0, 0, .09], ball(-.08, .74, .05, .055), ball(.08, .74, .05, .055), cap(-.03, .72, .06, -.12, .5, .1, .02), cap(.03, .72, .06, .12, .52, .1, .02),
-    cone(0, 0, -.05, .04, .16, .14)]
+    cone(0, 0, -.05, .04, .16, .14)],
+  // under one lamp there is nothing: held still, dust gathers round the small light itself, and stays when it goes
+  self:() => [[2, 0, .3, 0, 0, 0, 0, .19]]
 };
 const THEMES = { winter:['tree', 'snowman', 'gifts', 'sled', 'candles', 'wreath'], room:['chair', 'table', 'vase', 'door', 'stair', 'sitter', 'ball', 'ring'] };
 const TYPES = Object.keys(SHAPES);
@@ -383,7 +385,7 @@ const CONE_STEPS = coarse ? 5 : 10;   // steps through the lamp's cone in the ai
 const scene = new THREE.Scene();
 const FOV = 34;
 const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 40);
-const ORB = { az:0.6, el:0.5, r:5.4, zoom:1, target:new THREE.Vector3(0, .55, 0), azV:0 };
+const ORB = { az:0.44, el:0.1, r:5.4, zoom:.86, target:new THREE.Vector3(0, .55, 0), azV:0 };
 const GLIDE = .3;          // the light's resting height over the floor: low enough for its edge to sweep the dust
 const HMAX = 1.75;         // as high as it can climb or float
 const CLEAR = .2;          // how close the light may come to a thing: it goes round, never through
@@ -397,6 +399,29 @@ const SHW = 6.4;
 // a street: each lamp is a place of its own, one STEP apart. Ahead they recede into the dark; the ones behind are
 // there when the room is turned round. Only the present place is alive; the others hold what was left there
 const STEP = new THREE.Vector3(-2.1, 0, -3.7);
+// the hour of the visitor's clock tints the night a little; the date brings its own weather (the same all day)
+const CLOCK = (() => {
+  const h = new Date().getHours();
+  return h >= 4 && h < 7 ? { name:'dawn', sky:[.02, .028, .046], lamp:.8, warm:0 }
+    : h >= 7 && h < 12 ? { name:'morning', sky:[.022, .025, .031], lamp:.9, warm:0 }
+    : h >= 12 && h < 17 ? { name:'afternoon', sky:[.03, .027, .021], lamp:.9, warm:.1 }
+    : h >= 17 && h < 21 ? { name:'evening', sky:[.032, .022, .016], lamp:1, warm:.3 }
+    : { name:'night', sky:[.012, .016, .028], lamp:1, warm:0 };
+})();
+const WX = (() => {
+  const q = new URLSearchParams(location.search).get('weather');
+  const d = new Date(), key = d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+  const x = Math.sin(key * 12.9898) * 43758.5453, u = x - Math.floor(x);
+  const name = ['clear', 'snow', 'rain', 'fog', 'wind'].includes(q) ? q : u < .34 ? 'clear' : u < .56 ? 'snow' : u < .72 ? 'rain' : u < .87 ? 'fog' : 'wind';
+  return { name,
+    fall:name === 'snow' ? .6 : name === 'rain' ? 1.8 : 1,        // how fast dust comes down
+    flutter:name === 'snow' ? 1.5 : 1,                              // how much it drifts as it falls
+    wind:name === 'wind' ? .22 : 0,                                  // a steady push one way
+    tops:name === 'snow' ? 1.3 : 1,                                  // snow lies thick on what faces up
+    stick:name === 'rain' ? 1.15 : 1,                                // wet dust clings
+    wet:name === 'rain' ? .45 : 0, fog:name === 'fog' ? 1 : 0,
+    erode:name === 'wind' ? 3 : 1 };                                 // old shells wear faster in wind
+})();
 const FAR_K = [1, -1, 2, -2, 3, 4];   // nearest first: a struggling device keeps the near glows
 const FAR_LAMPS = FAR_K.map(k => LAMP.head.clone().addScaledVector(STEP, k));
 // no two lamps alike: each, by where it stands on the street, is set a little off its spacing, a little brighter
@@ -407,7 +432,7 @@ function lampOf(k){
   return { shift:(h(1) - .5) * .7, gain:.85 + .3 * h(2), warm:h(3) * .7, dead:k !== 0 && h(4) < .18 };
 }
 function placeLamps(){
-  for(let j = 0; j < FAR_K.length; j++){ const L = lampOf(S.at + FAR_K[j]); FAR_LAMPS[j].copy(LAMP.head).addScaledVector(STEP, FAR_K[j]).addScaledVector(STEP_N, L.shift); U.uFarW.value[j] = L.warm; }
+  for(let j = 0; j < FAR_K.length; j++){ const L = lampOf(S.at + FAR_K[j]); FAR_LAMPS[j].copy(LAMP.head).addScaledVector(STEP, FAR_K[j]).addScaledVector(STEP_N, L.shift); U.uFarW.value[j] = Math.min(1, L.warm + CLOCK.warm); }
 }
 const FAR_G = FAR_K.map(() => 1);   // each further lamp's strength: one calls by flickering, one answers a reaching light     // the lamp's shadow map covers the floor from -3.2 to 3.2
 const ERA_TINT = [[1, .96, .9], [.86, .88, .9], [.98, .84, .72], [.8, .84, .93], [.96, .86, .88], [.9, .92, .8]];
@@ -420,14 +445,14 @@ const U = {
   uPN:{ value:0 }, uForm:{ value:new THREE.Vector4() }, uFormS:{ value:1 }, uFormOn:{ value:0 },
   uAir:{ value:1 }, uAirSh:{ value:1 },
   uLamp:{ value:LAMP.head }, uLampDir:{ value:LAMP.dir }, uLampCol:{ value:new THREE.Color(.84, .89, 1) }, uLampPow:{ value:0 },
-  uLampSh:{ value:null }, uNight:{ value:0 }, uFar:{ value:FAR_LAMPS }, uFarPow:{ value:0 }, uFarG:{ value:FAR_G }, uFarW:{ value:[0, 0, 0, 0, 0, 0] }, uFarAir:{ value:6 }, uView:{ value:new THREE.Vector3() }, uStreet:{ value:new THREE.Vector2() }, uLampShK:{ value:.25 }, uLampSteps:{ value:CONE_STEPS }, uShSteps:{ value:Q.shadowSteps }, uGround:{ value:null }
+  uLampSh:{ value:null }, uNight:{ value:0 }, uFar:{ value:FAR_LAMPS }, uFarPow:{ value:0 }, uFarG:{ value:FAR_G }, uFarW:{ value:[0, 0, 0, 0, 0, 0] }, uFarAir:{ value:6 }, uView:{ value:new THREE.Vector3() }, uStreet:{ value:new THREE.Vector2() }, uSky:{ value:new THREE.Vector3(...CLOCK.sky) }, uWet:{ value:WX.wet }, uFog:{ value:WX.fog }, uLampShK:{ value:.25 }, uLampSteps:{ value:CONE_STEPS }, uShSteps:{ value:Q.shadowSteps }, uGround:{ value:null }
 };
 // how the lamp's light reaches a point: through a cone, falling off, and stopped by the thing. The floor's shadow
 // is worked out once per pose into a small map: red is the soft shadow on the floor, green how far up the ray
 // toward the lamp the thing begins, so a point in the air is dark only below that.
 const LAMP_GLSL = `
   uniform vec3 uLamp, uLampDir, uLampCol; uniform float uLampPow, uNight, uLampShK; uniform sampler2D uLampSh;
-  uniform vec3 uFar[6]; uniform float uFarPow; uniform float uFarG[6], uFarW[6]; uniform int uFarAir; uniform vec3 uView; uniform vec2 uStreet;
+  uniform vec3 uFar[6]; uniform float uFarPow; uniform float uFarG[6], uFarW[6]; uniform int uFarAir; uniform vec3 uView; uniform vec2 uStreet; uniform vec3 uSky; uniform float uWet, uFog;
   float lampCone(vec3 toL){ float c = smoothstep(.8, .985, dot(-toL, uLampDir)); return c * c; }
   float lampShade(vec3 p){
     float dy = uLamp.y - p.y; if(dy < .05) return 1.;
@@ -498,7 +523,7 @@ const floorMat = new THREE.ShaderMaterial({
       float mott = G.r, stain = G.g, fib = G.b;
       float albedo = .085 + mott * .045 + stain * .03 + (fib - .5) * .018;
       float sh = 1.;
-      if(uFormOn > .01 && fall * lam > .01) sh = mix(1., shadow(vW + vec3(0., .002, 0.), L / dl, dl), uFormOn);
+      if(uFormOn > .01 && fall * lam > .01) sh = mix(1., shadow(vW + vec3(0., .002, 0.), L / dl, max(dl - .22, .01)), uFormOn);   // stops short of the light: over nothing the thing is round the light
       vec2 kq = vW.xz - uView.xz - vec2(.3, -.2); float ks = 1. / (1. + dot(kq, kq) * .25);
       vec3 c = albedo * (uLCol * fall * lam * sh * 2.2 + mix(vec3(.05, .048, .045), vec3(.03, .04, .065), uNight) * ks * uKeyPow);
       if(uLampPow > .001){
@@ -508,7 +533,7 @@ const floorMat = new THREE.ShaderMaterial({
         float gx = texture2D(uGround, guv + vec2(.0012, 0.)).r - mott, gz = texture2D(uGround, guv + vec2(0., .0012)).r - mott;
         vec3 nn = normalize(vec3(-gx * 6., 1., -gz * 6.));
         vec3 toC = normalize(cameraPosition - vW);
-        float wet = G.a;
+        float wet = clamp(G.a + uWet * (.4 + .6 * stain), 0., 1.);   // after rain the ground is wet nearly everywhere
         float gl = pow(max(dot(reflect(-lL, nn), toC), 0.), 14. + wet * 50.) * (.04 + wet * .5);
         c += uLampCol * lf * (albedo * (.55 + .9 * stain) * max(lL.y, 0.) * 1.05 + gl * .8);
       }
@@ -534,13 +559,16 @@ const floorMat = new THREE.ShaderMaterial({
     vertexShader:`varying vec2 vU; void main(){ vU = uv; gl_Position = vec4(position.xy, 0., 1.); }`,
     fragmentShader:`precision highp float; varying vec2 vU;
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-      float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
+      // the lattice wraps with the texture (period P cells across it), so the ground repeats down the street without a seam
+      float n2(vec2 p, vec2 P){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
+        vec2 a = mod(i, P), b = mod(i + 1., P);
+        return mix(mix(h(a), h(vec2(b.x, a.y)), f.x), mix(h(vec2(a.x, b.y)), h(b), f.x), f.y); }
       void main(){
-        vec2 w = (vU - .5) * 12.;
-        float mott = n2(w * 2.3) * .6 + n2(w * 9.) * .4;
-        float stain = n2(w * .7 + 3.1);
-        float fib = n2(vec2(w.x * 3., w.y * 38.)) * .5 + n2(vec2(w.x * 7., w.y * 90.)) * .5;
-        float wet = smoothstep(.45, .75, stain + (n2(w * 1.7) - .5) * .4);
+        vec2 u = vU;   // 0..1 across one tile of 12 units
+        float mott = n2(u * 27., vec2(27.)) * .6 + n2(u * 108., vec2(108.)) * .4;
+        float stain = n2(u * 9. + 3.1, vec2(9.));
+        float fib = n2(u * vec2(36., 456.), vec2(36., 456.)) * .5 + n2(u * vec2(84., 1080.), vec2(84., 1080.)) * .5;
+        float wet = smoothstep(.45, .75, stain + (n2(u * 21., vec2(21.)) - .5) * .4);
         gl_FragColor = vec4(mott, stain, fib, wet);
       }` });
   const sc = new THREE.Scene(), q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m); q.frustumCulled = false; sc.add(q);
@@ -576,7 +604,7 @@ function buildOccluder(){
     const m = new THREE.Mesh(g, occMat); m.renderOrder = 1; occ.add(m);
   }
   occ.position.set(F.x, 0, F.z); occ.rotation.y = F.rot; occ.scale.setScalar(F.s);
-  occ.visible = true;
+  occ.visible = F.type !== 'self';   // round the light itself it must not hide the light
   F.prims.forEach((P, i) => {
     U.uPA.value[i].set(P[1], P[2], P[3], P[0]);
     if(P[0] === 0) U.uPB.value[i].set(P[4], P[5], P[6], 0);
@@ -596,6 +624,11 @@ function buildOccluder(){
 const px = new Float32Array(N), py = new Float32Array(N), pz = new Float32Array(N);
 const vx = new Float32Array(N), vy = new Float32Array(N), vz = new Float32Array(N);
 const st = new Uint8Array(N), era = new Int16Array(N), age = new Float32Array(N), inv = new Float32Array(N), ph = new Float32Array(N), kick = new Float32Array(N);
+const carry = new Uint8Array(N);   // turning round the small light: dust it took when a thing left, and brings along
+const from = new Uint8Array(N);    // 0: of this place; n: brought from elsewhere, and coloured by where (FOREIGN[n - 1])
+const FOREIGN = [[.98, .82, .7], [.74, .86, .98], [.92, .9, .68], [.86, .76, .94], [.7, .92, .84], [.98, .76, .76]];
+const placeTint = k => ((k % 6) + 6) % 6;
+let carryAge = 0;
 const ghost = new Uint8Array(N);   // shaken off a moving thing: it stays where it was, no longer part of the coat
 const warmT = new Float32Array(N).fill(-99);   // when the body last passed through the light's air: only that dust holds well
 const R0 = rng(0x51ed27);
@@ -781,7 +814,7 @@ const airMat = new THREE.ShaderMaterial({
       float occl = 1.;
       if(uAirSh > .5 && uFormOn > .01){
         vec3 p = o + d * clamp(t0, 0., tmax); vec3 L = uLight - p; float dl = length(L);
-        occl = mix(1., shadow(p, L / dl, dl), uFormOn);
+        if(dl > .26) occl = mix(1., shadow(p, L / dl, dl - .22), uFormOn);   // right round the light nothing stands between
       }
       float a = uAir * uLPow * I * exp(-h * 1.6) * occl * .025;   // close round the light; the room stays dark
       a += uAir * uLPow * (1. - exp(-min(tmax, 14.) * .06)) * .012 * (.6 + .4 * smoothstep(-.4, .3, d.y));   // and a far haze
@@ -798,13 +831,13 @@ const airMat = new THREE.ShaderMaterial({
           la += c / (1. + ld2 * .9) * (uAirSh > .5 ? lampShade(q) : 1.) * (.35 + .65 * pow(max(-dot(tl, d), 0.), 3.));
         }
         col += uLampCol * uLampPow * uAir * la * dt * .028;
-        col += vec3(.012, .016, .028) * uNight * uAir * (.4 + .6 * smoothstep(-.2, .4, d.y));   // the night sky's faint blue
+        col += uSky * (1. + uFog * 1.6) * uNight * uAir * (.4 + .6 * smoothstep(-.2, .4, d.y));   // the sky's faint colour, by the hour; thicker in fog
         for(int k = 0; k < 6; k++){
           if(k >= uFarAir) break;   // fewer far glows on a struggling device: the nearest ones are first
           vec3 lo2 = uFar[k] - o; float t2 = dot(lo2, d);
           if(t2 < 0. || t2 > tmax + 4.) continue;
           float h2 = max(length(lo2 - d * t2), .05);
-          col += uLampCol * mix(vec3(1.), vec3(1.1, .96, .82), uFarW[k]) * uFarPow * uFarG[k] * uAir * (exp(-h2 * 6.) * .5 + exp(-h2 * 1.4) * .05) / (1. + t2 * .06);
+          col += uLampCol * mix(vec3(1.), vec3(1.1, .96, .82), uFarW[k]) * uFarPow * uFarG[k] * uAir * (exp(-h2 * 6.) * .5 + exp(-h2 * 1.4) * (.05 + uFog * .09)) / (1. + t2 * (.06 + uFog * .05));
         }
       }
       col += (jit - .5) / 255.;   // no banding
@@ -881,12 +914,20 @@ function stepLamp(dt){
   }
   flick.v = v;
   const here = lampOf(S.at);
-  U.uLampPow.value = (LAMP_POW[S.lamp] || 1) * v * TR.gain * here.gain * (here.dead ? .45 : 1);
-  U.uFarPow.value = (LAMP_POW[S.lamp] || 1) * .9 * TR.gain;
+  U.uLampPow.value = (LAMP_POW[S.lamp] || 1) * v * TR.gain * here.gain * (here.dead ? .45 : 1) * CLOCK.lamp * NIGHT.lamp(0);
+  U.uFarPow.value = (LAMP_POW[S.lamp] || 1) * .9 * TR.gain * CLOCK.lamp;
   lampShadowPass();
 }
 // passing from one lamp to the next: the view and the light go down the street together; on arrival the lamps
 // dip for a breath, and in that dark the place left behind is put away and the next one taken up
+// once, far down the street, the lamps go out one by one, and for a while only what was left under them glows,
+// brighter where the small light comes near. Then they come back, last out first on
+const NIGHT = { t:-1, OFF:{ 1:3, '-1':7, '-2':10, 2:12, 3:13.5, 4:15, 0:18 }, END:160, glow:{ value:0 }, orb:{ value:new THREE.Vector3() },
+  lamp(k){
+    if(this.t < 0) return 1;
+    const off = this.OFF[k] ?? 15, on = 135 + (18 - off) * .9;
+    return this.t < on ? 1 - smooth01((this.t - off) / 1.4) : smooth01((this.t - on) / 2);
+  } };
 const TR = { on:false, k:0, t:0, dur:3.4, snapped:false, gain:1, reach:0, reachK:0, call:0, pending:0, lt0:new THREE.Vector3(), tg0:new THREE.Vector3(0, .55, 0) };
 const _sv = new THREE.Vector3();
 function reachAt(x, z){
@@ -910,6 +951,11 @@ function packPlace(){
   return P;
 }
 function newPlace(){
+  // once, past the first few lamps, one stands over nothing at all
+  if(!S.selfSeen && Object.keys(S.order).length >= 3){
+    S.selfSeen = 1;
+    return { eras:[{ type:'self', x:0, z:0, rot:0, s:1, seed:(Math.random() * 2 ** 31) | 0 }], left:[], rest:'', phase:null, shots:{} };
+  }
   // a lamp not yet visited: something from the same season, not what stands under the lamps beside it
   const near = [S.places[S.at - 1], S.places[S.at + 1]].flatMap(P => P ? P.eras.map(e => e.type) : []);
   const pool = THEMES[S.theme || 'room'].filter(t => !near.includes(t));
@@ -917,9 +963,11 @@ function newPlace(){
   return { eras:[{ type, x:(Math.random() - .5) * .3, z:(Math.random() - .5) * .3, rot:Math.random() * 6.283, s:.9 + Math.random() * .2, seed:(Math.random() * 2 ** 31) | 0 }], left:[], rest:'', phase:null, shots:{} };
 }
 function arriveAt(k){
-  const from = S.at, P0 = packPlace();
-  S.places[from] = P0;
-  S.at = from + k;
+  const cargo = [];
+  for(let i = 0; i < N; i++) if(carry[i] && st[i] === 0) cargo.push([px[i] - Lt.p.x, py[i] - Lt.p.y, pz[i] - Lt.p.z, from[i]]);
+  const was = S.at, P0 = packPlace();
+  S.places[was] = P0;
+  S.at = was + k;
   if(!S.order[S.at]) S.order[S.at] = Object.keys(S.order).length + 1;
   const P = S.places[S.at] || newPlace(); delete S.places[S.at];
   const away = P.t ? (Date.now() - P.t) / 1000 : 0;
@@ -933,6 +981,14 @@ function arriveAt(k){
   clampLight(Lt.t); Lt.p.x = Lt.t.x; Lt.p.z = Lt.t.z;
   placeLamps(); QL.capped = false;
   enterPlace();
+  // what the light carried comes with it, still turning
+  for(let i = N - 1, c = 0; i >= 0 && c < cargo.length; i--){
+    if(st[i] !== 0) continue;
+    const q = cargo[c++]; px[i] = Lt.p.x + q[0]; py[i] = Lt.p.y + q[1]; pz[i] = Lt.p.z + q[2]; carry[i] = 1; from[i] = q[3]; paint(i);
+  }
+  carryAge = 0;
+  { const strata = Object.values(S.places).reduce((n, P) => n + (P.left ? P.left.length : 0), 0) + S.left.length;
+    if(!S.nightDone && Object.keys(S.order).length >= 5 && strata >= 10){ S.nightDone = 1; NIGHT.t = 0; } }
   // a place left a while is not as it was: some of what lay on its older shells has come down again
   if(away > 20){
     const frac = Math.min(.3, away / 1800);
@@ -946,11 +1002,14 @@ function stepStreet(dt){
     const L = lampOf(S.at + FAR_K[j]);
     let g = L.gain;
     if(L.dead) g = Math.sin(time * .41 + FAR_K[j] * 5.3) > .985 ? .8 : .1;
+    g *= NIGHT.lamp(FAR_K[j]);
     if(FAR_K[j] === 1 && TR.call > 0) g += .9 * (.5 + .5 * Math.sin(time * 11 + Math.sin(time * 3.1) * 2)) * Math.min(1, TR.call / 2);
     if(FAR_K[j] === TR.reachK) g += 1.4 * Math.min(1, TR.reach / 1.2);
     FAR_G[j] = g;
   }
   TR.call = Math.max(0, TR.call - dt);
+  if(NIGHT.t >= 0){ NIGHT.t += dt; if(NIGHT.t > NIGHT.END) NIGHT.t = -1; }
+  NIGHT.glow.value = 1 - NIGHT.lamp(0); NIGHT.orb.value.copy(Lt.p);
   if(TR.reachK && !TR.on){ TR.reach += dt; if(TR.reach > 1.2) startTravel(TR.reachK); }
   else TR.reach = Math.max(0, TR.reach - dt * 2);
   if(!TR.on){ TR.gain = Math.min(1, TR.gain + dt * 1.6); U.uView.value.copy(ORB.target); return; }
@@ -971,15 +1030,15 @@ function smooth01(x){ x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x
 /* the other places: only what rests there, drawn still, lit by their own lamp */
 const clouds = new Map();
 const cloudMat = new THREE.ShaderMaterial({
-  uniforms:{ uProj:U.uProj, uLampCol:U.uLampCol, uFarPow:U.uFarPow, uPool:{ value:new THREE.Vector2() }, uGain:{ value:1 } },
+  uniforms:{ uProj:U.uProj, uLampCol:U.uLampCol, uFarPow:U.uFarPow, uPool:{ value:new THREE.Vector2() }, uGain:{ value:1 }, uGlow:NIGHT.glow, uOrb:NIGHT.orb },
   transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
-  vertexShader:`attribute vec3 aCol; uniform float uProj, uFarPow; uniform vec2 uPool; uniform vec3 uLampCol; varying vec3 vC;
+  vertexShader:`attribute vec3 aCol; uniform float uProj, uFarPow, uGlow; uniform vec2 uPool; uniform vec3 uLampCol, uOrb; varying vec3 vC;
     void main(){
       vec4 mv = modelViewMatrix * vec4(position, 1.);
       gl_Position = projectionMatrix * mv;
       gl_PointSize = clamp(.022 * uProj / -mv.z, 1., 5.);
       float pool = 1. - smoothstep(.3, 2.4, length(position.xz - uPool));
-      vC = aCol * (.07 + uFarPow * .22 * pool * (.6 + .4 * uLampCol));
+      vC = aCol * (.07 + uFarPow * .22 * pool * (.6 + .4 * uLampCol)) + aCol * uGlow * (.16 + .8 * (1. - smoothstep(.4, 2.8, distance(position, uOrb))));   // in the long night what was left glows
     }`,
   fragmentShader:`precision mediump float; varying vec3 vC;
     void main(){ vec2 q = gl_PointCoord - .5; float a = smoothstep(.5, .1, length(q)); gl_FragColor = vec4(vC * a, a); }`
@@ -995,14 +1054,14 @@ function buildClouds(){
     const dv = new DataView(b.buffer), m = Math.floor(b.length / REC), take = Math.min(m, cap), last = P.eras.length - 1;
     const pos = new Float32Array(take * 3), col = new Float32Array(take * 3);
     for(let j = 0; j < take; j++){
-      const o = Math.floor(j * m / take) * REC, e = dv.getInt16(o + 6), ea = e & 0x3fff, age = last - ea;
+      const o = Math.floor(j * m / take) * REC, e = dv.getInt16(o + 6), ea = e & 0xff, fr = (e >> 8) & 7, age = last - ea;
       pos[j * 3] = dv.getInt16(o) / 8000 + STEP.x * k; pos[j * 3 + 1] = dv.getInt16(o + 2) / 8000; pos[j * 3 + 2] = dv.getInt16(o + 4) / 8000 + STEP.z * k;
-      const tint = ERA_TINT[ea % ERA_TINT.length], f = (age <= 0 ? 1 : Math.max(.35, .8 - .12 * age)) * (e & 0x4000 ? .7 : 1);
+      const tint = fr ? FOREIGN[fr - 1] : ERA_TINT[ea % ERA_TINT.length], f = (age <= 0 ? 1 : Math.max(.35, .8 - .12 * age)) * (e & 0x4000 ? .7 : 1);
       col[j * 3] = tint[0] * f; col[j * 3 + 1] = tint[1] * f; col[j * 3 + 2] = tint[2] * f;
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aCol', new THREE.BufferAttribute(col, 3));
-    const mat = cloudMat.clone(); mat.uniforms.uProj = U.uProj; mat.uniforms.uLampCol = U.uLampCol; mat.uniforms.uFarPow = U.uFarPow;
+    const mat = cloudMat.clone(); mat.uniforms.uProj = U.uProj; mat.uniforms.uLampCol = U.uLampCol; mat.uniforms.uFarPow = U.uFarPow; mat.uniforms.uGlow = NIGHT.glow; mat.uniforms.uOrb = NIGHT.orb;
     const sh = lampOf(S.at + k).shift;
     mat.uniforms.uPool = { value:new THREE.Vector2(LAMP_FOOT.x + STEP.x * k + STEP_N.x * sh, LAMP_FOOT.y + STEP.z * k + STEP_N.z * sh) };
     const c = new THREE.Points(g, mat); c.renderOrder = .4; c.frustumCulled = false;
@@ -1032,10 +1091,10 @@ function hollow(i){
 function paint(i){
   const a = i < NM ? tintM : tintG, o = (i < NM ? i : i - NM) * 4;
   let c, still = 1, k = 1;
-  if(st[i] === 0){ c = ERA_TINT[curEra % ERA_TINT.length]; still = 0; k = .7; }
+  if(st[i] === 0){ c = from[i] ? FOREIGN[from[i] - 1] : ERA_TINT[curEra % ERA_TINT.length]; still = 0; k = carry[i] ? 1.1 : .7; }
   else if(st[i] === 2){ c = [.7, .68, .66]; k = .55; }
   else {
-    const old = curEra - era[i], base = ERA_TINT[era[i] % ERA_TINT.length];
+    const old = curEra - era[i], base = from[i] ? FOREIGN[from[i] - 1] : ERA_TINT[era[i] % ERA_TINT.length];
     if(!old && !ghost[i]){ c = base; k = 1.35 * hollow(i); still = 2; }
     else if(!old){ c = base; k = .95; }   // shed by a moving thing: of this stratum, but no longer its coat
     else {
@@ -1050,7 +1109,7 @@ function paint(i){
 }
 function spawnTop(i){
   const a = rnd() * 6.283, r = BX * Math.sqrt(rnd());
-  st[i] = 0; ghost[i] = 0; px[i] = Math.cos(a) * r; pz[i] = Math.sin(a) * r; py[i] = TOP + rnd() * .4;
+  st[i] = 0; ghost[i] = 0; carry[i] = 0; from[i] = 0; px[i] = Math.cos(a) * r; pz[i] = Math.sin(a) * r; py[i] = TOP + rnd() * .4;
   vx[i] = vy[i] = vz[i] = 0; paint(i);
 }
 
@@ -1216,7 +1275,7 @@ const GOAL = .5, STICK = .3;
 // dust the visitor's own light carries holds better than what the wandering light carries: a hand is quicker than waiting
 let HAND = 1.5, handStick = 1;
 // dust settles as dust does: thick on what faces up, thin and broken on walls, hardly at all underneath
-const facing = ny => ny > 0 ? .62 + .68 * ny : Math.max(.2, .62 + .9 * ny);
+const facing = ny => (ny > 0 ? (.62 + .68 * ny) * (1 + (WX.tops - 1) * ny) : Math.max(.2, .62 + .9 * ny)) * WX.stick;
 // an edge or a rim (the distance field bends outward there) catches a little more dust than a flat face
 function edgeAt(x, y, z){
   const e = .03, d = sdf(x, y, z);
@@ -1253,12 +1312,15 @@ function announce(){
 }
 function leave(){
   clearCue();
-  leaving = 7; U.uFlash.value = 1;
+  leaving = 7; U.uFlash.value = 1; carryAge = 0;
+  let carried = 0; for(let i = 0; i < N; i++) if(carry[i]) carried++;
   // as it goes it breathes out: a part of its coat lifts off and drifts, the rest stays as the shell
   for(let i = 0; i < N; i++){
     if(st[i] !== 1 || era[i] !== curEra || ghost[i] || rnd() > .3) continue;
     const dx = px[i] - F.x, dz = pz[i] - F.z, r = Math.hypot(dx, dz) + 1e-3, sp = .25 + rnd() * .45;
     st[i] = 0; freeCount++;
+    // some of it the small light keeps, turning round it, coloured by this place: it goes where the light goes
+    if(carried < 140 && rnd() < .4){ carry[i] = 1; from[i] = placeTint(S.at) + 1; carried++; }
     vx[i] = sp * (.35 * dx / r + .65 * nx[i] / 100);
     vz[i] = sp * (.35 * dz / r + .65 * nz[i] / 100);
     vy[i] = .15 + rnd() * .3 + sp * .45 * ny[i] / 100;
@@ -1373,6 +1435,12 @@ function markDust(x,y,z){
 function resetIdle(){
   idleSeconds = 0; orbSeconds = 0;
 }
+let selfT = 0;
+function moveSelf(){
+  for(let i = 0; i < N; i++) if(st[i] === 1 && era[i] === curEra && !ghost[i]){ ghost[i] = 1; paint(i); }
+  F.x = Lt.p.x; F.z = Lt.p.z; S.eras[curEra].x = F.x; S.eras[curEra].z = F.z;
+  setFormFrame(); buildOccluder(); makeSamples(); lampDirty = true; selfT = 0; measure();
+}
 function steerIdleOrb(dt){
   if(TR.on){ resetIdle(); return; }
   if(reduced || document.hidden || pts.size || !$('pickp').hidden || !$('logp').hidden){
@@ -1382,6 +1450,7 @@ function steerIdleOrb(dt){
   // Give a hand-composed view a longer hold than a newly opened room.
   if(idleSeconds < (everTouched ? 45 : 12)) return;
   orbSeconds += dt;
+  if(F.type === 'self') return;   // over nothing, left alone, it simply stays, and is found by the dust
   const angle = orbSeconds * .29 + F.rot;
   const cycle = orbSeconds % 18;
   // Approach the edge, hover there, then sweep a wider arc through the falling dust.
@@ -1758,7 +1827,7 @@ function save(){
   for(let i = 0, o = 0; i < N; i++){
     if(st[i] !== 1) continue;
     dv.setInt16(o, Math.round(px[i] * 8000)); dv.setInt16(o + 2, Math.round(py[i] * 8000)); dv.setInt16(o + 4, Math.round(pz[i] * 8000));
-    dv.setInt16(o + 6, era[i] | (ghost[i] ? 0x4000 : 0)); dv.setInt8(o + 8, nx[i]); dv.setInt8(o + 9, ny[i]); dv.setInt8(o + 10, nz[i]);
+    dv.setInt16(o + 6, (era[i] & 0xff) | ((from[i] & 7) << 8) | (ghost[i] ? 0x4000 : 0)); dv.setInt8(o + 8, nx[i]); dv.setInt8(o + 9, ny[i]); dv.setInt8(o + 10, nz[i]);
     o += REC;
   }
   let str = ''; for(let i = 0; i < b.length; i += 8192) str += String.fromCharCode.apply(null, b.subarray(i, i + 8192));
@@ -1779,8 +1848,8 @@ function restore(){
     for(let i = 0; i < m; i++){
       const o = i * REC;
       px[i] = dv.getInt16(o) / 8000; py[i] = dv.getInt16(o + 2) / 8000; pz[i] = dv.getInt16(o + 4) / 8000;
-      const e = dv.getInt16(o + 6); ghost[i] = e & 0x4000 ? 1 : 0;
-      era[i] = Math.min(e & 0x3fff, S.eras.length - 1); st[i] = 1;
+      const e = dv.getInt16(o + 6); ghost[i] = e & 0x4000 ? 1 : 0; from[i] = (e >> 8) & 7;
+      era[i] = Math.min(e & 0xff, S.eras.length - 1); st[i] = 1;
       lay(i, dv.getInt8(o + 8) / 100, dv.getInt8(o + 9) / 100, dv.getInt8(o + 10) / 100);
     }
   } catch { m = 0; }
@@ -1880,7 +1949,7 @@ function step(dt){
     const ex = Lt.p.x - F.x, ez = Lt.p.z - F.z;
     if(ex * ex + ez * ez < (fBound + CLEAR) ** 2){
       const d = sdf(Lt.p.x, Lt.p.y, Lt.p.z);
-      if(d < CLEAR){
+      if(d < CLEAR && F.type !== 'self'){
         grad(Lt.p.x, Lt.p.y, Lt.p.z);
         const gx = GRAD[0], gy = Math.max(0, GRAD[1]), gz = GRAD[2];
         Lt.p.x += gx * (CLEAR - d); Lt.p.y += gy * (CLEAR - d); Lt.p.z += gz * (CLEAR - d);
@@ -1893,6 +1962,7 @@ function step(dt){
   if(pressing) Lt.h = Math.min(HMAX, Lt.h + dt * .7);
   else if((Lt.still || 0) > .6 && everTouched) Lt.h = Math.min(HMAX * .8, Lt.h + dt * .22);
   else Lt.h = Math.max(GLIDE, Lt.h - dt * .6);
+  if(F.type === 'self') Lt.h = GLIDE;    // over nothing it stays low, where the dust can find it
   if(Lt.p.y > Lt.h) Lt.h = Lt.p.y;       // resting on top of a thing
   Lt.p.y = clamp(Lt.p.y, GLIDE, HMAX + .2);
   // as a thing leaves the small light dims for a while, then slowly finds itself again
@@ -1930,6 +2000,12 @@ function step(dt){
   Lt.prev = [Lt.p.x, Lt.p.z];
   Lt.still = moved < .18 && !pressing ? Math.min(1, (Lt.still || 0) + dt / .8) : Math.max(0, (Lt.still || 0) - dt * 3);
   const linger = Lt.still;
+  // over nothing: where the light comes to rest a while, that is where the dust begins to gather round it.
+  // Moved on before much has gathered, what had gathered stays where it was, a small husk
+  if(F.type === 'self' && leaving === 0 && ready === 0){
+    selfT = linger > .9 ? selfT + dt : 0;
+    if(selfT > 2 && Math.hypot(Lt.p.x - F.x, Lt.p.z - F.z) > .3 && coverage < .3) moveSelf();
+  }
   const pairedSnow = F.type === 'snowman' && S.eras[curEra].staged === 2;
   const fx = F.x, fz = F.z, fb2 = fBound * fBound, formOn = leaving === 0 && ready === 0;
   const drag = 1 - Math.exp(-2.4 * dt), kdec = Math.exp(-1.3 * dt);
@@ -1944,7 +2020,7 @@ function step(dt){
       // resting dust: lifted by the light's edge; older shells crumble with time
       // the coat of the present thing gives way in the column of warm air right over the light, not all at once
       const undo = s === 1 && era[i] === curEra && !ghost[i]
-        ? dx * dx + dz * dz < NEAR2 && dy > -.4 && dy < 1.3 && rnd() < dt * 5 * linger
+        ? F.type !== 'self' && dx * dx + dz * dz < NEAR2 && dy > -.4 && dy < 1.3 && rnd() < dt * 5 * linger
         : s === 2
           // dust on the floor gives way under the light along a ragged edge, so it leaves a swept track, not a ring
           ? d2 < .16 * (.72 + .56 * ((i * .6180339) % 1))
@@ -1955,7 +2031,7 @@ function step(dt){
         const r = Math.sqrt(d2) + 1e-4;
         st[i] = 0; freeCount++; vx[i] = dx / r * 1.1 + lvx * .4; vy[i] = dy / r * 1.1 + .35 + lvy * .4; vz[i] = dz / r * 1.1 + lvz * .4;
         kick[i] = 1; e += 1; paint(i);
-      } else if(s === 1 && era[i] < curEra && rnd() < dt * .0012 * (curEra - era[i]) ** 1.6){
+      } else if(s === 1 && era[i] < curEra && rnd() < dt * .0012 * WX.erode * (curEra - era[i]) ** 1.6){
         st[i] = 0; freeCount++; vx[i] = vy[i] = vz[i] = 0; paint(i);
       } else if(s === 2) age[i] += dt;
     }
@@ -1964,7 +2040,14 @@ function step(dt){
       // the air: slow curling drift and a steady fall
       const ax = Math.sin(y * 1.9 + time * .23 + ph[i]) * .07 + Math.sin(z * 1.3 - time * .17) * .05;
       const az = Math.cos(y * 1.7 - time * .19 + ph[i] * 1.3) * .07 + Math.cos(x * 1.4 + time * .13) * .05;
-      vx[i] += (ax - vx[i]) * drag; vy[i] += (-.16 * (.6 + .4 / m) - vy[i]) * drag; vz[i] += (az - vz[i]) * drag;
+      if(carry[i]){
+        // a loose ring round the small light, each grain at its own radius and height, going with it
+        const r = Math.sqrt(d2) + 1e-4, ux = dx / r, uz = dz / r, rr = .2 + .1 * ((i * .618) % 1), pull = (rr - r) * 5;
+        vx[i] = lvx + ux * pull - uz * 1.1; vz[i] = lvz + uz * pull + ux * 1.1;
+        vy[i] = (ly + .07 * Math.sin(time * 1.7 + ph[i] * 6) - y) * 3;
+        warmT[i] = time;
+      } else {
+      vx[i] += (ax * WX.flutter + WX.wind - vx[i]) * drag; vy[i] += (-.16 * WX.fall * (.6 + .4 / m) - vy[i]) * drag; vz[i] += (az * WX.flutter + WX.wind * .4 - vz[i]) * drag;
       if(d2 < RANGE2 && !resting){
         warmT[i] = time;
         const r = Math.sqrt(d2) + 1e-4, ux = dx / r, uy = dy / r, uz = dz / r;
@@ -1977,6 +2060,7 @@ function step(dt){
           const g = (1 - r / RANGE) * gather * m;
           vx[i] += (-ux * g - uz * g * 1.4) * dt; vy[i] += (-uy * g * .4 + (1 - r / RANGE) * LIFT) * dt; vz[i] += (-uz * g + ux * g * 1.4) * dt;
         }
+      }
       }
       x += vx[i] * dt; y += vy[i] * dt; z += vz[i] * dt;
       // touching the thing in the room
@@ -1994,11 +2078,11 @@ function step(dt){
             if(d < .012){
               // dust brought by the light holds, best beside dust already holding, so a line grows from its end;
               // dust that only fell almost never does, so what changes on a thing is the visitor's doing
-              if(vin < -.04 && rnd() < STICK * facing(GRAD[1]) * (rnd() < .5 ? edgeAt(x, y, z) : 1) * (time - warmT[i] < 4 ? (coatNear(x, y, z) ? 1.7 : .75) * handStick : .05) && ((x - lx) ** 2 + (z - lz) ** 2 > NEAR2 * 2 || rnd() > linger)){   // nothing holds in the air right over the light
+              if(vin < -.04 && rnd() < STICK * facing(GRAD[1]) * (rnd() < .5 ? edgeAt(x, y, z) : 1) * (time - warmT[i] < 4 ? (coatNear(x, y, z) ? 1.7 : .75) * handStick : .05) * (F.type === 'self' ? 1 + 2 * linger : 1) && (F.type === 'self' || (x - lx) ** 2 + (z - lz) ** 2 > NEAR2 * 2 || rnd() > linger)){   // nothing holds in the air right over the light
                 const sink = d - rnd() * .012;
                 x -= GRAD[0] * sink; y -= GRAD[1] * sink; z -= GRAD[2] * sink;
                 if(time - lastSweep < 2 && warmT[i] >= lastSweep - .35 && d2 < RANGE2) markDust(x,y,z);
-                st[i] = 1; era[i] = curEra; ghost[i] = 0; freeCount--; lay(i, GRAD[0], GRAD[1], GRAD[2]); paint(i); kick[i] = .8;
+                st[i] = 1; era[i] = curEra; ghost[i] = 0; carry[i] = 0; freeCount--; lay(i, GRAD[0], GRAD[1], GRAD[2]); paint(i); kick[i] = .8;
               } else {
                 // most of it does not hold: it slides off and falls on
                 const out = .012 - d; x += GRAD[0] * out; y += GRAD[1] * out; z += GRAD[2] * out;
@@ -2010,8 +2094,8 @@ function step(dt){
         }
       }
       if(st[i] === 0){
-        if(y < .004){ y = .002 + rnd() * .004; st[i] = 2; age[i] = 0; freeCount--; qPush(i); lay(i, 0, 1, 0); paint(i); }
-        if(x * x + z * z > BX * BX){ x *= -.97; z *= -.97; }
+        if(y < .004){ y = .002 + rnd() * .004; carry[i] = 0; st[i] = 2; age[i] = 0; freeCount--; qPush(i); lay(i, 0, 1, 0); paint(i); }
+        if(!carry[i] && x * x + z * z > BX * BX){ x *= -.97; z *= -.97; }
         if(y > TOP + .6) y = TOP + .6;
       }
       px[i] = x; py[i] = y; pz[i] = z;
@@ -2020,6 +2104,8 @@ function step(dt){
     if(i < NM){ const o = i * 3; posM[o] = x; posM[o + 1] = y; posM[o + 2] = z; kM[i] = kick[i]; }
     else { const j = i - NM, o = j * 3; posG[o] = x; posG[o + 1] = y; posG[o + 2] = z; kG[j] = kick[i]; }
   }
+  carryAge += dt;
+  if(carryAge > 90 && carryAge - dt <= 90) for(let i = 0; i < N; i++) if(carry[i]){ carry[i] = 0; paint(i); }   // what it brought and did not leave on anything, it lets fall
   respawn(dt);
   for(const g of [gM, gG]){ g.attributes.position.needsUpdate = true; g.attributes.aKick.needsUpdate = true; if(tintDirty) g.attributes.aTint.needsUpdate = true; if(normDirty) g.attributes.aNorm.needsUpdate = true; }
   tintDirty = normDirty = false;
@@ -2220,7 +2306,7 @@ const grainTile = (() => {
 
 /* ---------- the street: a place under each lamp ---------- */
 function enterPlace(){
-  for(let i = 0; i < N; i++){ ghost[i] = 0; kick[i] = 0; warmT[i] = -99; vx[i] = vy[i] = vz[i] = 0; era[i] = 0; }
+  for(let i = 0; i < N; i++){ ghost[i] = 0; kick[i] = 0; warmT[i] = -99; vx[i] = vy[i] = vz[i] = 0; era[i] = 0; carry[i] = 0; from[i] = 0; }
   qHead = qTail = 0; leaving = 0; ready = 0; U.uFlash.value = 0; occ.visible = true;
   startEra();
   // a moving thing is put back where it was in its own time, so its coat and the dust it shed still fit it
@@ -2305,6 +2391,9 @@ window.__strata = {
   ghosts:() => { let n = 0, x = 0, z = 0; for(let i = 0; i < N; i++) if(st[i] === 1 && ghost[i]){ n++; x += px[i]; z += pz[i]; } return n ? [n, +(x / n).toFixed(3), +(z / n).toFixed(3)] : [0]; },
   next:() => { leave(); leaving = 0; U.uFlash.value = 0; nextEra(); },
   travel:k => startTravel(k),
+  night:() => { NIGHT.t = 0; },
+  nightAt:t => { NIGHT.t = t; },
+  world:() => { let carried = 0, foreign = 0; for(let i = 0; i < N; i++){ if(carry[i]) carried++; if(st[i] === 1 && from[i]) foreign++; } return { carried, foreign, clock:CLOCK.name, weather:WX.name, night:+NIGHT.t.toFixed(1), glow:+NIGHT.glow.value.toFixed(2), self:F.type === 'self' ? [+F.x.toFixed(2), +F.z.toFixed(2)] : null, selfSeen:!!S.selfSeen }; },
   spreadTest:(wait) => {   // wait without pressing, then press once at the first coated point: how far dust moved, how deep it lies
     const idx = []; for(let i = 0; i < N && idx.length < 4000; i++) if(st[i] === 1 && era[i] === curEra && !ghost[i]) idx.push(i);
     if(!idx.length) return null;
