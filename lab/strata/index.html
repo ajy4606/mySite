@@ -49,6 +49,11 @@ body{background:var(--ground); color:var(--ink); font-family:var(--sans); overfl
 .bar{position:fixed; left:0; right:0; top:0; display:flex; align-items:center; gap:14px;
   padding:max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
   font-family:var(--mono); font-size:var(--t-label); letter-spacing:.08em; text-transform:uppercase; color:var(--ink-3); pointer-events:none}
+.bar{opacity:.32; transition:opacity .6s}
+.bar:hover,.bar:focus-within,body:has(#logp:not([hidden])) .bar,body:has(#pickp:not([hidden])) .bar{opacity:1}
+body.quiet .bar{opacity:0}
+body.quiet .bar button{pointer-events:none}
+@media (hover:none){.bar:hover{opacity:.32}}
 .bar .sp{flex:1}
 .bar button{pointer-events:auto; font:inherit; letter-spacing:inherit; text-transform:inherit; color:var(--ink-2); background:none; border:0; padding:8px 0; cursor:pointer}
 .bar button:hover,.bar button[aria-pressed="true"]{color:var(--ink)}
@@ -133,7 +138,7 @@ const TK = {
   era:n => `지층 ${String(n).padStart(2, '0')}`,
   log:'기록', logh:'방에 있었던 것들', none:'아직 떠난 것이 없습니다.', unnamed:'아직 방에 있습니다.',
   soundOn:'● 소리', soundOff:'○ 소리', keep:'남기기', kept:'지금의 방을 이미지로 남겼습니다.',
-  pick:'사물', pickh:'방에 들어올 것', themes:{ winter:'겨울', room:'방' }, lamp:'Lamp', lamps:{ led:'White', sodium:'Sodium', off:'Off' },
+  quietOn:'글자를 숨겼습니다. 두 번 두드리면 다시 나타납니다.', quietOff:'글자가 다시 나타났습니다.', pick:'사물', pickh:'방에 들어올 것', themes:{ winter:'겨울', room:'방' }, lamp:'Lamp', lamps:{ led:'White', sodium:'Sodium', off:'Off' },
   pickNote:'하나를 고르면 지금 방에 있는 것이 떠나고, 고른 것이 들어옵니다. 그 뒤로는 고른 쪽의 사물들이 찾아옵니다.',
   picked:n => `${n}${jong(n) ? '이' : '가'} 곧 들어옵니다.`,
   stage:'먼지가 내리는 어두운 방과 작은 빛. 보이지 않는 물체에 먼지가 쌓여 모양이 드러납니다. 포인터나 손가락, 방향키로 빛을 옮기고, 끌어서 방을 돌립니다.',
@@ -152,7 +157,7 @@ const TE = {
   era:n => `Stratum ${String(n).padStart(2, '0')}`,
   log:'Record', logh:'What has been in the room', none:'Nothing has left yet.', unnamed:'Still in the room.',
   soundOn:'● Sound', soundOff:'○ Sound', keep:'Keep', kept:'The room as it is now was saved as an image.',
-  pick:'Things', pickh:'What comes into the room', themes:{ winter:'Winter', room:'Room' }, lamp:'Lamp', lamps:{ led:'White', sodium:'Sodium', off:'Off' },
+  quietOn:'The words are hidden. Tap twice to bring them back.', quietOff:'The words are back.', pick:'Things', pickh:'What comes into the room', themes:{ winter:'Winter', room:'Room' }, lamp:'Lamp', lamps:{ led:'White', sodium:'Sodium', off:'Off' },
   pickNote:'Choose one and what is in the room now leaves, and that one comes in. After it, things of that kind keep coming.',
   picked:n => `${n[0].toUpperCase() + n.slice(1)} will come in.`,
   stage:'A dark room where dust falls, and a small light. Dust gathers on an invisible object and shows its shape. Move the light with the pointer, a finger or the arrow keys; drag to turn the room.',
@@ -583,7 +588,7 @@ const VS = `
   uniform vec3 uLight, uLCol, uKey;
   uniform float uFormOn;
   ${LAMP_GLSL}
-  varying vec3 vCol; varying float vAlpha, vBlur, vRot, vTilt, vFit, vFilm;
+  varying vec3 vCol; varying float vAlpha, vBlur, vRot, vTilt, vFit, vFilm, vKind;
   vec3 rot(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v*c + cross(k, v)*s + k*dot(k, v)*(1.-c); }
   void main(){
     // dust lying on the floor is drawn in a pass of its own before the thing is: the thing is invisible, so
@@ -603,7 +608,15 @@ const VS = `
   #else
     float film = step(.5, still0);                           // resting: lies flat, wider, fainter, overlapping
   #endif
-    float sz = aSeed.x * uProj / dist * (1. + film * (.6 + .5 * step(1.5, aTint.w)));   // the present coat widest
+    // kinds: most is fine soft grit, some thin flakes, a few fibres, and now and then a speck that flashes
+    float kind = fract(aSeed.w * 7.13);
+  #ifdef GLINT
+    vKind = .8;
+  #else
+    vKind = kind < .7 ? 0. : kind < .9 ? .8 : kind < .98 ? 1.6 : 2.4;
+  #endif
+    float kSize = vKind < .5 ? .75 : vKind < 1.2 ? 1. : vKind < 2. ? 1.55 : .8;
+    float sz = aSeed.x * kSize * uProj / dist * (1. + film * (.6 + .5 * step(1.5, aTint.w)));   // the present coat widest
     float coc = uAper * uProj * abs(dist - uFocusD) / dist;
     float s = min(max(sz, coc), uMaxPt);
     vBlur = smoothstep(sz * .9, sz * 2.6 + 1.5, coc);
@@ -647,6 +660,7 @@ const VS = `
     float glow = 1. + cur * (uCoat * .55 + smoothstep(.78, 1., uCoat) * (.35 + .35 * sin(uTime * 2.4 + aSeed.y)) + uFlash * 3. + uAlign * uAlign * 1.4);
     vCol = vec3(.03, .027, .024) * tone + tint * glow * (uLCol * fall * (.12 + diff * 1.1) * .7 + uLCol * spec * fall * .9 + (kd * (.2 + still * .3) + ks * .45 + still * .05) * uKeyPow) * tone + vec3(1., .55, .3) * aKick * fall * .45 + tint * glow * lampC * tone * (1. + cur * 1.8);
     vAlpha = mix(1., clamp(area * 1.8, .05, 1.), vBlur) * mix(1., .75, film);
+    if(vKind > 2.) vCol += uLCol * tint * pow(max(dot(n, normalize(toL + toC)), 0.), 90.) * fall * 5. + tint * lampC * 1.5;   // a speck of mica
   #endif
     vFilm = film;
   #ifdef FLOORPASS
@@ -659,13 +673,15 @@ const VS = `
   }`;
 const FS = `
   precision highp float;
-  varying vec3 vCol; varying float vAlpha, vBlur, vRot, vTilt, vFit, vFilm;
+  varying vec3 vCol; varying float vAlpha, vBlur, vRot, vTilt, vFit, vFilm, vKind;
   void main(){
     vec2 p = (gl_PointCoord - .5) * vFit;
     float c = cos(vRot), s = sin(vRot);
     vec2 q = vec2(c * p.x - s * p.y, s * p.x + c * p.y); q.y /= vTilt;
     float m = max(abs(q.x), abs(q.y));
+    if(vKind > 1.2 && vKind < 2.) m = max(abs(q.x) * .55 + .22, abs(q.y) * 3.2);   // a fibre: long and thin
     float sq = 1. - smoothstep(.5 - (.08 + .2 * vFilm) * vFit, .5, m);
+    if(vKind < .5) sq = 1. - smoothstep(.18, .5, length(q));                        // fine grit: soft and round
     float r = length(p);
     float disc = (1. - smoothstep(.44, .5, r)) * (.85 + .3 * smoothstep(.25, .48, r));
     float a = mix(sq, disc, vBlur) * vAlpha;
@@ -1247,6 +1263,18 @@ stage.addEventListener('pointermove', e => {
     last2 = cur; looked();
   }
 });
+// two quick taps (or a double click, or H) take the words off the screen, and bring them back
+let tapAt = 0, tapX = 0, tapY = 0, downAt = 0, downX = 0, downY = 0, downType = 'mouse';
+function toggleQuiet(){ document.body.classList.toggle('quiet'); say(document.body.classList.contains('quiet') ? T.quietOn : T.quietOff, 4); }
+stage.addEventListener('pointerdown', e => { downType = e.pointerType; downAt = e.timeStamp; downX = e.clientX; downY = e.clientY; }, true);
+stage.addEventListener('pointerup', e => {
+  if(e.pointerType === 'mouse') return;
+  const t = e.timeStamp;   // when it happened, not when a busy frame let us hear of it
+  if(t - downAt > 260 || Math.hypot(e.clientX - downX, e.clientY - downY) > 14 || pts.size > 1){ tapAt = 0; return; }
+  if(t - tapAt < 340 && Math.hypot(e.clientX - tapX, e.clientY - tapY) < 40){ tapAt = 0; toggleQuiet(); return; }
+  tapAt = t; tapX = e.clientX; tapY = e.clientY;
+}, true);
+stage.addEventListener('dblclick', e => { e.preventDefault(); if(downType === 'mouse') toggleQuiet(); });   // a touch double tap is handled above; some browsers also send this
 const up = e => { pts.delete(e.pointerId); if(e.pointerType === 'mouse'){ orbiting = false; stage.classList.remove('orbiting'); } last2 = null; if(!pts.size) twoHand = false; };
 stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
 stage.addEventListener('wheel', e => { e.preventDefault(); setZoom(ORB.zoom * (1 + clamp(e.deltaY, -120, 120) * .0012)); looked(); }, { passive:false });
@@ -1254,6 +1282,7 @@ stage.addEventListener('keydown', e => {
   // arrows move the light over the floor as seen from here; with shift they turn and bring the view closer
   const fx = -Math.sin(ORB.az), fz = -Math.cos(ORB.az), rx = -fz, rz = fx;
   const k = { ArrowLeft:[-1, 0], ArrowRight:[1, 0], ArrowUp:[0, 1], ArrowDown:[0, -1] }[e.key];
+  if(e.key === 'h' || e.key === 'H'){ toggleQuiet(); return; }
   if(e.key === 'PageUp' || e.key === 'PageDown'){
     e.preventDefault(); ORB.el = clamp(ORB.el + (e.key === 'PageUp' ? .025 : -.025), .05, 1.1); looked(); return;
   }
@@ -1646,7 +1675,8 @@ function step(dt){
   else Lt.h = Math.max(GLIDE, Lt.h - dt * .6);
   if(Lt.p.y > Lt.h) Lt.h = Lt.p.y;       // resting on top of a thing
   Lt.p.y = clamp(Lt.p.y, GLIDE, HMAX + .2);
-  Lt.pow = Math.min(1, Lt.pow + dt * .5);
+  // as a thing leaves the small light dims for a while, then slowly finds itself again
+  { const target = leaving > 2.5 ? .4 : 1; Lt.pow += clamp(target - Lt.pow, -dt * .9, dt * (leaving > 0 ? .25 : .5)); }
   placeCamera();
   animateOrb(dt, pressing);
   U.uLight.value.copy(Lt.p); U.uKeyPow.value = Lt.pow;
