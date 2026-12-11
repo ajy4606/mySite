@@ -938,23 +938,50 @@ const NIGHT = { t:-1, OFF:{ 1:3, '-1':7, '-2':10, 2:12, 3:13.5, 4:15, 0:18 }, EN
     const off = this.OFF[k] ?? 15, on = 135 + (18 - off) * .9;
     return this.t < on ? 1 - smooth01((this.t - off) / 1.4) : smooth01((this.t - on) / 2);
   } };
-const TR = { on:false, k:0, t:0, dur:3.4, snapped:false, gain:1, reach:0, reachK:0, call:0, pending:0, lt0:new THREE.Vector3(), tg0:new THREE.Vector3(0, .55, 0) };
+const TR = { look:-1, lookK:0, on:false, k:0, t:0, dur:3.4, snapped:false, gain:1, reach:0, reachK:0, call:0, pending:0, lt0:new THREE.Vector3(), tg0:new THREE.Vector3(0, .55, 0) };
 const _sv = new THREE.Vector3();
 const _pool = new THREE.Vector3();
 function poolOf(k){ return _pool.copy(LAMP.head).addScaledVector(STEP, k).addScaledVector(STEP_N, lampOf(S.at + k).shift).setY(0); }
-function reachAt(x, z, sx, sy){
+const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), floorHit = new THREE.Vector3();
+function reachAt(sx, sy){
   // the light is aimed past the room's edge, onto the pool of the lamp before or behind: held there, it goes.
-  // The pool is where that lamp's light lies on the floor; on a small screen a finger near it is near enough
+  // Judged where the finger itself is (not the point lifted above it for the light), by the pool as it lies on
+  // the screen; the floor under the finger only decides when no pool is near enough on the screen
   TR.reachK = 0;
-  if(Math.hypot(x, z) < BX * .9) return;
   const r = stage.getBoundingClientRect();
+  ndc.set((sx - r.left) / r.width * 2 - 1, -((sy - r.top) / r.height * 2 - 1));
+  ray.setFromCamera(ndc, camera);
+  if(!ray.ray.intersectPlane(floorPlane, floorHit)) return;          // the sky
+  if(Math.hypot(floorHit.x, floorHit.z) < BX) return;                 // still inside the room: that is the light's
   let best = 1e9;
   for(const k of [1, -1]){
-    const p = poolOf(k), world = Math.hypot(x - p.x, z - p.z);
+    const p = poolOf(k), world = Math.hypot(floorHit.x - p.x, floorHit.z - p.z);
     p.project(camera);
     const px2 = p.z > -1 && p.z < 1 ? Math.hypot(sx - ((p.x + 1) / 2 * r.width + r.left), sy - ((1 - p.y) / 2 * r.height + r.top)) : 1e9;
-    if((world < 1.6 || px2 < (coarse ? 52 : 40)) && world < best){ best = world; TR.reachK = k; }
+    const d = px2 < (coarse ? 52 : 40) ? px2 : world < 1.4 ? 1000 + world : 1e9;   // the screen first, the floor after
+    if(d < best){ best = d; TR.reachK = k; }
   }
+}
+// before it goes on alone, the light hesitates: a little way toward the next lamp, then back to where the thing
+// stood; a few grains of the shell rise to it, and it takes them along
+const _lb = new THREE.Vector3();
+function lookBack(dt){
+  TR.look += dt;
+  const t = TR.look, a = 1 - Math.exp(-dt * 1.6);
+  _lb.copy(STEP).multiplyScalar(TR.lookK).setY(0).normalize();
+  const reach = t < 1.6 ? 1.3 : .42;
+  Lt.t.x += (F.x + _lb.x * reach - Lt.t.x) * a; Lt.t.z += (F.z + _lb.z * reach - Lt.t.z) * a; clampLight(Lt.t);
+  if(t >= 2.2 && t - dt < 2.2){
+    let n = 0;
+    for(let i = 0; i < N && n < 9; i++){
+      if(st[i] !== 1 || era[i] !== curEra || ghost[i] || rnd() > .2) continue;
+      st[i] = 0; freeCount++; n++;
+      const dx = Lt.p.x - px[i], dy = Lt.p.y - py[i], dz = Lt.p.z - pz[i], r = Math.hypot(dx, dy, dz) + 1e-3, sp = .35 + rnd() * .25;
+      vx[i] = sp * dx / r; vy[i] = sp * dy / r + .1; vz[i] = sp * dz / r;
+      carry[i] = 1; from[i] = placeTint(S.at) + 1; kick[i] = .9; paint(i);
+    }
+  }
+  if(t > 3.8){ TR.look = -1; startTravel(TR.lookK); }
 }
 function startTravel(k){
   if(TR.on || !F) return;
@@ -1025,6 +1052,11 @@ function stepStreet(dt){
     FAR_G[j] = g;
   }
   TR.call = Math.max(0, TR.call - dt);
+  if(NW.home && time - NW.at > .3){
+    ORB.target.lerp(NW.home, 1 - Math.exp(-dt * .8));
+    if(ORB.target.distanceTo(NW.home) < .01){ ORB.target.copy(NW.home); NW.home = null; }
+    clampLight(Lt.t);
+  }
   if(NIGHT.t >= 0){ NIGHT.t += dt; if(NIGHT.t > NIGHT.END){ NIGHT.t = -1; S.nightDone = 1; save(); } }
   // the neighbours' dust is lit by its own lamp: as that lamp goes out in the long night, or calls, so does what lies under it
   for(const [k, c] of clouds){ const j = FAR_K.indexOf(k); c.material.uniforms.uGain.value = j >= 0 ? FAR_G[j] : 1; }
@@ -1448,17 +1480,19 @@ const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), plane = new THREE.
 function clampLight(v){ const r = Math.hypot(v.x, v.z), m = BX * .94; if(r > m){ v.x *= m / r; v.z *= m / r; } v.y = GLIDE; return v; }
 // the pointer is read on the floor: the light goes to the spot under it, just above the floor
 const glidePlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -GLIDE);
-function aimScreen(cx, cy){
+function aimScreen(cx, cy, fx = cx, fy = cy){
+  // (cx, cy) is where the light goes, held a little above a finger so the finger does not hide it; (fx, fy) is the finger
+  if(!TR.on) reachAt(fx, fy);
   const r = stage.getBoundingClientRect();
   ndc.set((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height * 2 - 1));
   ray.setFromCamera(ndc, camera);
   glidePlane.constant = -Lt.p.y;   // read at the light's own height, so it stays under the finger, low or high
   if(TR.on) return;
-  if(ray.ray.intersectPlane(glidePlane, hit)){ reachAt(hit.x, hit.z, cx, cy); Lt.t.copy(clampLight(hit)); touched(); }
-  else { TR.reachK = 0; TR.reach = 0; }   // aimed at the sky: no lamp is being reached
+  if(ray.ray.intersectPlane(glidePlane, hit)){ Lt.t.copy(clampLight(hit)); touched(); }
+  if(!TR.reachK) TR.reach = 0;   // aimed at the sky, or back into the room: no lamp is being reached
 }
 let firstHand = -1;
-function touched(){ lastSweep = time; resetIdle(); if(cueKind === 'light') clearCue(); Lt.input = now; Lt.anchor.copy(Lt.t); if(!everTouched) firstHand = now; everTouched = true; }
+function touched(){ if(TR.look >= 0){ TR.look = -1; nextEra(); } lastSweep = time; resetIdle(); if(cueKind === 'light') clearCue(); Lt.input = now; Lt.anchor.copy(Lt.t); if(!everTouched) firstHand = now; everTouched = true; }
 // turning or zooming the room is taking hold of it too: the room stops showing itself and keeps that view
 function looked(){ TR.reachK = 0; lastSweep = -Infinity; resetIdle(); if(['light','turn','circle'].includes(cueKind)) clearCue(); Lt.input = now; if(!everTouched) firstHand = now; everTouched = true; }
 let everTouched = false;
@@ -1477,16 +1511,45 @@ function moveSelf(){
   F.x = Lt.p.x; F.z = Lt.p.z; S.eras[curEra].x = F.x; S.eras[curEra].z = F.z;
   setFormFrame(); buildOccluder(); makeSamples(); lampDirty = true; selfT = 0; measure();
 }
+// the long night, the light left alone: from the twentieth second it goes back down the street, to each place
+// behind that still holds something, lingers there going round what was left, and is home before the lamps return
+const NW = { home:null, at:-1 };
+function nightWalk(dt){
+  if(NIGHT.t < 20 || NIGHT.t > 128 || TR.on) return false;
+  const stops = [-1, -2].filter(k => clouds.has(k));
+  if(!stops.length) return false;
+  if(!NW.home) NW.home = ORB.target.clone();
+  NW.at = time;
+  const u = NIGHT.t - 20, seg = 84 / stops.length, idx = Math.floor(u / seg);
+  let cx = 0, cz = 0, rr = .8, k = 0;
+  if(idx < stops.length){ k = stops[idx]; cx = STEP.x * k; cz = STEP.z * k; rr = .55 + .2 * Math.sin(u * .5); }
+  const ang = u * .3, a = 1 - Math.exp(-dt * .5);
+  Lt.t.x += (cx + rr * Math.cos(ang) - Lt.t.x) * a; Lt.t.z += (cz + rr * Math.sin(ang) - Lt.t.z) * a; Lt.t.y = GLIDE + .15; Lt.h = Lt.t.y;
+  // the view leans after it, not all the way
+  const b = 1 - Math.exp(-dt * .35);
+  ORB.target.x += (NW.home.x + Lt.t.x * .55 - ORB.target.x) * b; ORB.target.z += (NW.home.z + Lt.t.z * .55 - ORB.target.z) * b;
+  return true;
+}
 function steerIdleOrb(dt){
   if(TR.on){ resetIdle(); return; }
   if(reduced || document.hidden || pts.size || !$('pickp').hidden || !$('logp').hidden){
     resetIdle(); return;
   }
   idleSeconds += dt;
+  // the long night's walk is not held up by a new thing arriving: a few seconds without a hand is enough
+  if(now - Lt.input > 8 && nightWalk(dt)) return;
   // Give a hand-composed view a longer hold than a newly opened room.
   if(idleSeconds < (everTouched ? 45 : 12)) return;
   orbSeconds += dt;
-  if(F.type === 'self') return;   // over nothing, left alone, it simply stays, and is found by the dust
+  if(F.type === 'self'){
+    // over nothing, left alone, it simply stays, and is found by the dust. Once that shell holds, it steps out
+    // of it and goes slowly round it, coming close and drawing back, as if meeting something like itself
+    if(ready > 0 || leaving > 0){
+      const u = orbSeconds * .32, rr = .5 + .22 * Math.sin(orbSeconds * .7), a = 1 - Math.exp(-dt * 1.1);
+      Lt.t.x += (F.x + rr * Math.cos(u) - Lt.t.x) * a; Lt.t.z += (F.z + rr * Math.sin(u) - Lt.t.z) * a; clampLight(Lt.t);
+    }
+    return;
+  }
   const angle = orbSeconds * .29 + F.rot;
   const cycle = orbSeconds % 18;
   // Approach the edge, hover there, then sweep a wider arc through the falling dust.
@@ -1527,7 +1590,7 @@ stage.addEventListener('pointerdown', e => {
   stage.setPointerCapture?.(e.pointerId); pts.set(e.pointerId, { x:e.clientX, y:e.clientY, type:e.pointerType });
   if(AC && soundOn) AC.resume?.();
   if(e.pointerType === 'mouse'){ looked(); orbiting = true; stage.classList.add('orbiting'); return; }
-  if(pts.size === 1 && !twoHand){ beforeTouch.t.copy(Lt.t); beforeTouch.anchor.copy(Lt.anchor); aimScreen(e.clientX, e.clientY - 60); }
+  if(pts.size === 1 && !twoHand){ beforeTouch.t.copy(Lt.t); beforeTouch.anchor.copy(Lt.anchor); aimScreen(e.clientX, e.clientY - 60, e.clientX, e.clientY); }
   else if(pts.size >= 2){
     if(!twoHand){ twoHand = true; Lt.t.copy(beforeTouch.t); Lt.anchor.copy(beforeTouch.anchor); }
     last2 = null; TR.reachK = 0; TR.reach = 0;
@@ -1547,7 +1610,7 @@ stage.addEventListener('pointermove', e => {
   }
   if(!p) return;
   p.x = e.clientX; p.y = e.clientY;
-  if(pts.size === 1 && !twoHand) aimScreen(e.clientX, e.clientY - 60);
+  if(pts.size === 1 && !twoHand) aimScreen(e.clientX, e.clientY - 60, e.clientX, e.clientY);
   else if(pts.size >= 2){
     const [a, b] = [...pts.values()];
     const cur = { mx:(a.x + b.x) / 2, my:(a.y + b.y) / 2, d:Math.hypot(a.x - b.x, a.y - b.y) };
@@ -1877,19 +1940,21 @@ function save(){
   if(!memoryOnly) writeSave();
 }
 function writeSave(){
-  // when the browser's room runs short, the place furthest down the street gives up half of what lay there, and again
+  // when the browser's room runs short, what is written gives up half of what lay at the place furthest down the
+  // street, and again if need be. Only the written copy is thinned: the page keeps everything while it is open
+  let W = S;
   for(let tries = 0; tries < 8; tries++){
-    try { localStorage.setItem(KEY, JSON.stringify(S)); return; }
-    catch { if(!thinFarthest()) break; }
+    try { localStorage.setItem(KEY, JSON.stringify(W)); return; }
+    catch { if(W === S) W = { ...S, places:{ ...S.places } }; if(!thinFarthest(W)) break; }
   }
   memoryOnly = true; say(T.noSave);   // from here on it is kept only while the page is open
 }
-function thinFarthest(){
-  const ks = Object.keys(S.places).map(Number).filter(k => (S.places[k].rest || '').length > 600).sort((a, b) => Math.abs(b - S.at) - Math.abs(a - S.at));
+function thinFarthest(W){
+  const ks = Object.keys(W.places).map(Number).filter(k => (W.places[k].rest || '').length > 600).sort((a, b) => Math.abs(b - W.at) - Math.abs(a - W.at));
   if(!ks.length) return false;
-  const P = S.places[ks[0]], str = atob(P.rest), m = Math.floor(str.length / REC);
+  const P = W.places[ks[0]], str = atob(P.rest), m = Math.floor(str.length / REC);
   let out = ''; for(let i = 0; i < m; i += 2) out += str.slice(i * REC, (i + 1) * REC);
-  P.rest = btoa(out); return true;
+  W.places[ks[0]] = { ...P, rest:btoa(out) }; return true;
 }
 function takeCargo(cargo){
   for(let i = N - 1, c = 0; i >= 0 && c < cargo.length; i--){
@@ -2181,7 +2246,9 @@ function step(dt){
     U.uFlash.value = Math.max(0, U.uFlash.value - dt * .6);
     U.uFormOn.value = Math.max(0, leaving - 5) / 2;
     if(U.uFormOn.value <= 0) occ.visible = false;
-    if(leaving <= 0){ leaving = 0; if(TR.pending && !TR.on) startTravel(TR.pending); else nextEra(); TR.pending = 0; }
+    if(leaving <= 0){ leaving = 0; if(TR.pending && !TR.on){ TR.look = 0; TR.lookK = TR.pending; } else nextEra(); TR.pending = 0; }
+  } else if(TR.look >= 0){
+    lookBack(dt);
   } else if(sinceMeasure > .5){
     sinceMeasure = 0; measure();
     if(orbSeconds > 3) tendSurface();
@@ -2470,6 +2537,10 @@ window.__strata = {
     return { n, moved:+moved.toFixed(4), minD:+minD.toFixed(4), allMin:+base.toFixed(4) };
   },
   screenOf:(x, y, z) => { const v = new THREE.Vector3(x, y, z).project(camera), r = stage.getBoundingClientRect(); return [Math.round(r.left + (v.x + 1) / 2 * r.width), Math.round(r.top + (1 - v.y) / 2 * r.height)]; },
+  lift:h => { Lt.p.y = h; Lt.t.y = h; Lt.h = h; },
+  pend:k => { TR.pending = k; },
+  restLens:() => Object.fromEntries(Object.entries(S.places).map(([k, P]) => [k, (P.rest || '').length])),
+  lt:() => ({ p:Lt.p.toArray().map(v => +v.toFixed(2)), f:[+F.x.toFixed(2), +F.z.toFixed(2)], look:+TR.look.toFixed(2), on:TR.on, at:S.at, ready:+ready.toFixed(1), leaving:+leaving.toFixed(1), orb:+orbSeconds.toFixed(1), target:ORB.target.toArray().map(v => +v.toFixed(2)), type:F.type }),
   pools:() => { const r = stage.getBoundingClientRect(); return [1, -1].map(k => { const v = poolOf(k).project(camera); return { k, on:v.z > -1 && v.z < 1, x:Math.round(r.left + (v.x + 1) / 2 * r.width), y:Math.round(r.top + (1 - v.y) / 2 * r.height) }; }); },
   streetStep:sec => { for(let t = 0; t < sec; t += 1 / 30) stepStreet(1 / 30); return { at:S.at, on:TR.on, reachK:TR.reachK, reach:+TR.reach.toFixed(2), night:+NIGHT.t.toFixed(1), nightDone:S.nightDone || 0, street:U.uStreet.value.toArray().map(v => +v.toFixed(2)), memoryOnly }; },
   street:() => ({ pending:TR.pending, at:S.at, order:{ ...S.order }, places:Object.keys(S.places).map(Number).sort((a, b) => a - b), on:TR.on, reach:+TR.reach.toFixed(2), reachK:TR.reachK, clouds:[...clouds.keys()], cloudN:[...clouds.values()].map(c => c.geometry.attributes.position.count), era:curEra, type:F.type }),
