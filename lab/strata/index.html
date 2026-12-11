@@ -482,7 +482,7 @@ const floorMat = new THREE.ShaderMaterial({
         vec3 toC = normalize(cameraPosition - vW);
         float wet = smoothstep(.45, .75, stain + (n2(vW.xz * 1.7) - .5) * .4);
         float gl = pow(max(dot(reflect(-lL, nn), toC), 0.), 14. + wet * 50.) * (.04 + wet * .5);
-        c += uLampCol * lf * (albedo * (.55 + .9 * stain) * max(lL.y, 0.) * 2.4 + gl * .8);
+        c += uLampCol * lf * (albedo * (.55 + .9 * stain) * max(lL.y, 0.) * 1.05 + gl * .8);
       }
       c *= 1. - smoothstep(2.4, 5.5, length(vW.xz));
       gl_FragColor = vec4(c, 1.);
@@ -616,7 +616,7 @@ const VS = `
     float tone = .75 + aSeed.w * .5;
     // the coat grows brighter as it closes, breathes when it is nearly whole, and flares as the thing leaves
     float glow = 1. + cur * (uCoat * .55 + smoothstep(.78, 1., uCoat) * (.35 + .35 * sin(uTime * 2.4 + aSeed.y)) + uFlash * 3. + uAlign * uAlign * 1.4);
-    vCol = vec3(.03, .027, .024) * tone + tint * glow * (uLCol * fall * (.12 + diff * 1.1) * .7 + uLCol * spec * fall * .9 + (kd * (.2 + still * .3) + ks * .45 + still * .05) * uKeyPow) * tone + vec3(1., .55, .3) * aKick * fall * .45 + tint * glow * lampC * tone;
+    vCol = vec3(.03, .027, .024) * tone + tint * glow * (uLCol * fall * (.12 + diff * 1.1) * .7 + uLCol * spec * fall * .9 + (kd * (.2 + still * .3) + ks * .45 + still * .05) * uKeyPow) * tone + vec3(1., .55, .3) * aKick * fall * .45 + tint * glow * lampC * tone * (1. + film * .9);
     vAlpha = mix(1., clamp(area * 1.8, .05, 1.), vBlur) * mix(1., .75, film);
   #endif
     vFilm = film;
@@ -800,7 +800,7 @@ function paint(i){
   const a = i < NM ? tintM : tintG, o = (i < NM ? i : i - NM) * 4;
   let c, still = 1, k = 1;
   if(st[i] === 0){ c = ERA_TINT[curEra % ERA_TINT.length]; still = 0; k = .7; }
-  else if(st[i] === 2){ c = [.7, .68, .66]; k = .6; }
+  else if(st[i] === 2){ c = [.7, .68, .66]; k = .72; }
   else {
     const old = curEra - era[i], base = ERA_TINT[era[i] % ERA_TINT.length];
     if(!old && !ghost[i]){ c = base; k = 1.35; still = 2; }
