@@ -616,7 +616,8 @@ const VS = `
     vKind = kind < .7 ? 0. : kind < .9 ? .8 : kind < .98 ? 1.6 : 2.4;
   #endif
     float kSize = vKind < .5 ? .75 : vKind < 1.2 ? 1. : vKind < 2. ? 1.55 : .8;
-    float sz = aSeed.x * kSize * uProj / dist * (1. + film * (.6 + .5 * step(1.5, aTint.w)));   // the present coat widest
+    float up = film * clamp(aNorm.y, 0., 1.);
+    float sz = aSeed.x * kSize * uProj / dist * (1. + film * (.45 + .5 * step(1.5, aTint.w) + .35 * up));   // the present coat widest, fullest on tops
     float coc = uAper * uProj * abs(dist - uFocusD) / dist;
     float s = min(max(sz, coc), uMaxPt);
     vBlur = smoothstep(sz * .9, sz * 2.6 + 1.5, coc);
@@ -659,7 +660,7 @@ const VS = `
     // the coat grows brighter as it closes, breathes when it is nearly whole, and flares as the thing leaves
     float glow = 1. + cur * (uCoat * .55 + smoothstep(.78, 1., uCoat) * (.35 + .35 * sin(uTime * 2.4 + aSeed.y)) + uFlash * 3. + uAlign * uAlign * 1.4);
     vCol = vec3(.03, .027, .024) * tone + tint * glow * (uLCol * fall * (.12 + diff * 1.1) * .7 + uLCol * spec * fall * .9 + (kd * (.2 + still * .3) + ks * .45 + still * .05) * uKeyPow) * tone + vec3(1., .55, .3) * aKick * fall * .45 + tint * glow * lampC * tone * (1. + cur * 1.8);
-    vAlpha = mix(1., clamp(area * 1.8, .05, 1.), vBlur) * mix(1., .75, film);
+    vAlpha = mix(1., clamp(area * 1.8, .05, 1.), vBlur) * mix(1., .6 + .3 * up, film);
     if(vKind > 2.) vCol += uLCol * tint * pow(max(dot(n, normalize(toL + toC)), 0.), 90.) * fall * 5. + tint * lampC * 1.5;   // a speck of mica
   #endif
     vFilm = film;
@@ -1038,6 +1039,8 @@ function measure(){
 const GOAL = .5, STICK = .3;
 // dust the visitor's own light carries holds better than what the wandering light carries: a hand is quicker than waiting
 let HAND = 1.5, handStick = 1;
+// dust settles as dust does: thick on what faces up, thin and broken on walls, hardly at all underneath
+const facing = ny => ny > 0 ? .62 + .68 * ny : Math.max(.2, .62 + .9 * ny);
 let cueKind = '', cueButton, cueTimeout;
 function clearCue(){
   clearTimeout(cueTimeout);
@@ -1773,7 +1776,7 @@ function step(dt){
             if(d < .012){
               // dust brought by the light holds, best beside dust already holding, so a line grows from its end;
               // dust that only fell almost never does, so what changes on a thing is the visitor's doing
-              if(vin < -.04 && rnd() < STICK * (time - warmT[i] < 4 ? (coatNear(x, y, z) ? 1.7 : .75) * handStick : .05) && ((x - lx) ** 2 + (z - lz) ** 2 > NEAR2 * 2 || rnd() > linger)){   // nothing holds in the air right over the light
+              if(vin < -.04 && rnd() < STICK * facing(GRAD[1]) * (time - warmT[i] < 4 ? (coatNear(x, y, z) ? 1.7 : .75) * handStick : .05) && ((x - lx) ** 2 + (z - lz) ** 2 > NEAR2 * 2 || rnd() > linger)){   // nothing holds in the air right over the light
                 const sink = d - rnd() * .012;
                 x -= GRAD[0] * sink; y -= GRAD[1] * sink; z -= GRAD[2] * sink;
                 if(time - lastSweep < 2 && warmT[i] >= lastSweep - .35 && d2 < RANGE2) markDust(x,y,z);
