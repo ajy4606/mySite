@@ -87,7 +87,7 @@ body{background:var(--ground); color:var(--ink); font-family:var(--sans); overfl
 #logp li .un{color:var(--ink-3)}
 .fail{position:fixed; inset:0; display:grid; place-items:center; padding:24px; text-align:center; color:var(--ink-2); font-size:14px}
 #shadow-test{position:fixed;bottom:max(12px,env(safe-area-inset-bottom));left:max(12px,env(safe-area-inset-left));z-index:10;padding:4px 8px;color:#eee;background:rgba(0,0,0,.85);font:12px/1.4 var(--mono)}
-#shadow-start{min-height:44px;padding:0 8px;font:inherit;color:inherit;background:none;border:1px solid #666;touch-action:manipulation}
+#shadow-start,#cone-start{min-height:44px;padding:0 8px;font:inherit;color:inherit;background:none;border:1px solid #666;touch-action:manipulation}
 #shadow-result{display:block;white-space:pre-line}
 </style>
 </head>
@@ -106,7 +106,7 @@ body{background:var(--ground); color:var(--ink); font-family:var(--sans); overfl
 </header>
 <section id="logp" hidden><h2 id="logh"></h2><details id="compare" hidden><summary id="compareLabel"></summary><div class="pair" id="pair"></div></details><ol id="logl"></ol></section>
 <section id="pickp" hidden><h2 id="pickh"></h2><div id="pickt" class="tabs"></div><ul id="pickl"></ul><p id="pickn"></p><h2 id="lamph">Lamp</h2><div id="lampt" class="tabs"></div></section>
-<div id="shadow-test" hidden><button type="button" id="shadow-start"></button><output id="shadow-result" aria-live="polite"></output></div>
+<div id="shadow-test" hidden><button type="button" id="shadow-start"></button> <button type="button" id="cone-start"></button><output id="shadow-result" aria-live="polite"></output></div>
 <p id="say" class="sr" aria-live="polite"></p>
 
 <script type="module">
@@ -369,6 +369,7 @@ const Q = coarse && small ? { n:14000, glint:.3, maxPixels:1.5e6, shadowSteps:14
         : coarse ? { n:22000, glint:.3, maxPixels:2.2e6, shadowSteps:18 }
         : { n:30000, glint:.3, maxPixels:2.6e6, shadowSteps:24 };
 const N = Q.n, NG = Math.floor(N * Q.glint), NM = N - NG;
+const CONE_STEPS = coarse ? 5 : 10;   // steps through the lamp's cone in the air
 
 const scene = new THREE.Scene();
 const FOV = 34;
@@ -393,13 +394,13 @@ const U = {
   uPN:{ value:0 }, uForm:{ value:new THREE.Vector4() }, uFormS:{ value:1 }, uFormOn:{ value:0 },
   uAir:{ value:1 }, uAirSh:{ value:1 },
   uLamp:{ value:LAMP.head }, uLampDir:{ value:LAMP.dir }, uLampCol:{ value:new THREE.Color(.84, .89, 1) }, uLampPow:{ value:0 },
-  uLampSh:{ value:null }, uNight:{ value:0 }
+  uLampSh:{ value:null }, uNight:{ value:0 }, uLampShK:{ value:.25 }, uLampSteps:{ value:CONE_STEPS }
 };
 // how the lamp's light reaches a point: through a cone, falling off, and stopped by the thing. The floor's shadow
 // is worked out once per pose into a small map: red is the soft shadow on the floor, green how far up the ray
 // toward the lamp the thing begins, so a point in the air is dark only below that.
 const LAMP_GLSL = `
-  uniform vec3 uLamp, uLampDir, uLampCol; uniform float uLampPow, uNight; uniform sampler2D uLampSh;
+  uniform vec3 uLamp, uLampDir, uLampCol; uniform float uLampPow, uNight, uLampShK; uniform sampler2D uLampSh;
   float lampCone(vec3 toL){ float c = smoothstep(.8, .985, dot(-toL, uLampDir)); return c * c; }
   float lampShade(vec3 p){
     float dy = uLamp.y - p.y; if(dy < .05) return 1.;
@@ -409,7 +410,7 @@ const LAMP_GLSL = `
     vec4 m = texture2D(uLampSh, uv);
     float s = length(p - f);
     float below = 1. - smoothstep(m.g * 4. - .06, m.g * 4. + .01, s);
-    return mix(1., mix(1., .42 + .58 * m.r, below), uFormOn);   // a lamp shadow is never quite black: the street is full of other light
+    return mix(1., mix(1., .42 + .58 * m.r, below), uFormOn * uLampShK);   // faint at first: the dust, not the shadow, shows what it is   // a lamp shadow is never quite black: the street is full of other light
   }`;
 
 /* ---------- floor, with the shadow of what is not there ---------- */
@@ -494,7 +495,7 @@ floorMesh.renderOrder = 0;
 scene.add(floorMesh);
 
 /* ---------- the invisible thing: drawn into depth only, so dust behind it is hidden ---------- */
-const occMat = new THREE.MeshBasicMaterial({ colorWrite:false });
+const occMat = new THREE.MeshBasicMaterial({ colorWrite:false, transparent:true, depthWrite:true });   // sorted with the dust, so the floor's dust can be drawn before it
 const occ = new THREE.Group(); occ.renderOrder = 1; scene.add(occ);
 function buildOccluder(){
   // Each child owns its geometry. All children share occMat across strata.
@@ -565,6 +566,14 @@ const VS = `
   varying vec3 vCol; varying float vAlpha, vBlur, vRot, vTilt, vFit, vFilm;
   vec3 rot(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v*c + cross(k, v)*s + k*dot(k, v)*(1.-c); }
   void main(){
+    // dust lying on the floor is drawn in a pass of its own before the thing is: the thing is invisible, so
+    // the ground behind it shows. Only dust in the air goes missing behind it: its place is hinted, not its shape.
+    bool flr = aTint.w > .5 && aTint.w < 1.5 && position.y < .02;
+  #ifdef FLOORPASS
+    if(!flr){ gl_Position = vec4(2., 2., 2., 1.); gl_PointSize = 0.; return; }
+  #else
+    if(flr){ gl_Position = vec4(2., 2., 2., 1.); gl_PointSize = 0.; return; }
+  #endif
     vec4 mv = modelViewMatrix * vec4(position, 1.);
     gl_Position = projectionMatrix * mv;
     float dist = -mv.z;
@@ -651,6 +660,11 @@ const gM = bodies(0, NM, false), gG = bodies(NM, NG, true);
 const pM = new THREE.Points(gM, matteMat), pG = new THREE.Points(gG, glintMat);
 pM.renderOrder = 2; pG.renderOrder = 4;
 scene.add(pM, pG);
+const matteFloorMat = new THREE.ShaderMaterial({ uniforms:U, vertexShader:VS, fragmentShader:FS, defines:{ GLOSS:'26.', FLOORPASS:'' }, transparent:true, depthWrite:false });
+const glintFloorMat = new THREE.ShaderMaterial({ uniforms:U, vertexShader:VS, fragmentShader:FS, defines:{ GLINT:'', GLOSS:'60.', FLOORPASS:'' }, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending });
+const pMF = new THREE.Points(gM, matteFloorMat), pGF = new THREE.Points(gG, glintFloorMat);
+pMF.renderOrder = .5; pGF.renderOrder = .6;   // after the floor, before the thing's depth
+scene.add(pMF, pGF);
 
 /* ---------- the light ---------- */
 const orbExpression = { glance:new THREE.Vector2(), motion:0, contact:0, release:0, phase:0 };
@@ -671,7 +685,7 @@ const airMat = new THREE.ShaderMaterial({
   fragmentShader:`
     precision highp float;
     varying vec3 vW;
-    uniform vec3 uLight, uLCol; uniform float uLPow, uAir, uAirSh;
+    uniform vec3 uLight, uLCol; uniform float uLPow, uAir, uAirSh; uniform int uLampSteps;
     ${SDF_GLSL}
     ${LAMP_GLSL}
     float shadow(vec3 ro, vec3 rd, float maxT){
@@ -701,8 +715,9 @@ const airMat = new THREE.ShaderMaterial({
       vec3 col = uLCol * max(a, 0.);
       if(uLampPow > .001){
         // a few steps through the lamp's cone: it hangs in the air, and the thing stands dark inside it
-        float te = min(tmax, 9.), dt = te / 10., la = 0.;
+        float te = min(tmax, 9.), dt = te / max(float(uLampSteps), 1.), la = 0.;
         for(int i = 0; i < 10; i++){
+          if(i >= uLampSteps) break;
           vec3 q = o + d * (dt * (float(i) + jit));
           vec3 LL = uLamp - q; float ld2 = dot(LL, LL); vec3 tl = LL * inversesqrt(ld2);
           float c = lampCone(tl); if(c < .001) continue;
@@ -752,10 +767,12 @@ const lampShMat = new THREE.ShaderMaterial({
 });
 const lampShScene = new THREE.Scene(), lampShCam = new THREE.Camera();
 { const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), lampShMat); q.frustumCulled = false; lampShScene.add(q); }
-let lampDirty = true;
+let lampDirty = true, lampLast = -1, lampPassN = 0, lampPasses = 0;
+setInterval(() => { lampPasses = lampPassN; lampPassN = 0; }, 1000);   // true: redraw now · 'move': redraw at most ~12 times a second
 function lampShadowPass(){
   if(!lampDirty || !U.uLampPow.value) return;
-  lampDirty = false;
+  if(lampDirty === 'move' && now - lampLast < 1 / 12) return;
+  lampDirty = false; lampLast = now; lampPassN++;
   const prev = renderer.getRenderTarget();
   renderer.setRenderTarget(lampRT); renderer.render(lampShScene, lampShCam); renderer.setRenderTarget(prev);
 }
@@ -858,7 +875,7 @@ function movePose(dt){
   }
   occ.position.set(F.x, 0, F.z); occ.rotation.y = F.rot;
   U.uForm.value.set(F.x, F.z, 0, F.rot);
-  lampDirty = true;
+  lampDirty = movingNow ? (lampDirty === true ? true : 'move') : true;   // the last step, where it stops, is exact
 }
 
 /* ---------- eras ---------- */
@@ -874,6 +891,7 @@ function startEra(){
   for(let i = 0; i < N; i++) paint(i);
   $('era').textContent = M.era(curEra + 1);
   coverage = 0; toldGather = false; alignHold = 0; movingNow = false; ready = 0;
+  U.uLampShK.value = .25;
 }
 function seedEdge(){
   // a thing never arrives wholly unseen: one edge, on the side facing the viewer, already holds a little dust
@@ -1609,6 +1627,8 @@ function step(dt){
   placeCamera();
   animateOrb(dt, pressing);
   U.uLight.value.copy(Lt.p); U.uKeyPow.value = Lt.pow;
+  // the lamp's shadow begins faint and deepens as the dust shows the thing
+  U.uLampShK.value += ((leaving > 0 ? U.uLampShK.value : .25 + .75 * Math.min(1, Math.max(0, coverage - .12) / ((F.type === 'frag' ? GOAL * .6 : GOAL) - .12))) - U.uLampShK.value) * Math.min(1, dt * 1.5);
   stepLamp(dt); lampHum();
   if(F.type === 'frag' && leaving === 0){
     const a = clamp(1 - camera.position.distanceTo(F.eye) / 3.2, 0, 1);   // warmer from a long way off
@@ -1798,13 +1818,25 @@ function frame(){
 const DEBUG = new URLSearchParams(location.search).has('debug');
 let dbg = null, shadowRun = null;
 const shadowPanel = $('shadow-test'), shadowButton = $('shadow-start'), shadowResult = $('shadow-result');
+const coneButton = $('cone-start');
 const compareLabel = KO ? '공기 그림자 FPS 비교' : 'Compare air shadow FPS';
+const coneLabel = KO ? '가로등 원뿔 0/5/10 비교' : 'Compare lamp cone 0/5/10';
 const cancelledLabel = KO ? '측정을 취소했습니다.' : 'Test cancelled.';
+// a run holds the scene and the resolution, and measures each variant for five seconds after one to settle
+const TESTS = {
+  shadow:{ button:shadowButton, label:compareLabel, variants:[
+    { name:'ON', set:() => { air.visible = true; U.uAirSh.value = 1; } },
+    { name:'OFF', set:() => { air.visible = true; U.uAirSh.value = 0; } }] },
+  cone:{ button:coneButton, label:coneLabel, variants:[
+    { name:'0', set:() => { air.visible = true; U.uLampSteps.value = 0; } },
+    { name:'5', set:() => { air.visible = true; U.uLampSteps.value = 5; } },
+    { name:'10', set:() => { air.visible = true; U.uLampSteps.value = 10; } }] }
+};
 function endShadowRun(message){
   const run = shadowRun;
   if(!run) return;
-  U.uAirSh.value = run.shadow; air.visible = run.airVisible;
-  shadowRun = null; shadowButton.textContent = compareLabel;
+  U.uAirSh.value = run.shadow; air.visible = run.airVisible; U.uLampSteps.value = run.steps;
+  shadowRun = null; shadowButton.textContent = compareLabel; coneButton.textContent = coneLabel;
   shadowResult.textContent = message;
   last = performance.now() / 1000;
 }
@@ -1821,30 +1853,35 @@ function tickShadowRun(t){
   run.frames++;
   const elapsed = t - run.sampleStart;
   if(elapsed < 5) return;
-  const fps = run.frames / elapsed;
-  if(run.onFPS === null){
-    run.onFPS = fps; U.uAirSh.value = 0;
+  run.fps.push(run.frames / elapsed);
+  const vs = TESTS[run.kind].variants;
+  if(run.fps.length < vs.length){
+    vs[run.fps.length].set();
     run.start = t; run.sampleStart = null; run.frames = 0;
-    shadowResult.textContent = KO ? 'OFF 측정 중…' : 'Measuring OFF…';
+    shadowResult.textContent = (KO ? '측정 중 · ' : 'Measuring · ') + vs[run.fps.length].name + '…';
   } else {
-    const gain = Math.round((fps - run.onFPS) * 10) / 10;
-    endShadowRun(`ON ${run.onFPS.toFixed(1)} FPS · OFF ${fps.toFixed(1)} FPS\nOFF − ON  ${gain >= 0 ? '+' : ''}${gain.toFixed(1)} FPS`);
+    const lines = vs.map((v, i) => `${v.name}  ${run.fps[i].toFixed(1)} FPS  ${(1000 / run.fps[i]).toFixed(1)} ms`);
+    if(run.kind === 'shadow'){ const g = run.fps[1] - run.fps[0]; lines.push(`OFF − ON  ${g >= 0 ? '+' : ''}${g.toFixed(1)} FPS`); }
+    endShadowRun(lines.join('\n'));
   }
 }
+function startTest(kind){
+  if(shadowRun){ endShadowRun(cancelledLabel); return; }
+  if(U.uFormOn.value < .99 || leaving > 0){
+    shadowResult.textContent = KO ? '다음 사물이 들어온 후 측정해 주세요.' : 'Wait for the next object.';
+    return;
+  }
+  if(kind === 'cone' && !U.uLampPow.value){ shadowResult.textContent = KO ? '가로등을 켠 뒤 측정해 주세요.' : 'Turn the lamp on first.'; return; }
+  shadowRun = { kind, start:performance.now()/1000, sampleStart:null, frames:0, fps:[],
+    shadow:U.uAirSh.value, airVisible:air.visible, steps:U.uLampSteps.value, width:V.w, height:V.h, dpr:renderer.getPixelRatio() };
+  TESTS[kind].variants[0].set();
+  TESTS[kind].button.textContent = KO ? '측정 취소' : 'Cancel test';
+  shadowResult.textContent = (KO ? '장면 고정 · 측정 중 · ' : 'Scene held · Measuring · ') + TESTS[kind].variants[0].name + '…';
+}
 if(DEBUG){
-  shadowPanel.hidden = false; shadowButton.textContent = compareLabel;
-  shadowButton.addEventListener('click', () => {
-    if(shadowRun){ endShadowRun(cancelledLabel); return; }
-    if(U.uFormOn.value < .99 || leaving > 0){
-      shadowResult.textContent = KO ? '다음 사물이 들어온 후 측정해 주세요.' : 'Wait for the next object.';
-      return;
-    }
-    shadowRun = { start:performance.now()/1000, sampleStart:null, frames:0, onFPS:null,
-      shadow:U.uAirSh.value, airVisible:air.visible, width:V.w, height:V.h, dpr:renderer.getPixelRatio() };
-    air.visible = true; U.uAirSh.value = 1;
-    shadowButton.textContent = KO ? '측정 취소' : 'Cancel test';
-    shadowResult.textContent = KO ? '장면 고정 · ON 측정 중…' : 'Scene held · Measuring ON…';
-  });
+  shadowPanel.hidden = false; shadowButton.textContent = compareLabel; coneButton.textContent = coneLabel;
+  shadowButton.addEventListener('click', () => startTest('shadow'));
+  coneButton.addEventListener('click', () => startTest('cone'));
   document.addEventListener('visibilitychange', () => { if(document.hidden) endShadowRun(cancelledLabel); });
   addEventListener('resize', () => endShadowRun(cancelledLabel));
   // Return control immediately if someone resumes play during a test.
@@ -1852,7 +1889,7 @@ if(DEBUG){
     if(shadowRun && !shadowPanel.contains(e.target)) endShadowRun(cancelledLabel);
   }, true);
   document.addEventListener('keydown', e => {
-    if(shadowRun && e.target !== shadowButton) endShadowRun(cancelledLabel);
+    if(shadowRun && e.target !== shadowButton && e.target !== coneButton) endShadowRun(cancelledLabel);
   }, true);
 }
 function showDebug(){
@@ -1862,7 +1899,7 @@ function showDebug(){
     `box ${V.w}x${V.h}  inner ${innerWidth}x${innerHeight}  vv ${visualViewport ? Math.round(visualViewport.width) + 'x' + Math.round(visualViewport.height) : '-'}`,
     `canvas ${c.width}x${c.height}  css ${Math.round(r.width)}x${Math.round(r.height)}  buffer ${gl.drawingBufferWidth}x${gl.drawingBufferHeight}`,
     `dpr ${devicePixelRatio} -> ${renderer.getPixelRatio().toFixed(2)}  level ${QL.level}  aspect ${camera.aspect.toFixed(3)}`,
-    `geometries ${renderer.info.memory.geometries}`,
+    `geometries ${renderer.info.memory.geometries}  lamp ${S.lamp}  cone ${U.uLampSteps.value}  shadow ${U.uLampShK.value.toFixed(2)}  lamp map ${lampPasses}/s`,
     `frame ${(QL.avg * 1000).toFixed(1)}ms  step ${stepMs.toFixed(1)}ms  n ${N}`,
     `stratum ${curEra + 1} ${F.type}${F.moving ? ' moving' : ''}  coverage ${coverage.toFixed(2)} / ${(F.type === 'frag' ? GOAL * .6 : GOAL).toFixed(2)}${F.type === 'frag' ? '  view ' + align.toFixed(2) : ''}`,
     `orb ${orbSeconds ? 'wandering ' + orbSeconds.toFixed(1) + 's' : 'waiting'}`,
@@ -1926,6 +1963,7 @@ raf = requestAnimationFrame(frame);
 window.__strata = {
   lamp:k => { setLamp(k); },
   lampPass:() => { lampDirty = true; lampShadowPass(); },
+  lampInfo:() => ({ k:+U.uLampShK.value.toFixed(3), steps:U.uLampSteps.value, passes:lampPasses, moving:movingNow }),
   quality:() => ({ ...QL, maxPt:U.uMaxPt.value, dpr:renderer.getPixelRatio() }),
   saved:() => (localStorage.getItem(KEY) || '').length,
   state:() => { let rest = 0, flo = 0, held = 0; for(let i = 0; i < N; i++){ if(st[i] === 1){ rest++; if(era[i] === curEra) held++; } else if(st[i] === 2) flo++; }
