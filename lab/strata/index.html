@@ -378,10 +378,10 @@ const GLIDE = .3;          // the light's resting height over the floor: low eno
 const HMAX = 1.75;         // as high as it can climb or float
 const CLEAR = .2;          // how close the light may come to a thing: it goes round, never through
 const BX = 1.75, TOP = 2.6, LCOL = new THREE.Color(1.0, 0.93, 0.84);
-// a street lamp behind the room, just outside the dust: it changes how everything looks, never what happens
-const LAMP = { head:new THREE.Vector3(-.95, 2.95, -.7), base:new THREE.Vector3(-1.45, 0, -1.05), dir:new THREE.Vector3(.18, -1, .14).normalize() };
+// a street lamp somewhere above and behind, never in view: only its light. It changes how everything looks, never what happens
+const LAMP = { head:new THREE.Vector3(-1.3, 4.2, -1.0), dir:new THREE.Vector3(.26, -1, .2).normalize() };
 const LAMP_COL = { sodium:[1, .52, .2], led:[.84, .89, 1] };   // the white one is the lamp; sodium is the old street
-const LAMP_POW = { sodium:2.5, led:2.1 };
+const LAMP_POW = { sodium:3.6, led:3.1 };
 const SHW = 6.4;     // the lamp's shadow map covers the floor from -3.2 to 3.2
 const ERA_TINT = [[1, .96, .9], [.86, .88, .9], [.98, .84, .72], [.8, .84, .93], [.96, .86, .88], [.9, .92, .8]];
 
@@ -400,7 +400,7 @@ const U = {
 // toward the lamp the thing begins, so a point in the air is dark only below that.
 const LAMP_GLSL = `
   uniform vec3 uLamp, uLampDir, uLampCol; uniform float uLampPow, uNight; uniform sampler2D uLampSh;
-  float lampCone(vec3 toL){ return smoothstep(.7, .94, dot(-toL, uLampDir)); }
+  float lampCone(vec3 toL){ float c = smoothstep(.8, .985, dot(-toL, uLampDir)); return c * c; }
   float lampShade(vec3 p){
     float dy = uLamp.y - p.y; if(dy < .05) return 1.;
     vec3 f = p + (p - uLamp) * (p.y / dy);
@@ -759,35 +759,10 @@ function lampShadowPass(){
   const prev = renderer.getRenderTarget();
   renderer.setRenderTarget(lampRT); renderer.render(lampShScene, lampShCam); renderer.setRenderTarget(prev);
 }
-// the post, an arm, the head, and its glare
-const lampGroup = new THREE.Group(); scene.add(lampGroup);
-{
-  const dark = new THREE.MeshBasicMaterial({ color:0x17181c });   // just visible against the night
-  const top = LAMP.head.y + .12;
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(.018, .028, top, 10).translate(0, top / 2, 0), dark);
-  pole.position.set(LAMP.base.x, 0, LAMP.base.z);
-  const a = new THREE.Vector3(LAMP.base.x, top, LAMP.base.z), b = new THREE.Vector3(LAMP.head.x, top, LAMP.head.z);
-  const arm = new THREE.Mesh(new THREE.CylinderGeometry(.012, .012, a.distanceTo(b), 8), dark);
-  arm.position.copy(a).add(b).multiplyScalar(.5);
-  arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
-  const head = new THREE.Mesh(new THREE.BoxGeometry(.2, .06, .12), dark);
-  head.position.set(LAMP.head.x, LAMP.head.y + .06, LAMP.head.z);
-  lampGroup.add(pole, arm, head);
-}
-const glareMat = new THREE.ShaderMaterial({
-  uniforms:U, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
-  vertexShader:`varying vec2 vU; void main(){ vU = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
-  fragmentShader:`precision highp float; varying vec2 vU; uniform vec3 uLampCol; uniform float uLampPow;
-    void main(){ float r2 = dot(vU, vU); float g = (exp(-r2 * 90.) * .6 + .03 / (1. + r2 * 30.)) * (1. - smoothstep(.5, 1., r2));
-      gl_FragColor = vec4(uLampCol * g * uLampPow, 1.); }`
-});
-const glare = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.4), glareMat);
-glare.position.copy(LAMP.head); glare.renderOrder = 5; lampGroup.add(glare);
 const flick = { next:0, t:-1, v:1 };
 function setLamp(kind){
   S.lamp = kind;
   const on = kind !== 'off';
-  lampGroup.visible = on;
   if(on) U.uLampCol.value.setRGB(...LAMP_COL[kind]);
   U.uNight.value = on ? 1 : 0;
   renderer.setClearColor(on ? 0x04060a : 0x030303, 1);
@@ -807,7 +782,6 @@ function stepLamp(dt){
   }
   flick.v = v;
   U.uLampPow.value = (LAMP_POW[S.lamp] || 1) * v;
-  glare.quaternion.copy(camera.quaternion);
   lampShadowPass();
 }
 const Lt = { p:new THREE.Vector3(1.2, .3, 1.0), v:new THREE.Vector3(), t:new THREE.Vector3(1.2, .3, 1.0), anchor:new THREE.Vector3(1.2, .3, 1.0), input:-1e9, pow:0 };
