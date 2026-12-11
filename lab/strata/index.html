@@ -1620,6 +1620,31 @@ function respawn(dt){
   }
 }
 // The nucleus leads the spring body; its soft edge compresses and relaxes on contact.
+// where the small light presses on a thing, the dust lying there is pushed aside along the surface and glints:
+// the coat parts around the touch, and closes a little further out
+let spreadT = 0;
+function spreadAtContact(dt, pressing){
+  spreadT += dt;
+  if(!pressing || spreadT < .1 || !U.uFormOn.value || leaving > 0) return;
+  const step = spreadT; spreadT = 0;
+  const d0 = sdf(Lt.p.x, Lt.p.y, Lt.p.z); grad(Lt.p.x, Lt.p.y, Lt.p.z);
+  const cx = Lt.p.x - GRAD[0] * d0, cy = Lt.p.y - GRAD[1] * d0, cz = Lt.p.z - GRAD[2] * d0;
+  const R = .28, R2 = R * R;
+  for(let i = 0; i < N; i++){
+    if(st[i] !== 1 || era[i] !== curEra || ghost[i]) continue;
+    const dx = px[i] - cx, dy = py[i] - cy, dz = pz[i] - cz, r2 = dx * dx + dy * dy + dz * dz;
+    if(r2 > R2 || r2 < 1e-6) continue;
+    const n0 = nx[i] / 100, n1 = ny[i] / 100, n2 = nz[i] / 100, dn = dx * n0 + dy * n1 + dz * n2;
+    let tx = dx - n0 * dn, ty = dy - n1 * dn, tz = dz - n2 * dn; const tl = Math.hypot(tx, ty, tz) || 1;
+    const r = Math.sqrt(r2), push = .12 * (1 - r / R) * step;
+    let x = px[i] + tx / tl * push, y = py[i] + ty / tl * push, z = pz[i] + tz / tl * push;
+    const d = sdf(x, y, z); grad(x, y, z);
+    const sink = d + .004; x -= GRAD[0] * sink; y -= GRAD[1] * sink; z -= GRAD[2] * sink;
+    if(y < .003) continue;
+    px[i] = x; py[i] = y; pz[i] = z; lay(i, GRAD[0], GRAD[1], GRAD[2]);
+    kick[i] = Math.max(kick[i], .35 * (1 - r / R));
+  }
+}
 function animateOrb(dt, pressing){
   const e = orbExpression;
   if(reduced){ halo.scale.setScalar(1); e.glance.set(0,0); haloMat.uniforms.uGlance.value.set(0,0); U.uLPow.value = Lt.pow; return; }
@@ -1682,6 +1707,7 @@ function step(dt){
   { const target = leaving > 2.5 ? .4 : 1; Lt.pow += clamp(target - Lt.pow, -dt * .9, dt * (leaving > 0 ? .25 : .5)); }
   placeCamera();
   animateOrb(dt, pressing);
+  spreadAtContact(dt, pressing);
   U.uLight.value.copy(Lt.p); U.uKeyPow.value = Lt.pow;
   // the lamp's shadow begins faint and deepens as the dust shows the thing
   U.uLampShK.value += ((leaving > 0 ? U.uLampShK.value : .25 + .75 * Math.min(1, Math.max(0, coverage - .12) / ((F.type === 'frag' ? GOAL * .6 : GOAL) - .12))) - U.uLampShK.value) * Math.min(1, dt * 1.5);
