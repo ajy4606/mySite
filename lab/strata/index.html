@@ -476,7 +476,7 @@ const ERA_TINT = [[1, .96, .9], [.86, .88, .9], [.98, .84, .72], [.8, .84, .93],
 
 const U = {
   uReveal:{ value:1 }, uTime:{ value:0 }, uLight:{ value:new THREE.Vector3(0, 1.2, .8) }, uLCol:{ value:LCOL }, uLPow:{ value:0 }, uFallK:{ value:2.2 },
-  uProj:{ value:1 }, uAper:{ value:.016 }, uFocusD:{ value:5 }, uMaxPt:{ value:64 }, uCoat:{ value:0 }, uFlash:{ value:0 }, uAlign:{ value:0 },
+  uProj:{ value:1 }, uAper:{ value:.016 }, uFocusD:{ value:5 }, uMaxPt:{ value:64 }, uCoat:{ value:0 }, uFlash:{ value:0 }, uAlign:{ value:0 }, uFade:{ value:1 },
   uKey:{ value:new THREE.Vector3(.35, 1, .25).normalize() }, uKeyPow:{ value:0 },
   uPA:{ value:Array.from({ length:12 }, () => new THREE.Vector4()) }, uPB:{ value:Array.from({ length:12 }, () => new THREE.Vector4()) },
   uPN:{ value:0 }, uForm:{ value:new THREE.Vector4() }, uFormS:{ value:1 }, uFormOn:{ value:0 },
@@ -667,7 +667,29 @@ floorMesh.renderOrder = 0;
 scene.add(floorMesh);
 
 /* ---------- the invisible thing: drawn into depth only, so dust behind it is hidden ---------- */
-const occMat = new THREE.MeshBasicMaterial({ colorWrite:false, transparent:true, depthWrite:true });   // sorted with the dust, so the floor's dust can be drawn before it
+// the thing itself: it hides what is behind it, and gives off no light of its own. Only as dust gathers on it does
+// its surface begin to take a little of the lamp and the small light, so a coat reads as a body, not a scatter.
+// Added on top, so with no coat it adds nothing, and the ground behind it still shows.
+const occMat = new THREE.ShaderMaterial({ uniforms:U, transparent:true, depthWrite:true, blending:THREE.AdditiveBlending,   // sorted with the dust, so the floor's dust can be drawn before it
+  vertexShader:`varying vec3 vW, vN;
+    void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }`,
+  fragmentShader:`precision highp float;
+    uniform float uCoat, uReveal, uLPow, uFallK, uFade, uFormOn; uniform vec3 uLight, uLCol;
+    ${LAMP_GLSL}
+    varying vec3 vW, vN;
+    void main(){
+      vec3 n = normalize(vN), v = normalize(cameraPosition - vW);
+      if(dot(n, v) < 0.) n = -n;
+      float coat = pow(uCoat, 1.1) * uReveal * uFade;
+      vec3 toL = normalize(uLamp - vW);
+      float lamp = max(dot(n, toL), 0.) * lampCone(toL) * uLampPow * lampShade(vW + n * .03) * (.55 + .45 * max(n.y, 0.));
+      vec3 dl = uLight - vW; float dd = dot(dl, dl);
+      float orb = max(dot(n, dl * inversesqrt(dd)), 0.) * uLPow / (1. + dd * uFallK * 1.6);
+      float rim = pow(1. - max(dot(n, v), 0.), 3.) * (.35 * uLampPow + .5 * uLPow / (1. + dd * uFallK));
+      vec3 c = (uLampCol * lamp * .15 + uLCol * orb * .2 + mix(uLampCol, uLCol, .5) * rim * .09) * coat;
+      gl_FragColor = vec4(c, 1.);
+    }`
+});
 const occ = new THREE.Group(); scene.add(occ);   // the group keeps order 0: three sorts by a group's order first, so 1 here drew the thing's depth after all the dust
 function buildOccluder(){
   // Each child owns its geometry. All children share occMat across strata.
@@ -835,6 +857,7 @@ const VS = `
   }`;
 const FS = `
   precision highp float;
+  uniform float uFade;
   varying vec3 vCol; varying float vAlpha, vBlur, vRot, vTilt, vFit, vFilm, vKind;
   void main(){
     vec2 p = (gl_PointCoord - .5) * vFit;
@@ -846,7 +869,7 @@ const FS = `
     if(vKind < .5) sq = 1. - smoothstep(.18, .5, length(q));                        // fine grit: soft and round
     float r = length(p);
     float disc = (1. - smoothstep(.44, .5, r)) * (.85 + .3 * smoothstep(.25, .48, r));
-    float a = mix(sq, disc, vBlur) * vAlpha;
+    float a = mix(sq, disc, vBlur) * vAlpha * uFade;
     if(a < .01) discard;
   #ifdef GLINT
     gl_FragColor = vec4(vCol * a, 1.);
@@ -1073,7 +1096,7 @@ const NIGHT = { t:-1, OFF:{ 1:3, '-1':7, '-2':10, 2:12, 3:13.5, 4:15, 0:18 }, EN
     const off = this.OFF[k] ?? 15, on = 135 + (18 - off) * .9;
     return this.t < on ? 1 - smooth01((this.t - off) / 1.4) : smooth01((this.t - on) / 2);
   } };
-const TR = { look:-1, lookK:0, on:false, k:0, t:0, dur:3.4, snapped:false, gain:1, reach:0, reachK:0, call:0, pending:0, lt0:new THREE.Vector3(), tg0:new THREE.Vector3(0, .55, 0) };
+const TR = { look:-1, lookK:0, on:false, k:0, t:0, dur:2.8, snapped:false, gain:1, reach:0, reachK:0, call:0, pending:0, lt0:new THREE.Vector3(), tg0:new THREE.Vector3(0, .55, 0) };
 const _sv = new THREE.Vector3();
 const STREET_CENTER = ORB.target.clone();
 const _pool = new THREE.Vector3();
@@ -1171,6 +1194,7 @@ function arriveAt(k){
   ORB.target.sub(_sv); Lt.p.sub(_sv); Lt.t.sub(_sv); Lt.anchor.sub(_sv); TR.tg0.sub(_sv);
   clampLight(Lt.t); Lt.p.x = Lt.t.x; Lt.p.z = Lt.t.z;
   placeLamps(); QL.capped = false;
+  handOver(k);
   enterPlace();
   // what the light carried comes with it, still turning
   takeCargo(cargo);
@@ -1225,7 +1249,12 @@ function stepStreet(dt){
   NIGHT.glow.value = 1 - NIGHT.lamp(0); NIGHT.orb.value.copy(Lt.p);
   if(TR.reachK && !TR.on){ TR.reach += dt; if(TR.reach > 1.2) startTravel(TR.reachK); }
   else TR.reach = 0;
-  if(!TR.on){ TR.gain = Math.min(1, TR.gain + dt * 1.6); U.uView.value.copy(ORB.target); return; }
+  for(const [, c] of clouds){ const u = c.material.uniforms.uIn; if(u.value < 1) u.value = Math.min(1, u.value + dt * 1.1); }
+  if(handoff.geometry !== EMPTY_CLOUD){
+    handoff.material.uniforms.uIn.value = 1 - U.uFade.value;
+    if(U.uFade.value >= 1){ handoff.geometry.dispose(); handoff.geometry = EMPTY_CLOUD; }
+  }
+  if(!TR.on){ TR.gain = Math.min(1, TR.gain + dt * 1.2); U.uFade.value = Math.min(1, U.uFade.value + dt * 1.5); U.uView.value.copy(ORB.target); return; }
   TR.t += dt;
   const u = smooth01(TR.t / (TR.dur - .3));
   _sv.copy(STEP).multiplyScalar(TR.k);
@@ -1233,8 +1262,11 @@ function stepStreet(dt){
   // the light goes a little ahead of the view
   const ul = smooth01(TR.t / (TR.dur - .9));
   Lt.t.copy(TR.lt0).addScaledVector(_sv, ul); Lt.t.y = GLIDE; Lt.h = GLIDE;
-  TR.gain = TR.t < TR.dur - .7 ? 1 : Math.max(.04, 1 - (TR.t - (TR.dur - .7)) / .45);
-  if(!TR.snapped && TR.t > TR.dur - .2){ TR.snapped = true; arriveAt(TR.k); TR.on = false; TR.gain = .04; thud(); }
+  // no going dark: the lamps only breathe low as one place hands over to the next, and the dust of the place
+  // left thins out while the next one's comes in (the swap itself falls inside that)
+  TR.gain = TR.t < TR.dur - .5 ? 1 : Math.max(.55, 1 - (TR.t - (TR.dur - .5)) / .3 * .45);
+  U.uFade.value = 1 - smooth01((TR.t - (TR.dur - .85)) / .6);
+  if(!TR.snapped && TR.t > TR.dur - .2){ TR.snapped = true; arriveAt(TR.k); TR.on = false; TR.gain = .55; U.uFade.value = 0; thud(); }
   U.uView.value.copy(ORB.target);
   placeCamera();
 }
@@ -1248,22 +1280,48 @@ function erosionRate(layer){
 const clouds = new Map();
 let nightStops = [];
 const cloudMat = new THREE.ShaderMaterial({
-  uniforms:{ uProj:U.uProj, uLampCol:U.uLampCol, uFarPow:U.uFarPow, uPool:{ value:new THREE.Vector2() }, uGain:{ value:1 }, uGlow:NIGHT.glow, uOrb:NIGHT.orb },
+  uniforms:{ uProj:U.uProj, uLampCol:U.uLampCol, uFarPow:U.uFarPow, uPool:{ value:new THREE.Vector2() }, uGain:{ value:1 }, uIn:{ value:1 }, uGlow:NIGHT.glow, uOrb:NIGHT.orb },
   transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
-  vertexShader:`attribute vec3 aCol; uniform float uProj, uFarPow, uGlow, uGain; uniform vec2 uPool; uniform vec3 uLampCol, uOrb; varying vec3 vC;
+  vertexShader:`attribute vec3 aCol; uniform float uProj, uFarPow, uGlow, uGain, uIn; uniform vec2 uPool; uniform vec3 uLampCol, uOrb; varying vec3 vC;
     void main(){
       vec4 mv = modelViewMatrix * vec4(position, 1.);
       gl_Position = projectionMatrix * mv;
       gl_PointSize = clamp(.022 * uProj / -mv.z, 1., 5.);
       float pool = 1. - smoothstep(.3, 2.4, length(position.xz - uPool));
       vC = aCol * (.07 + uFarPow * uGain * .22 * pool * (.6 + .4 * uLampCol)) + aCol * uGlow * (.16 + .8 * (1. - smoothstep(.4, 2.8, distance(position, uOrb))));   // in the long night what was left glows
+      vC *= uIn;
     }`,
   fragmentShader:`precision mediump float; varying vec3 vC;
     void main(){ vec2 q = gl_PointCoord - .5; float a = smoothstep(.5, .1, length(q)); gl_FragColor = vec4(vC * a, a); }`
 });
 const LAMP_FOOT = (() => { const t = LAMP.head.y / -LAMP.dir.y; return new THREE.Vector2(LAMP.head.x + LAMP.dir.x * t, LAMP.head.z + LAMP.dir.z * t); })();
+// one slot for each neighbour: a lasting material (its shader built once, at the start) and a geometry swapped per place
+const EMPTY_CLOUD = new THREE.BufferGeometry();
+EMPTY_CLOUD.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, -40, 0]), 3));
+EMPTY_CLOUD.setAttribute('aCol', new THREE.BufferAttribute(new Float32Array(3), 3));
+const cloudSlots = new Map([-2, -1, 1, 2].map(k => {
+  const mat = cloudMat.clone(); mat.uniforms.uProj = U.uProj; mat.uniforms.uLampCol = U.uLampCol; mat.uniforms.uFarPow = U.uFarPow; mat.uniforms.uGlow = NIGHT.glow; mat.uniforms.uOrb = NIGHT.orb;
+  const c = new THREE.Points(EMPTY_CLOUD, mat); c.renderOrder = .4; c.frustumCulled = false; scene.add(c);
+  return [k, c];
+}));
+// on arrival, what was seen of the next place from afar is not dropped at once: it stays where it was and gives way
+// as the place's own dust comes in
+const handoff = (() => {
+  const mat = cloudMat.clone(); mat.uniforms.uProj = U.uProj; mat.uniforms.uLampCol = U.uLampCol; mat.uniforms.uFarPow = U.uFarPow; mat.uniforms.uGlow = NIGHT.glow; mat.uniforms.uOrb = NIGHT.orb;
+  const c = new THREE.Points(EMPTY_CLOUD, mat); c.renderOrder = .4; c.frustumCulled = false; scene.add(c); return c;
+})();
+function handOver(k){
+  const c = cloudSlots.get(k);
+  if(handoff.geometry !== EMPTY_CLOUD) handoff.geometry.dispose();
+  handoff.geometry = c ? c.geometry : EMPTY_CLOUD;
+  if(!c || c.geometry === EMPTY_CLOUD) return;
+  c.geometry = EMPTY_CLOUD;
+  handoff.position.set(-STEP.x * k, 0, -STEP.z * k);
+  handoff.material.uniforms.uPool.value.copy(c.material.uniforms.uPool.value);
+  handoff.material.uniforms.uGain.value = 1; handoff.material.uniforms.uIn.value = 1;
+}
 function buildClouds(){
-  for(const [, c] of clouds){ scene.remove(c); c.geometry.dispose(); c.material.dispose(); }
+  for(const [, c] of cloudSlots) if(c.geometry !== EMPTY_CLOUD){ c.geometry.dispose(); c.geometry = EMPTY_CLOUD; }
   clouds.clear();
   const stops = [];
   const cap = coarse ? 3500 : 6000;
@@ -1299,11 +1357,11 @@ function buildClouds(){
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aCol', new THREE.BufferAttribute(col, 3));
-    const mat = cloudMat.clone(); mat.uniforms.uProj = U.uProj; mat.uniforms.uLampCol = U.uLampCol; mat.uniforms.uFarPow = U.uFarPow; mat.uniforms.uGlow = NIGHT.glow; mat.uniforms.uOrb = NIGHT.orb;
-    const sh = lampOf(S.at + k).shift;
-    mat.uniforms.uPool = { value:new THREE.Vector2(LAMP_FOOT.x + STEP.x * k + STEP_N.x * sh, LAMP_FOOT.y + STEP.z * k + STEP_N.z * sh) };
-    const c = new THREE.Points(g, mat); c.renderOrder = .4; c.frustumCulled = false;
-    scene.add(c); clouds.set(k, c);
+    const c = cloudSlots.get(k), sh = lampOf(S.at + k).shift;
+    c.geometry = g;
+    c.material.uniforms.uPool.value.set(LAMP_FOOT.x + STEP.x * k + STEP_N.x * sh, LAMP_FOOT.y + STEP.z * k + STEP_N.z * sh);
+    c.material.uniforms.uIn.value = 0;   // comes in, rather than appearing
+    clouds.set(k, c);
   }
   // Plan once on arrival, using only places whose dust is visible from this lamp.
   stops.sort((a, b) => Number(b.kept) - Number(a.kept) || b.recency - a.recency);
@@ -1638,7 +1696,7 @@ function resize(){
   renderer.setPixelRatio(dpr); renderer.setSize(w, h, true);
   camera.aspect = w / h; camera.updateProjectionMatrix();
   const tan = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
-  ORB.r = Math.max(5.2, 2.05 / (tan * camera.aspect));
+  ORB.r = Math.max(5.2, 1.5 / (tan * camera.aspect));   // on a tall screen the thing, not the whole round of dust, fills the width
   U.uProj.value = (h * dpr) / (2 * tan);
   if(F) setZoom(ORB.zoom);
 }
@@ -1650,8 +1708,18 @@ function zoomRange(){
   return [lo, hi];
 }
 const setZoom = z => { const [lo, hi] = zoomRange(); ORB.zoom = clamp(z, lo, hi); };
+// on a tall screen the view is near enough that the light could wander out of it at the sides: the view leans a
+// little after it, slowly, so the light stays in sight and the thing stays near the middle
+const LOOK = new THREE.Vector3();
+function leanView(dt){
+  const on = camera.aspect < 1 && !TR.on && !reduced && F && F.type !== 'frag' ? .42 : 0;
+  const k = 1 - Math.exp(-dt * 1.1);
+  LOOK.x += ((Lt.p.x - ORB.target.x) * on - LOOK.x) * k;
+  LOOK.z += ((Lt.p.z - ORB.target.z) * on - LOOK.z) * k;
+}
+const _look = new THREE.Vector3();
 function placeCamera(){
-  const t = ORB.target;
+  const t = _look.copy(ORB.target).add(LOOK);
   const r = ORB.r * ORB.zoom;
   camera.position.set(t.x + Math.sin(ORB.az) * Math.cos(ORB.el) * r, t.y + Math.sin(ORB.el) * r, t.z + Math.cos(ORB.az) * Math.cos(ORB.el) * r);
   camera.lookAt(t);
@@ -2515,6 +2583,7 @@ function step(dt){
   if(!steering) Lt.v.y = 0;
   // as a thing leaves the small light dims for a while, then slowly finds itself again
   { const target = leaving > 2.5 ? .4 : 1; Lt.pow += clamp(target - Lt.pow, -dt * .9, dt * (leaving > 0 ? .25 : .5)); }
+  leanView(dt);
   placeCamera();
   // The lantern can be dusted up close, but comes into focus only when given space.
   if(F.type === 'lantern'){
@@ -2961,6 +3030,7 @@ window.__strata = {
   phase:() => ({ era:curEra, ready:+ready.toFixed(2), leaving:+leaving.toFixed(2), left:S.left.length, mt:F.mt || 0 }),
   ghosts:() => { let n = 0, x = 0, z = 0; for(let i = 0; i < N; i++) if(st[i] === 1 && ghost[i]){ n++; x += px[i]; z += pz[i]; } return n ? [n, +(x / n).toFixed(3), +(z / n).toFixed(3)] : [0]; },
   next:() => { leave(); leaving = 0; U.uFlash.value = 0; nextEra(); },
+  choose:t => { pickTheme = Object.keys(THEMES).find(th => THEMES[th].includes(t)) || pickTheme; choose(t); },
   travel:k => startTravel(k),
   night:() => { NIGHT.t = 0; },
   nightAt:t => { NIGHT.t = t; },
