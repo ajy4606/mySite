@@ -596,7 +596,7 @@ const floorMat = new THREE.ShaderMaterial({
       float sh = 1.;
       if(uFormOn > .01 && fall * lam > .01) sh = mix(1., shadow(vW + vec3(0., .002, 0.), L / dl, max(dl - .22, .01)), uFormOn * uLampShK);   // stops short of the light: over nothing the thing is round the light
       vec2 kq = vW.xz - uView.xz - vec2(.3, -.2); float ks = 1. / (1. + dot(kq, kq) * .25);
-      vec3 c = albedo * (uLCol * fall * lam * sh * 2.2 + mix(vec3(.05, .048, .045), vec3(.03, .04, .065), uNight) * ks * uKeyPow);
+      vec3 c = albedo * vec3(.94, .975, 1.04) * (uLCol * fall * lam * sh * 2.2 + mix(vec3(.05, .048, .045), vec3(.03, .04, .065), uNight) * ks * uKeyPow);
       // The orb leaves a broken reflection on damp patches, even with the streetlights out.
       vec3 toC = normalize(cameraPosition - vW);
       float wet = clamp(G.a + trail * .6 + uWet * (.4 + .6 * stain), 0., 1.);
@@ -631,7 +631,7 @@ const floorMat = new THREE.ShaderMaterial({
       gl_FragColor = vec4(c, 1.);
     }`
 });
-// bake the ground once: r mottle, g stain, b grain, a where it is wet
+// bake the ground once: old concrete after rain. r mottle, g stain, b grit (stone dust, pores, faint cracks), a where it is wet
 {
   const rt = new THREE.WebGLRenderTarget(1024, 1024, { depthBuffer:false, generateMipmaps:true, minFilter:THREE.LinearMipmapLinearFilter, magFilter:THREE.LinearFilter, anisotropy:4 });
   const m = new THREE.ShaderMaterial({ depthTest:false, depthWrite:false,
@@ -644,10 +644,15 @@ const floorMat = new THREE.ShaderMaterial({
         return mix(mix(h(a), h(vec2(b.x, a.y)), f.x), mix(h(vec2(a.x, b.y)), h(b), f.x), f.y); }
       void main(){
         vec2 u = vU;   // 0..1 across one tile of 12 units
-        float mott = n2(u * 27., vec2(27.)) * .6 + n2(u * 108., vec2(108.)) * .4;
+        // nothing here runs one way: a grain that did read as boards, so every layer is the same in all directions
+        float crackN = abs(n2(u * 14., vec2(14.)) + n2(u * 29., vec2(29.)) * .5 - .75);
+        float crack = (1. - smoothstep(.0, .022, crackN)) * smoothstep(.35, .7, n2(u * 6. + 1.7, vec2(6.)));   // a few hairline cracks, here and there
+        float mott = (n2(u * 27., vec2(27.)) * .5 + n2(u * 108., vec2(108.)) * .3 + n2(u * 216., vec2(216.)) * .2) * (1. - crack * .35);
         float stain = n2(u * 9. + 3.1, vec2(9.));
-        float fib = n2(u * vec2(36., 456.), vec2(36., 456.)) * .5 + n2(u * vec2(84., 1080.), vec2(84., 1080.)) * .5;
-        float wet = smoothstep(.45, .75, stain + (n2(u * 21., vec2(21.)) - .5) * .4);
+        float grit = n2(u * 160., vec2(160.)) * .55 + n2(u * 320., vec2(320.)) * .45;                    // stone dust in the cement
+        float pore = 1. - smoothstep(.12, .2, n2(u * 410., vec2(410.)));                                 // small pits
+        float fib = clamp(grit * (1. - pore * .7) * (1. - crack * .8), 0., 1.);
+        float wet = smoothstep(.42, .72, stain + (n2(u * 21., vec2(21.)) - .5) * .4) * (1. - crack * .3);   // rain lies in patches
         gl_FragColor = vec4(mott, stain, fib, wet);
       }` });
   const sc = new THREE.Scene(), q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m); q.frustumCulled = false; sc.add(q);
