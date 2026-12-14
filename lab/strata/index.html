@@ -891,6 +891,23 @@ pMF.renderOrder = .5; pGF.renderOrder = .6;   // after the floor, before the thi
 scene.add(pMF, pGF);
 
 /* ---------- the light ---------- */
+const footMat = new THREE.ShaderMaterial({
+  uniforms:{ uLCol:U.uLCol, uLPow:U.uLPow, uFade:U.uFade, uK:{ value:0 } },
+  transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
+  vertexShader:`varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+  fragmentShader:`precision mediump float; uniform vec3 uLCol; uniform float uLPow, uFade, uK; varying vec2 vP;
+    void main(){ float r = length(vP); float a = 1. - smoothstep(.0, 1., r); a = a * a * .55 + exp(-r * r * 30.) * .7; gl_FragColor = vec4(uLCol * uLPow * uK * uFade * a, 1.); }`
+});
+const foot = new THREE.Mesh(new THREE.CircleGeometry(1, 40), footMat);
+foot.rotation.x = -Math.PI / 2; foot.renderOrder = 1.5;   // after the thing's depth: a thing under the light takes the spot itself
+scene.add(foot);
+function placeFoot(){
+  const up = Math.max(0, Lt.p.y - GLIDE);
+  foot.position.set(Lt.p.x, .004, Lt.p.z);
+  foot.scale.setScalar(.07 + up * .34);
+  footMat.uniforms.uK.value = Math.min(1, up / .18) / (1 + up * 2.2);
+  foot.visible = up > .01;
+}
 const orbExpression = { glance:new THREE.Vector2(), motion:0, contact:0, release:0, phase:0, grip:0 };
 const haloMat = new THREE.ShaderMaterial({
   uniforms:{ uLCol:U.uLCol, uLPow:U.uLPow, uGlance:{value:new THREE.Vector2()}, uGrip:{value:0} }, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
@@ -1743,8 +1760,10 @@ function manual(mode){
   steering = mode;
   handUntil = time + .55;
 }
+let liftHold = -1;
 function setLift(h){
   manual('lift');
+  liftHold = now + 5;
   // Keep a raised light within reach even in a short landscape viewport.
   const d = (camera.position.x-Lt.t.x)*Math.sin(ORB.az) + (camera.position.z-Lt.t.z)*Math.cos(ORB.az);
   const top = Math.atan((V.h * .5 - 28) / focalPx());
@@ -1914,6 +1933,23 @@ function commitGesture(p){
   if(p.mode === 'lift') parkLight();
   if(p.mode === 'turn') looked();
 }
+// a light held and kept still floats up, slowly at first; let go, it stays where it was put for a few
+// seconds, so the top of a thing can be looked at, and then comes slowly back down to the floor
+function holdLift(dt){
+  if(TR.on || twoHand) return;
+  if(pts.size === 1){
+    const p = pts.values().next().value;
+    if(p.mode === 'lift' && p.active){
+      const still = now - Math.max(p.start, p.movedAt || 0) - .35;
+      if(still > 0) setLift(Lt.h + dt * .34 * Math.min(1, still / .8));
+    }
+    return;
+  }
+  if(steering === 'lift' && now > liftHold){
+    Lt.h = Math.max(GLIDE, Lt.h - dt * .13);
+    if(Lt.h <= GLIDE + .01) releaseHeight();
+  }
+}
 function followHand(){
   if(TR.on) return;
   if(pendingTap && now >= pendingTap.due){
@@ -1948,7 +1984,7 @@ stage.addEventListener('pointerdown', e => {
   pendingTap = null;
   const ball = onStage(Lt.p);
   const dist = Math.hypot(x-ball.x,y-ball.y);
-  p.nearBall = ball.z >= -1 && ball.z <= 1 && dist <= (mouse ? 21 : 35);
+  p.nearBall = ball.z >= -1 && ball.z <= 1 && dist <= (mouse ? 26 : 50);
   // If the two targets overlap, a hold belongs to the nearer centre. A drag still grabs the light.
   const k = poolAt(x,y,Math.min(mouse ? 22 : 31, p.nearBall ? dist : Infinity));
   if(k){ p.mode = 'pool'; setReach(k); }
@@ -1966,7 +2002,7 @@ stage.addEventListener('pointermove', e => {
     if(Math.hypot(x-lastMouse[0],y-lastMouse[1]) < (everTouched ? 1 : 4)) return;
     lastMouse = [x,y];
     const ball = onStage(Lt.p);
-    const over = Math.hypot(x-ball.x,y-ball.y) <= 21;
+    const over = Math.hypot(x-ball.x,y-ball.y) <= 26;
     stage.classList.toggle('grabbable', over);
     if(over) return;
     // Hovering can steer the light but can never start a crossing.
@@ -1975,6 +2011,7 @@ stage.addEventListener('pointermove', e => {
   }
   const prevX = p.x, prevY = p.y;
   p.x = x; p.y = y;
+  if(Math.hypot(x - prevX, y - prevY) > 1.5) p.movedAt = now;
   if(twoHand){
     if(pts.size !== 2) return;
     const cur = pairPose();
@@ -2535,6 +2572,7 @@ function step(dt){
   const t0 = performance.now();
   time += dt; U.uTime.value = time;
   followHand();
+  holdLift(dt);
   steerIdleOrb(dt);
   restLight(dt);
   handStick = orbSeconds ? 1 : HAND;
@@ -2584,6 +2622,7 @@ function step(dt){
   // as a thing leaves the small light dims for a while, then slowly finds itself again
   { const target = leaving > 2.5 ? .4 : 1; Lt.pow += clamp(target - Lt.pow, -dt * .9, dt * (leaving > 0 ? .25 : .5)); }
   leanView(dt);
+  placeFoot();
   placeCamera();
   // The lantern can be dusted up close, but comes into focus only when given space.
   if(F.type === 'lantern'){
@@ -3050,6 +3089,7 @@ window.__strata = {
   },
   screenOf:(x, y, z) => { const v = new THREE.Vector3(x, y, z).project(camera), r = stage.getBoundingClientRect(); return [Math.round(r.left + (v.x + 1) / 2 * r.width), Math.round(r.top + (1 - v.y) / 2 * r.height)]; },
   lift:h => { Lt.p.y = h; Lt.t.y = h; Lt.h = h; },
+  liftState:() => ({ steering, hold:+(liftHold - now).toFixed(1), h:+Lt.h.toFixed(3), y:+Lt.p.y.toFixed(3), pts:pts.size }),
   pend:k => { TR.pending = k; },
   restLens:() => Object.fromEntries(Object.entries(S.places).map(([k, P]) => [k, (P.rest || '').length])),
   lt:() => ({ p:Lt.p.toArray().map(v => +v.toFixed(2)), f:[+F.x.toFixed(2), +F.z.toFixed(2)], look:+TR.look.toFixed(2), on:TR.on, at:S.at, ready:+ready.toFixed(1), leaving:+leaving.toFixed(1), orb:+orbSeconds.toFixed(1), target:ORB.target.toArray().map(v => +v.toFixed(2)), type:F.type }),
