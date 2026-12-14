@@ -476,7 +476,7 @@ const ERA_TINT = [[1, .96, .9], [.86, .88, .9], [.98, .84, .72], [.8, .84, .93],
 
 const U = {
   uReveal:{ value:1 }, uTime:{ value:0 }, uLight:{ value:new THREE.Vector3(0, 1.2, .8) }, uLCol:{ value:LCOL }, uLPow:{ value:0 }, uFallK:{ value:2.2 },
-  uProj:{ value:1 }, uAper:{ value:.016 }, uFocusD:{ value:5 }, uMaxPt:{ value:64 }, uCoat:{ value:0 }, uFlash:{ value:0 }, uAlign:{ value:0 }, uFade:{ value:1 },
+  uProj:{ value:1 }, uAper:{ value:.016 }, uFocusD:{ value:5 }, uMaxPt:{ value:64 }, uCoat:{ value:0 }, uFlash:{ value:0 }, uAlign:{ value:0 }, uFade:{ value:1 }, uFilm:{ value:1 },
   uKey:{ value:new THREE.Vector3(.35, 1, .25).normalize() }, uKeyPow:{ value:0 },
   uPA:{ value:Array.from({ length:12 }, () => new THREE.Vector4()) }, uPB:{ value:Array.from({ length:12 }, () => new THREE.Vector4()) },
   uPN:{ value:0 }, uForm:{ value:new THREE.Vector4() }, uFormS:{ value:1 }, uFormOn:{ value:0 },
@@ -674,19 +674,19 @@ const occMat = new THREE.ShaderMaterial({ uniforms:U, transparent:true, depthWri
   vertexShader:`varying vec3 vW, vN;
     void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }`,
   fragmentShader:`precision highp float;
-    uniform float uCoat, uReveal, uLPow, uFallK, uFade, uFormOn; uniform vec3 uLight, uLCol;
+    uniform float uCoat, uReveal, uLPow, uFallK, uFade, uFormOn, uFilm; uniform vec3 uLight, uLCol;
     ${LAMP_GLSL}
     varying vec3 vW, vN;
     void main(){
       vec3 n = normalize(vN), v = normalize(cameraPosition - vW);
       if(dot(n, v) < 0.) n = -n;
-      float coat = pow(uCoat, 1.1) * uReveal * uFade;
+      float coat = pow(uCoat, 1.1) * uReveal * uFade * uFilm;
       vec3 toL = normalize(uLamp - vW);
       float lamp = max(dot(n, toL), 0.) * lampCone(toL) * uLampPow * lampShade(vW + n * .03) * (.55 + .45 * max(n.y, 0.));
       vec3 dl = uLight - vW; float dd = dot(dl, dl);
       float orb = max(dot(n, dl * inversesqrt(dd)), 0.) * uLPow / (1. + dd * uFallK * 1.6);
       float rim = pow(1. - max(dot(n, v), 0.), 3.) * (.35 * uLampPow + .5 * uLPow / (1. + dd * uFallK));
-      vec3 c = (uLampCol * lamp * .15 + uLCol * orb * .2 + mix(uLampCol, uLCol, .5) * rim * .09) * coat;
+      vec3 c = (uLampCol * lamp * .11 + uLCol * orb * .15 + mix(uLampCol, uLCol, .5) * rim * .07) * coat;
       gl_FragColor = vec4(c, 1.);
     }`
 });
@@ -712,6 +712,8 @@ function buildOccluder(){
   }
   occ.position.set(F.x, 0, F.z); occ.rotation.y = F.rot; occ.scale.setScalar(F.s);
   occ.visible = F.type !== 'self';   // round the light itself it must not hide the light
+  // scattered pieces that make a whole only from one place must not show as pieces: no film on them
+  U.uFilm.value = F.type === 'frag' || F.type === 'self' ? 0 : 1;
   F.prims.forEach((P, i) => {
     U.uPA.value[i].set(P[1], P[2], P[3], P[0]);
     if(P[0] === 0) U.uPB.value[i].set(P[4], P[5], P[6], 0);
@@ -1129,6 +1131,24 @@ function poolAt(x, y, radius){
   }
   return k;
 }
+// The other way to go on: draw the light over to a lamp's pool and let it rest there. The lamp answers as the
+// hand comes near its pool (it brightens), fills while the light rests on it, and falls back if the hand moves
+// off. Only a pressing hand does this; a hover only makes the lamp answer, and the light wandering alone never does.
+const EDGE = { k:0, seen:-1, x:0, y:0, near:[0, 0], glow:[0, 0] };
+function handNear(x, y, hover){
+  EDGE.seen = now;
+  const radius = coarse ? 44 : 30;
+  for(const side of [1, -1]){
+    const q = onStage(poolOf(side));
+    const d = q.z < -1 || q.z > 1 ? 1e9 : Math.hypot(q.x - x, q.y - y);
+    EDGE.near[side > 0 ? 0 : 1] = 1 - smooth01((d - radius) / 120);
+  }
+  const k = hover ? 0 : poolAt(x, y, radius);
+  // it fills only while the hand rests there: a hand passing over a pool on its way round does not go
+  if(k && EDGE.k === k && TR.reachK === k && Math.hypot(x - EDGE.x, y - EDGE.y) > (coarse ? 9 : 6)){ TR.reach = 0; EDGE.x = x; EDGE.y = y; }
+  if(k){ if(EDGE.k !== k || TR.reachK !== k){ setReach(k); EDGE.x = x; EDGE.y = y; } EDGE.k = k; }
+  else if(EDGE.k){ if(TR.reachK === EDGE.k) setReach(0); EDGE.k = 0; }
+}
 function setReach(k){
   if(!k || TR.reachK !== k) TR.reach = 0;
   TR.reachK = k;
@@ -1153,7 +1173,7 @@ function lookBack(dt){
       carry[i] = 1; from[i] = placeTint(S.at) + 1; kick[i] = .9; paint(i);
     }
   }
-  if(t > 3.8){ TR.look = -1; startTravel(TR.lookK); }
+  if(t > 3.8){ TR.look = -1; TR.why = 'alone'; startTravel(TR.lookK); }
 }
 function startTravel(k){
   if(TR.on || !F) return;
@@ -1228,7 +1248,7 @@ function stepStreet(dt){
   // calling and answering lamps
   // Ease the held light away as the camera follows it. An idle crossing has no hand cue.
   const cue = U.uReach.value;
-  if(TR.reachK) cue.set(FAR_K.indexOf(TR.reachK), smooth01(TR.reach / 1.2));
+  if(TR.reachK) cue.set(FAR_K.indexOf(TR.reachK), smooth01(TR.reach / (EDGE.k ? 1.5 : 1.2)));
   else if(cue.y > .001) cue.y *= Math.exp(-dt * 5);
   else cue.set(-1, 0);
   for(let j = 0; j < FAR_K.length; j++){
@@ -1238,6 +1258,8 @@ function stepStreet(dt){
     g *= NIGHT.lamp(FAR_K[j]);
     if(FAR_K[j] === (TR.pending || 1) && TR.call > 0) g += .9 * (.5 + .5 * Math.sin(time * 11 + Math.sin(time * 3.1) * 2)) * Math.min(1, TR.call / 2);
     if(j === cue.x) g += 1.4 * cue.y * NIGHT.lamp(FAR_K[j]);
+    const nk = FAR_K[j] === 1 ? 0 : FAR_K[j] === -1 ? 1 : -1;
+    if(nk >= 0){ EDGE.glow[nk] += (EDGE.near[nk] - EDGE.glow[nk]) * Math.min(1, dt * 4); g += .7 * EDGE.glow[nk] * NIGHT.lamp(FAR_K[j]); }
     FAR_G[j] = g;
   }
   TR.call = Math.max(0, TR.call - dt);
@@ -1264,7 +1286,9 @@ function stepStreet(dt){
   }
   U.uWet.value = Math.min(1, WX.wet + lampOf(S.at).damp); U.uFog.value = WX.fog;
   NIGHT.glow.value = 1 - NIGHT.lamp(0); NIGHT.orb.value.copy(Lt.p);
-  if(TR.reachK && !TR.on){ TR.reach += dt; if(TR.reach > 1.2) startTravel(TR.reachK); }
+  if(EDGE.k && !pts.size){ if(TR.reachK === EDGE.k) setReach(0); EDGE.k = 0; }
+  if(now - EDGE.seen > .4) EDGE.near[0] = EDGE.near[1] = 0;
+  if(TR.reachK && !TR.on){ TR.reach += dt; if(TR.reach > (EDGE.k ? 1.5 : 1.2)){ TR.why = EDGE.k ? 'drag' : 'press'; startTravel(TR.reachK); } }
   else TR.reach = 0;
   for(const [, c] of clouds){ const u = c.material.uniforms.uIn; if(u.value < 1) u.value = Math.min(1, u.value + dt * 1.1); }
   if(handoff.geometry !== EMPTY_CLOUD){
@@ -1471,8 +1495,9 @@ function movePose(dt){
 
 /* ---------- eras ---------- */
 let coverage = 0, leaving = 0, toldGather = false, align = 0, alignHold = 0, ready = 0;
+let peakCov = 0, peakAt = 0;
 function startEra(){
-  dustMark = null; lastSweep = -Infinity;
+  dustMark = null; lastSweep = -Infinity; peakCov = 0; peakAt = now;
   resetIdle();
   curEra = S.eras.length - 1;
   const E = S.eras[curEra];
@@ -1729,6 +1754,7 @@ const setZoom = z => { const [lo, hi] = zoomRange(); ORB.zoom = clamp(z, lo, hi)
 // little after it, slowly, so the light stays in sight and the thing stays near the middle
 const LOOK = new THREE.Vector3();
 function leanView(dt){
+  if(TR.reachK || EDGE.near[0] > .2 || EDGE.near[1] > .2) return;   // a hand going for a lamp: the lamp holds still
   const on = camera.aspect < 1 && !TR.on && !reduced && F && F.type !== 'frag' ? .42 : 0;
   const k = 1 - Math.exp(-dt * 1.1);
   LOOK.x += ((Lt.p.x - ORB.target.x) * on - LOOK.x) * k;
@@ -1787,6 +1813,7 @@ function sweepAt(x, y, hover = false){
   const near = ((y - r.top - r.height / 2) * unit - dy * c) / Math.max(.48, s);
   Lt.t.set(ORB.target.x + Math.cos(a)*across + Math.sin(a)*near, GLIDE,
            ORB.target.z - Math.sin(a)*across + Math.cos(a)*near);
+  handNear(x, y, hover);
   clampLight(Lt.t);
   if(!keep && steering !== 'floor') Lt.h = GLIDE;
   if(keep) setLift(Lt.h);
@@ -2034,7 +2061,7 @@ stage.addEventListener('pointermove', e => {
     commitGesture(p);
   }
   const dx = x - (began ? p.x0 : prevX), dy = y - (began ? p.y0 : prevY);
-  if(p.mode === 'lift') liftBy(dx,dy);
+  if(p.mode === 'lift'){ liftBy(dx,dy); handNear(x,y,false); }   // carried by hand onto a lamp's pool, it goes there too
   else if(p.mode === 'turn') turnBy(dx,dy,.006);
   else sweepAt(x,y);
 });
@@ -2798,6 +2825,8 @@ function step(dt){
     // A watched room can tell its own story; a hand taking over restores the normal coat goal.
     // ...but only once the thing has shown itself well enough to be seen
     const unattended = orbSeconds >= 90 && coverage >= goal * .7;
+    if(coverage > peakCov + .01){ peakCov = coverage; peakAt = now; }
+    const settled = everTouched && !orbSeconds && coverage >= goal * .74 && now - peakAt > 12;
     if(F.type === 'frag'){
       if(!orbSeconds && everTouched && !S.arcHint && !cueKind && $('logp').hidden && $('pickp').hidden && openArc()){
         S.arcHint = true;
@@ -2807,10 +2836,10 @@ function step(dt){
         S.circleHint = true; showCue('circle', turnHint()); save();
       }
       // shown enough, and seen from its one place for a moment: then it is complete
-      if((coverage >= goal || unattended) && align > .86){ alignHold += .5; if(alignHold >= 1.5) announce(); } else alignHold = 0;
+      if((coverage >= goal || unattended || settled) && align > .86){ alignHold += .5; if(alignHold >= 1.5) announce(); } else alignHold = 0;
     } else if(F.type === 'lantern'){
-      if((coverage >= GOAL || unattended) && U.uReveal.value > .8) announce();
-    } else if((coverage >= GOAL || unattended) && (!F.moving || F.mt > 20)) announce();   // a moving thing is seen to move at least once
+      if((coverage >= GOAL || unattended || settled) && U.uReveal.value > .8) announce();
+    } else if((coverage >= GOAL || unattended || settled) && (!F.moving || F.mt > 20)) announce();   // a moving thing is seen to move at least once
   }
   stepMs = stepMs * .9 + (performance.now() - t0) * .1;
 }
@@ -3089,13 +3118,14 @@ window.__strata = {
   },
   screenOf:(x, y, z) => { const v = new THREE.Vector3(x, y, z).project(camera), r = stage.getBoundingClientRect(); return [Math.round(r.left + (v.x + 1) / 2 * r.width), Math.round(r.top + (1 - v.y) / 2 * r.height)]; },
   lift:h => { Lt.p.y = h; Lt.t.y = h; Lt.h = h; },
+  edge:() => { const q1 = poolOf(1).clone(), q2 = poolOf(-1).clone(); return { k:EDGE.k, near:EDGE.near.map(v => +v.toFixed(2)), t:[+Lt.t.x.toFixed(2), +Lt.t.z.toFixed(2)], r:+Math.hypot(Lt.t.x, Lt.t.z).toFixed(2), pool1:[+q1.x.toFixed(2), +q1.z.toFixed(2)], poolm1:[+q2.x.toFixed(2), +q2.z.toFixed(2)] }; },
   liftState:() => ({ steering, hold:+(liftHold - now).toFixed(1), h:+Lt.h.toFixed(3), y:+Lt.p.y.toFixed(3), pts:pts.size }),
   pend:k => { TR.pending = k; },
   restLens:() => Object.fromEntries(Object.entries(S.places).map(([k, P]) => [k, (P.rest || '').length])),
   lt:() => ({ p:Lt.p.toArray().map(v => +v.toFixed(2)), f:[+F.x.toFixed(2), +F.z.toFixed(2)], look:+TR.look.toFixed(2), on:TR.on, at:S.at, ready:+ready.toFixed(1), leaving:+leaving.toFixed(1), orb:+orbSeconds.toFixed(1), target:ORB.target.toArray().map(v => +v.toFixed(2)), type:F.type }),
   pools:() => { const r = stage.getBoundingClientRect(); return [1, -1].map(k => { const v = poolOf(k).project(camera); return { k, on:v.z > -1 && v.z < 1, x:Math.round(r.left + (v.x + 1) / 2 * r.width), y:Math.round(r.top + (1 - v.y) / 2 * r.height) }; }); },
   streetStep:sec => { for(let t = 0; t < sec; t += 1 / 30) stepStreet(1 / 30); return { at:S.at, on:TR.on, reachK:TR.reachK, reach:+TR.reach.toFixed(2), night:+NIGHT.t.toFixed(1), nightDone:S.nightDone || 0, street:U.uStreet.value.toArray().map(v => +v.toFixed(2)), memoryOnly }; },
-  street:() => ({ pending:TR.pending, at:S.at, order:{ ...S.order }, places:Object.keys(S.places).map(Number).sort((a, b) => a - b), on:TR.on, reach:+TR.reach.toFixed(2), reachK:TR.reachK, clouds:[...clouds.keys()], cloudN:[...clouds.values()].map(c => c.geometry.attributes.position.count), era:curEra, type:F.type }),
+  street:() => ({ why:TR.why, pending:TR.pending, at:S.at, order:{ ...S.order }, places:Object.keys(S.places).map(Number).sort((a, b) => a - b), on:TR.on, reach:+TR.reach.toFixed(2), reachK:TR.reachK, clouds:[...clouds.keys()], cloudN:[...clouds.values()].map(c => c.geometry.attributes.position.count), era:curEra, type:F.type }),
   lightScreen:() => { const v = Lt.p.clone().project(camera), r = stage.getBoundingClientRect(); return [Math.round(r.left + (v.x + 1) / 2 * r.width), Math.round(r.top + (1 - v.y) / 2 * r.height)]; },
   heldAt:() => { let x = 0, y = 0, z = 0, n = 0; for(let i = 0; i < N; i++) if(st[i] === 1 && era[i] === curEra && !ghost[i]){ x += px[i]; y += py[i]; z += pz[i]; n++; } return n ? [x / n, y / n, z / n, n] : null; },
   quiet:() => ({ now, input:Lt.input, touched:everTouched }),
