@@ -420,7 +420,7 @@ const CONE_STEPS = coarse ? 5 : 10;   // steps through the lamp's cone in the ai
 const scene = new THREE.Scene();
 const FOV = 34;
 const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 40);
-const ORB = { az:0.44, el:0.1, r:5.4, zoom:.86, target:new THREE.Vector3(0, .55, 0), azV:0 };
+const ORB = { az:0.6, el:0.5, r:5.4, zoom:1, target:new THREE.Vector3(0, .55, 0), azV:0 };   // the first look is from a little above and back: the whole round of dust, the thing small in it
 const GLIDE = .3;          // the light's resting height over the floor: low enough for its edge to sweep the dust
 const HMAX = 1.75;         // as high as it can climb or float
 const CLEAR = .2;          // how close the light may come to a thing: it goes round, never through
@@ -1783,7 +1783,7 @@ function resize(){
   renderer.setPixelRatio(dpr); renderer.setSize(w, h, true);
   camera.aspect = w / h; camera.updateProjectionMatrix();
   const tan = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
-  ORB.r = Math.max(5.2, 1.5 / (tan * camera.aspect));   // on a tall screen the thing, not the whole round of dust, fills the width
+  ORB.r = Math.max(5.2, 2.05 / (tan * camera.aspect));   // on a tall screen the whole round of dust still fits the width
   U.uProj.value = (h * dpr) / (2 * tan);
   if(F) setZoom(ORB.zoom);
 }
