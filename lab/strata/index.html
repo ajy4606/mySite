@@ -38,51 +38,92 @@
 html,body{height:100%; margin:0}
 body{background:var(--ground); color:var(--ink); font-family:var(--sans); overflow:hidden; -webkit-tap-highlight-color:transparent}
 #stage{position:fixed; inset:0; touch-action:none; cursor:crosshair; outline:none}
+#logb.unsaved::after{content:" !";color:#ffc993}
+#logp #storageNotice{color:#ffc993;margin-bottom:12px}
+#stage.grabbable{cursor:grab}
 #stage.orbiting{cursor:grabbing}
 #stage canvas{display:block; width:100%; height:100%}
 #stage:focus-visible{box-shadow:inset 0 0 0 1px var(--line)}
 .lens{position:fixed; inset:0; pointer-events:none; background:radial-gradient(120% 95% at 50% 48%, transparent 52%, rgba(0,0,0,.6) 100%)}
-.grain{position:fixed; inset:-50%; pointer-events:none; opacity:.07; mix-blend-mode:screen; animation:grain 1s steps(6) infinite}
+.grain{position:fixed; inset:-50%; pointer-events:none; opacity:.038; mix-blend-mode:screen; animation:grain 1s steps(6) infinite}
 @keyframes grain{0%{transform:translate(0,0)}20%{transform:translate(-3%,2%)}40%{transform:translate(2%,-4%)}60%{transform:translate(-4%,-1%)}80%{transform:translate(3%,3%)}100%{transform:translate(0,0)}}
 @media (prefers-reduced-motion: reduce){.grain{animation:none}}
 
 .bar{position:fixed; left:0; right:0; top:0; display:flex; align-items:center; gap:14px;
   padding:max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
   font-family:var(--mono); font-size:var(--t-label); letter-spacing:.08em; text-transform:uppercase; color:var(--ink-3); pointer-events:none}
+.bar{opacity:.32; transition:opacity .6s}
+.bar:hover,.bar:focus-within,body:has(#logp:not([hidden])) .bar,body:has(#pickp:not([hidden])) .bar{opacity:1}
+body.quiet .bar{opacity:0}
+body.quiet .bar button{pointer-events:none}
+@media (hover:none){.bar:hover{opacity:.32}}
 .bar .sp{flex:1}
 .bar button{pointer-events:auto; font:inherit; letter-spacing:inherit; text-transform:inherit; color:var(--ink-2); background:none; border:0; padding:8px 0; cursor:pointer}
+#keep{touch-action:none;-webkit-touch-callout:none;user-select:none}
+#keep.exposing{opacity:1;color:var(--ink);box-shadow:0 1px currentColor}
+.bar:has(#keep.exposing){opacity:1}
 .bar button:hover,.bar button[aria-pressed="true"]{color:var(--ink)}
 .bar button:focus-visible{outline:1px solid var(--line); outline-offset:2px}
 #logb.new::after{content:''; display:inline-block; width:4px; height:4px; margin-left:6px; vertical-align:middle; border-radius:50%; background:var(--ink)}
 #era{color:var(--ink-2)}
 
+#cue{position:fixed;z-index:3;left:50%;bottom:max(32px,env(safe-area-inset-bottom));transform:translateX(-50%);pointer-events:none;color:var(--ink-2);background:rgba(3,3,3,.76);padding:5px 9px;font:13px/1.45 var(--sans);width:max-content;max-width:calc(100vw - 40px);text-align:center}
+.bar button.cued{color:var(--ink);box-shadow:0 1px currentColor}
 .sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); clip-path:inset(50%); white-space:nowrap}
 
-#logp{position:fixed; right:max(16px, env(safe-area-inset-right)); top:calc(max(14px, env(safe-area-inset-top)) + 34px); width:min(360px, calc(100vw - 32px)); max-height:min(60vh, 520px); overflow:auto;
+#logp,#pickp{position:fixed; right:max(16px, env(safe-area-inset-right)); top:calc(max(14px, env(safe-area-inset-top)) + 34px); width:min(360px, calc(100vw - 32px)); max-height:min(60vh, 520px); overflow:auto;
   background:rgba(8,8,8,.86); -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); border:1px solid var(--line-soft); padding:16px 18px; box-sizing:border-box}
-#logp h2{margin:0 0 12px; font-family:var(--mono); font-weight:400; font-size:var(--t-label); letter-spacing:.08em; text-transform:uppercase; color:var(--ink-3)}
+#logp h2,#pickp h2{margin:0 0 12px; font-family:var(--mono); font-weight:400; font-size:var(--t-label); letter-spacing:.08em; text-transform:uppercase; color:var(--ink-3)}
 #logp ol{margin:0; padding:0; list-style:none; font-family:var(--serif); font-size:15px; line-height:1.7; color:var(--ink-2)}
 #logp li{display:flex; gap:12px}
 #logp li span{font-family:var(--mono); font-size:var(--t-label); color:var(--ink-3); padding-top:4px; min-width:2.2em}
-#logp p{margin:0; font-size:13px; color:var(--ink-3)}
+#logp .revisit{min-height:40px;padding:4px 0;color:var(--ink-2);font:13px var(--sans);background:none;border:0;text-decoration:underline;cursor:pointer}
+#logp details{margin:0 0 16px}
+#logp summary{cursor:pointer;color:var(--ink-2);font:14px var(--serif)}
+#logp .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:8px}
+#logp .pair img{display:block;width:100%;height:clamp(90px,16vh,160px);object-fit:contain;background:var(--ground)}
+#logp .pair select{width:100%;margin-top:4px;background:var(--ground);color:var(--ink-2);font:13px var(--sans)}
+#logp p,#pickp p{margin:0; font-size:13px; color:var(--ink-3)}
+#pickp .tabs.routes{justify-content:space-between;gap:8px;border-bottom:1px solid var(--line-soft);margin-bottom:16px}
+#pickp .tabs.routes button{min-height:44px;color:var(--ink-2)}
+.edgeLamp{position:fixed;left:0;top:0;width:80px;height:38px;pointer-events:none;
+  background:radial-gradient(ellipse,rgba(244,233,208,.8),rgba(220,223,235,.25) 17%,transparent 70%)}
+#pickp #lamph{margin-top:18px}
+#pickp .tabs{display:flex; gap:16px; margin:0 0 10px; font-family:var(--mono); font-size:var(--t-label); letter-spacing:.08em; text-transform:uppercase}
+#pickp .tabs button,#pickp ul button{font:inherit; color:var(--ink-3); background:none; border:0; padding:6px 0; cursor:pointer; text-align:left}
+#pickp .tabs button[aria-pressed="true"]{color:var(--ink); border-bottom:1px solid var(--ink-2)}
+#pickp ul{margin:0 0 12px; padding:0; list-style:none; font-family:var(--serif); font-size:15px; line-height:1.5}
+#pickp ul button{color:var(--ink-2); font-size:15px; width:100%}
+#pickp ul button:hover,#pickp ul button[aria-current="true"]{color:var(--ink)}
+#pickp ul button[aria-current="true"]::after{content:' ·'}
+#pickp button:focus-visible{outline:1px solid var(--line); outline-offset:2px}
 #logp li{margin-bottom:10px}
 #logp li img{display:block; width:100%; max-width:240px; margin:4px 0 2px; border:1px solid var(--line)}
 #logp li .un{color:var(--ink-3)}
 .fail{position:fixed; inset:0; display:grid; place-items:center; padding:24px; text-align:center; color:var(--ink-2); font-size:14px}
+#shadow-test{position:fixed;bottom:max(12px,env(safe-area-inset-bottom));left:max(12px,env(safe-area-inset-left));z-index:10;padding:4px 8px;color:#eee;background:rgba(0,0,0,.85);font:12px/1.4 var(--mono)}
+#shadow-start,#cone-start,#far-start{min-height:44px;padding:0 8px;font:inherit;color:inherit;background:none;border:1px solid #666;touch-action:manipulation}
+#shadow-result{display:block;white-space:pre-line}
 </style>
 </head>
 <body>
 <div id="stage" tabindex="0" role="img"></div>
+<i id="edgeNext" class="edgeLamp" hidden aria-hidden="true"></i>
+<i id="edgePrev" class="edgeLamp" hidden aria-hidden="true"></i>
 <div class="lens" aria-hidden="true"></div>
 <div class="grain" id="grain" aria-hidden="true"></div>
-<header class="bar">
+<div id="cue" hidden aria-hidden="true"></div>
+<header class="bar" id="bar">
   <span>Strata</span><span id="era"></span>
   <span class="sp"></span>
+  <button type="button" id="pickb" aria-expanded="false" aria-controls="pickp"></button>
   <button type="button" id="logb" aria-expanded="false" aria-controls="logp"></button>
   <button type="button" id="keep"></button>
   <button type="button" id="snd" aria-pressed="false"></button>
 </header>
-<section id="logp" hidden><h2 id="logh"></h2><ol id="logl"></ol></section>
+<section id="logp" hidden><h2 id="logh"></h2><p id="storageNotice" role="status" hidden></p><details id="compare" hidden><summary id="compareLabel"></summary><div class="pair" id="pair"></div></details><ol id="logl"></ol></section>
+<section id="pickp" hidden><nav class="tabs routes" aria-label="Street"><button type="button" id="prevlamp">← Previous lamp</button><button type="button" id="nextlamp">Next lamp →</button></nav><h2 id="pickh"></h2><div id="pickt" class="tabs"></div><ul id="pickl"></ul><p id="pickn"></p><h2 id="lamph">Lamp</h2><div id="lampt" class="tabs"></div></section>
+<div id="shadow-test" hidden><button type="button" id="shadow-start"></button> <button type="button" id="cone-start"></button> <button type="button" id="far-start"></button><output id="shadow-result" aria-live="polite"></output></div>
 <p id="say" class="sr" aria-live="polite"></p>
 
 <script type="module">
@@ -91,45 +132,63 @@ import * as THREE from '../../assets/vendor/three.module.min.js';
 const KEY = 'strata:v1';
 const KO = (() => { try { const l = localStorage.getItem('ajy-lang-v2'); if(l === 'en' || l === 'ko') return l === 'ko'; } catch {} return true; })();
 const NAMES = KO
-  ? { chair:'의자', table:'탁자', vase:'화병', door:'문틀', stair:'계단', sitter:'앉은 사람', ball:'공', ring:'고리' }
-  : { chair:'a chair', table:'a table', vase:'a vase', door:'a door frame', stair:'a stair', sitter:'someone sitting', ball:'a ball', ring:'a ring' };
+  ? { chair:'의자', table:'탁자', vase:'화병', door:'문틀', stair:'계단', sitter:'앉은 사람', ball:'공', ring:'고리',
+      tree:'크리스마스 트리', snowman:'눈사람', gifts:'선물 상자', sled:'썰매', candles:'촛대', wreath:'리스', bench:'벤치', bag:'가방', camera:'카메라', tripod:'삼각대', lantern:'등불', self:'작은 빛' }
+  : { chair:'a chair', table:'a table', vase:'a vase', door:'a door frame', stair:'a stair', sitter:'someone sitting', ball:'a ball', ring:'a ring',
+      tree:'a Christmas tree', snowman:'a snowman', gifts:'presents', sled:'a sled', candles:'candles', wreath:'a wreath', bench:'a bench', bag:'a bag', camera:'a camera', tripod:'a tripod', lantern:'a lantern', self:'the small light' };
 const jong = w => { const c = w.charCodeAt(w.length - 1); return c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 !== 0; };
-const T = KO ? {
-  first:'포인터로 빛을 바닥 위로 옮깁니다. 끌면 방이 돌고, 휠로 가까이 또는 멀리 봅니다.',
-  firstTouch:'한 손가락으로 빛을 바닥 위로 옮깁니다. 두 손가락으로는 방을 돌리고, 벌리거나 오므려 가까이 또는 멀리 봅니다.',
+const TK = {
+  first:'포인터로 빛을 옮깁니다. 빛을 잡고 위아래로 끌거나 W와 S로 높이를 조절합니다. 빈 곳을 끌면 방이 돌고, 휠로 확대하거나 축소합니다. 가로등 아래를 길게 누르면 이동합니다.',
+  firstTouch:'빛을 잡고 위아래로 끌어 높이를 정합니다. 빈 곳을 쓸면 바닥으로 내려옵니다. 두 손가락으로 회전하거나 확대합니다. 가로등 아래를 길게 누르면 이동합니다.',
   gather:'먼지가 보이지 않는 무언가에 내려앉고 있습니다.',
   left:'무언가가 떠났습니다. 먼지만 남았습니다.',
   line:n => `${n}${jong(n) ? '이' : '가'} 있던 자리`,
-  enter:'방에 다른 무언가가 들어왔습니다.',
+  lineFrag:'한 자리에서만 원이었던 것', lineMoving:n => `움직이던 ${n}${jong(n) ? '이' : '가'} 있던 자리`,
+  enter:'방에 다른 무언가가 들어왔습니다.', ready:'무언가가 곧 떠나려 합니다.',
   back:'먼지는 그사이에도 계속 내려앉았습니다.',
   noSave:'이 브라우저에 저장할 수 없어, 창을 닫으면 진행이 사라집니다.',
   era:n => `지층 ${String(n).padStart(2, '0')}`,
   log:'기록', logh:'방에 있었던 것들', none:'아직 떠난 것이 없습니다.', unnamed:'아직 방에 있습니다.',
   soundOn:'● 소리', soundOff:'○ 소리', keep:'남기기', kept:'지금의 방을 이미지로 남겼습니다.',
-  stage:'먼지가 내리는 어두운 방과 작은 빛. 보이지 않는 물체에 먼지가 쌓여 모양이 드러납니다. 포인터나 손가락, 방향키로 빛을 옮기고, 끌어서 방을 돌립니다.',
+  quietOn:'글자를 숨겼습니다. 두 번 두드리면 다시 나타납니다.', quietOff:'글자가 다시 나타났습니다.', pick:'사물', pickh:'방에 들어올 것', themes:{ winter:'겨울', room:'방', street:'거리' }, lamp:'Lamp', lamps:{ led:'White', sodium:'Sodium', off:'Off' },
+  pickNote:'하나를 고르면 지금 방에 있는 것이 떠나고, 고른 것이 들어옵니다. 그 뒤로는 고른 쪽의 사물들이 찾아옵니다.',
+  picked:n => `${n}${jong(n) ? '이' : '가'} 곧 들어옵니다.`,
+  stage:'먼지가 내리는 어두운 방과 작은 빛. 보이지 않는 물체에 먼지가 쌓여 모양이 드러납니다. 방향키로도 빛을 옮길 수 있습니다.',
   fail:'이 브라우저에서는 화면을 그릴 수 없습니다. (WebGL)'
-} : {
-  first:'The pointer moves the light over the floor. Drag to turn the room; the wheel looks closer or further.',
-  firstTouch:'One finger moves the light over the floor. Two fingers turn the room, and spread or pinch to look closer or further.',
+};
+const TE = {
+  first:'Move the pointer to guide the light. Drag the light vertically or use W and S to change its height. Drag elsewhere to turn, scroll to zoom and hold a pool of light to travel.',
+  firstTouch:'Drag the light up or down to set its height. Sweep elsewhere to return to the floor. Use two fingers to turn or pinch to zoom. Hold a pool of light to travel.',
   gather:'The dust is settling on something that cannot be seen.',
   left:'Something has left. Only the dust stayed.',
   line:n => `where ${n} was`,
-  enter:'Something else has come into the room.',
+  lineFrag:'what was a circle from one place only', lineMoving:n => `where ${n} was, moving`,
+  enter:'Something else has come into the room.', ready:'Something is about to leave.',
   back:'The dust kept falling while you were away.',
   noSave:'This browser cannot keep anything; progress is lost when the page is closed.',
   era:n => `Stratum ${String(n).padStart(2, '0')}`,
   log:'Record', logh:'What has been in the room', none:'Nothing has left yet.', unnamed:'Still in the room.',
   soundOn:'● Sound', soundOff:'○ Sound', keep:'Keep', kept:'The room as it is now was saved as an image.',
-  stage:'A dark room where dust falls, and a small light. Dust gathers on an invisible object and shows its shape. Move the light with the pointer, a finger or the arrow keys; drag to turn the room.',
+  quietOn:'The words are hidden. Tap twice to bring them back.', quietOff:'The words are back.', pick:'Things', pickh:'What comes into the room', themes:{ winter:'Winter', room:'Room', street:'Street' }, lamp:'Lamp', lamps:{ led:'White', sodium:'Sodium', off:'Off' },
+  pickNote:'Choose one and what is in the room now leaves, and that one comes in. After it, things of that kind keep coming.',
+  picked:n => `${n[0].toUpperCase() + n.slice(1)} will come in.`,
+  stage:'A dark room where dust falls, and a small light. Dust gathers on an invisible object and shows its shape. Arrow keys also move the light.',
   fail:'This browser cannot draw the piece (WebGL).'
 };
+const T = KO ? TK : TE;   // what is read out to screen readers follows the site's language
+const M = TE;              // the menus and the record are always in English
+const NAMES_EN = { chair:'a chair', table:'a table', vase:'a vase', door:'a door frame', stair:'a stair', sitter:'someone sitting', ball:'a ball', ring:'a ring',
+  tree:'a Christmas tree', snowman:'a snowman', gifts:'presents', sled:'a sled', candles:'candles', wreath:'a wreath', bench:'a bench', bag:'a bag', camera:'a camera', tripod:'a tripod', lantern:'a lantern', self:'the small light itself' };
+const LABEL_EN = { chair:'Chair', table:'Table', vase:'Vase', door:'Door frame', stair:'Stair', sitter:'Someone sitting', ball:'Ball', ring:'Ring',
+  tree:'Christmas tree', snowman:'Snowman', gifts:'Presents', sled:'Sled', candles:'Candles', wreath:'Wreath', bench:'Bench', bag:'Bag', camera:'Camera', tripod:'Tripod', lantern:'Fading lantern', self:'The light' };
 document.documentElement.lang = KO ? 'ko' : 'en';
+for(const id of ['bar', 'logp', 'pickp']) document.getElementById(id)?.setAttribute('lang', 'en');
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const coarse = matchMedia('(pointer: coarse)').matches;
-$('stage').setAttribute('aria-label', T.stage);
-$('logb').textContent = T.log; $('logh').textContent = T.logh; $('snd').textContent = T.soundOff; $('keep').textContent = T.keep;
+$('stage').setAttribute('aria-label', T.stage + ' ' + (coarse ? T.firstTouch : T.first) + (KO ? ' Shift와 좌우 방향키로 회전, Shift와 상하 방향키로 확대·축소, Page Up과 Page Down으로 시점 높이를 조절합니다.' : ' Shift and Left or Right turn the room. Shift and Up or Down zoom. Page Up and Page Down tilt the view.'));
+$('pickb').textContent = M.pick; $('pickh').textContent = M.pickh; $('pickn').textContent = M.pickNote; $('logb').textContent = M.log; $('logh').textContent = M.logh; $('snd').textContent = M.soundOff; $('keep').textContent = M.keep;
 
 function rng(seed){ return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 let rs = (Math.random() * 2 ** 31) | 1;
@@ -140,10 +199,27 @@ const rnd = () => { rs ^= rs << 13; rs ^= rs >>> 17; rs ^= rs << 5; return (rs >
    of a few primitives, in a local frame with the floor at y = 0.
    type 0 box (c, half) · 1 capsule (a, b, r) · 2 sphere (c, r)
    type 3 ring standing upright (c, R, r) · 4 vase (c, height)
+   type 5 upright cone or cylinder (base centre, height, base r, top r)
    ============================================================ */
 const box = (cx, cy, cz, hx, hy, hz) => [0, cx, cy, cz, hx, hy, hz, 0];
 const cap = (ax, ay, az, bx, by, bz, r) => [1, ax, ay, az, bx, by, bz, r];
+const cone = (cx, y0, cz, h, r1, r2) => [5, cx, y0, cz, h, r1, r2, 0];
+const ball = (cx, cy, cz, r) => [2, cx, cy, cz, 0, 0, 0, r];
 const SHAPES = {
+  bench:() => [
+    box(0,.44,0,.69,.045,.23), box(0,.8,-.2,.69,.12,.04),
+    ...[-.51,.51].flatMap(x => [box(x,.21,0,.05,.21,.19), box(x,.57,-.2,.035,.27,.035)])],
+  bag:() => [
+    box(0,.26,0,.34,.26,.15), box(0,.23,.16,.25,.14,.034),
+    cap(-.13,.51,0,-.1,.67,0,.034), cap(.13,.51,0,.1,.67,0,.034), cap(-.1,.67,0,.1,.67,0,.034)],
+  tripod:() => [
+    cap(0,.9,0,-.45,.04,.28,.04), cap(0,.9,0,.45,.04,.28,.04), cap(0,.9,0,0,.04,-.48,.04),
+    box(0,.91,0,.16,.055,.12), cap(0,.91,0,.34,.78,.12,.03)],
+  camera:() => [...SHAPES.tripod(), box(0,1.13,0,.28,.17,.14), box(0,1.32,0,.11,.045,.09),
+    cap(0,1.13,.1,0,1.13,.3,.125), [3,0,1.13,.35,.115,0,0,.026]],
+  lantern:() => [
+    cone(0,0,0,.14,.28,.21), ball(0,.43,0,.274), cone(0,.64,0,.15,.29,.12),
+    [3,0,.9,0,.16,0,0,.026], cap(-.25,.1,0,-.25,.67,0,.025), cap(.25,.1,0,.25,.67,0,.025)],
   chair:() => [box(0, .45, 0, .25, .03, .25), box(0, .8, -.23, .25, .33, .025),
     box(.22, .22, .22, .025, .22, .025), box(-.22, .22, .22, .025, .22, .025), box(.22, .22, -.22, .025, .22, .025), box(-.22, .22, -.22, .025, .22, .025)],
   table:() => [box(0, .7, 0, .5, .03, .32), box(.44, .35, .26, .03, .35, .03), box(-.44, .35, .26, .03, .35, .03), box(.44, .35, -.26, .03, .35, .03), box(-.44, .35, -.26, .03, .35, .03)],
@@ -157,15 +233,70 @@ const SHAPES = {
     cap(.22, .62, .14, .12, .55, .36, .045), cap(-.22, .62, .14, -.12, .55, .36, .045),
     box(0, .24, 0, .2, .24, .2)],
   ball:() => [[2, 0, .32, 0, 0, 0, 0, .32]],
-  ring:() => [[3, 0, .5, 0, .4, 0, 0, .075]]
+  ring:() => [[3, 0, .5, 0, .4, 0, 0, .075]],
+  // winter
+  tree:() => [cone(0, 0, 0, .2, .07, .07), cone(0, .14, 0, .5, .54, .14), cone(0, .5, 0, .46, .43, .09), cone(0, .86, 0, .44, .31, .02),
+    ball(0, 1.33, 0, .06), ball(.3, .42, .2, .045), ball(-.22, .78, .22, .04)],
+  snowman:() => [ball(0, .3, 0, .3), ball(0, .76, 0, .21), ball(0, 1.08, 0, .14), cone(0, 1.17, 0, .025, .17, .17), cone(0, 1.17, 0, .2, .1, .1),
+    cap(0, 1.08, .12, 0, 1.06, .27, .025), cap(.17, .8, 0, .44, .98, .04, .018), cap(-.17, .8, 0, -.42, .95, -.06, .018)],
+  gifts:() => [box(0, .24, 0, .28, .24, .28), box(0, .245, 0, .29, .245, .05), box(0, .245, 0, .05, .245, .29),
+    [3, -.07, .54, 0, .07, 0, 0, .024], [3, .07, .54, 0, .07, 0, 0, .024],
+    box(.47, .14, .22, .14, .14, .14), box(.47, .145, .22, .145, .145, .03), box(-.38, .33, -.24, .13, .33, .13), box(-.38, .335, -.24, .03, .335, .135)],
+  sled:() => [cap(-.24, .035, -.52, -.24, .035, .4, .035), cap(-.24, .035, .4, -.24, .24, .58, .035), cap(.24, .035, -.52, .24, .035, .4, .035), cap(.24, .035, .4, .24, .24, .58, .035),
+    box(0, .24, -.04, .3, .045, .44), box(0, .42, -.44, .28, .14, .03), cap(-.24, .035, -.3, -.24, .2, -.3, .03), cap(.24, .035, -.3, .24, .2, -.3, .03), cap(-.24, .035, .22, -.24, .2, .22, .03), cap(.24, .035, .22, .24, .2, .22, .03)],
+  candles:() => [cone(0, 0, 0, .03, .36, .33), cone(-.16, .03, .04, .52, .065, .065), cone(.03, .03, -.08, .78, .07, .07), cone(.18, .03, .08, .36, .06, .06),
+    ball(-.16, .6, .04, .03), ball(.03, .86, -.08, .032), ball(.18, .44, .08, .028)],
+  wreath:() => [[3, 0, .42, 0, .32, 0, 0, .09], ball(-.08, .74, .05, .055), ball(.08, .74, .05, .055), cap(-.03, .72, .06, -.12, .5, .1, .02), cap(.03, .72, .06, .12, .52, .1, .02),
+    cone(0, 0, -.05, .04, .16, .14)],
+  // under one lamp there is nothing: held still, dust gathers round the small light itself, and stays when it goes
+  self:() => [[2, 0, .3, 0, 0, 0, 0, .19]]
 };
+const THEMES = { street:['bench','bag','camera','tripod','lantern'], winter:['tree', 'snowman', 'gifts', 'sled', 'candles', 'wreath'], room:['chair', 'table', 'vase', 'door', 'stair', 'sitter', 'ball', 'ring'] };
 const TYPES = Object.keys(SHAPES);
 function vaseR(y){ return .13 + .1 * Math.sin(y * 3.4 + .4); }
+// A stratum seen whole from one place only: twelve short bars hang at different depths along the lines of sight
+// from that place, so from there, and only there, they close into one circle.
+function makeFrag(E){
+  const r = rng(E.seed), [az0, el0] = E.view, R0 = E.view[2] || ORB.r;   // the eye's distance is kept with the stratum
+  const eye = new THREE.Vector3(ORB.target.x + Math.sin(az0) * Math.cos(el0) * R0, ORB.target.y + Math.sin(el0) * R0, ORB.target.z + Math.cos(az0) * Math.cos(el0) * R0);
+  const dir = eye.clone().sub(ORB.target).normalize();
+  const u = new THREE.Vector3(0, 1, 0).cross(dir).normalize(), w = dir.clone().cross(u).normalize();
+  const C0 = new THREE.Vector3(0, .82, 0), RAD = .48;
+  const Q = th => C0.clone().addScaledVector(u, Math.cos(th) * RAD).addScaledVector(w, Math.sin(th) * RAD);
+  const prims = []; let bound = 0;
+  for(let k = 0; k < 12; k++){
+    const q0 = Q(k / 12 * 6.2832), q1 = Q((k + 1) / 12 * 6.2832);
+    let a, b, lam = 1;
+    for(let t = 0; t < 30; t++){
+      lam = .8 + r() * .4;
+      a = eye.clone().lerp(q0, lam); b = eye.clone().lerp(q1, lam);
+      if(Math.min(a.y, b.y) > .1 && Math.max(Math.hypot(a.x, a.z), Math.hypot(b.x, b.z)) < BX * .8) break;
+      lam = 1; a = q0.clone(); b = q1.clone();
+    }
+    // Near the top, two separate ends are already close when the visitor starts to turn.
+    if(E.guided && (k === 2 || k === 3)){
+      lam = 1 + (k === 2 ? -.08 : .08) / R0;
+      a = eye.clone().lerp(q0, lam); b = eye.clone().lerp(q1, lam);
+    }
+    prims.push([1, a.x, a.y, a.z, b.x, b.y, b.z, .032 * lam]);
+    bound = Math.max(bound, Math.hypot(a.x, a.z), Math.hypot(b.x, b.z));
+  }
+  return { type:'frag', seed:E.seed, prims, x:0, z:0, rot:0, s:1, on:1, eye, eyeR:R0, bound:bound + .25 };
+}
 function makeForm(E){
+  if(E.type === 'frag') return makeFrag(E);
   const r = rng(E.seed);
   const prims = SHAPES[E.type]();
   const f = { type:E.type, seed:E.seed, prims, x:(r() - .5) * .7, z:(r() - .5) * .5, rot:r() * 6.283, s:.95 + r() * .2, on:1 };
   if(E.x != null){ f.x = E.x; f.z = E.z; f.rot = E.rot; f.s = E.s; }   // placed by hand
+  if(E.moving){
+    // it rests, then slides and turns to a second place, rests, and goes back: what lay on it stays where it was
+    const d = r() * 6.2832;
+    f.poseA = [f.x, f.z, f.rot];
+    let bx = f.x + Math.cos(d) * .5, bz = f.z + Math.sin(d) * .5; const m = Math.hypot(bx, bz); if(m > .9){ bx *= .9 / m; bz *= .9 / m; }
+    f.poseB = [bx, bz, f.rot + .9];
+    f.moving = 1; f.mt = 0;
+  }
   return f;
 }
 // world → local: undo the turn about y (three's rotation.y), then the scale
@@ -182,6 +313,11 @@ function sdfLocal(prims, x, y, z){
         const dx = pax - bax * h, dy = pay - bay * h, dz = paz - baz * h; e = Math.sqrt(dx * dx + dy * dy + dz * dz) - P[7]; break; }
       case 2: { const dx = x - P[1], dy = y - P[2], dz = z - P[3]; e = Math.sqrt(dx * dx + dy * dy + dz * dz) - P[7]; break; }
       case 3: { const qx = x - P[1], qy = y - P[2], qz = z - P[3]; const a = Math.sqrt(qx * qx + qy * qy) - P[4]; e = Math.sqrt(a * a + qz * qz) - P[7]; break; }
+      case 5: { const hh = P[4] / 2, qx = Math.hypot(x - P[1], z - P[3]), qy = y - P[2] - hh, r1 = P[5], r2 = P[6];
+        const cax = qx - Math.min(qx, qy < 0 ? r1 : r2), cay = Math.abs(qy) - hh;
+        const k2x = r2 - r1, k2y = 2 * hh, t = clamp(((r2 - qx) * k2x + (hh - qy) * k2y) / (k2x * k2x + k2y * k2y), 0, 1);
+        const cbx = qx - r2 + k2x * t, cby = qy - hh + k2y * t;
+        e = (cbx < 0 && cay < 0 ? -1 : 1) * Math.sqrt(Math.min(cax * cax + cay * cay, cbx * cbx + cby * cby)); break; }
       default: { const qy = y - P[2]; e = Math.max((Math.hypot(x - P[1], z - P[3]) - vaseR(qy)) * .7, Math.max(-qy, qy - P[4])); }
     }
     if(e < d) d = e;
@@ -189,7 +325,7 @@ function sdfLocal(prims, x, y, z){
   return d;
 }
 let F = null, fc = 1, fs = 0, fBound = 1;      // current form, its cos/sin, bounding radius
-function setFormFrame(){ fc = Math.cos(F.rot); fs = Math.sin(F.rot); fBound = 1.35 * F.s; }
+function setFormFrame(){ fc = Math.cos(F.rot); fs = Math.sin(F.rot); fBound = F.bound || 1.35 * F.s; }
 function sdf(x, y, z){
   const dx = x - F.x, dz = z - F.z;
   const lx = fc * dx - fs * dz, lz = fs * dx + fc * dz;
@@ -204,15 +340,32 @@ function grad(x, y, z){
 }
 // points on the surface a coat of dust can reach (not the underside), to tell how much of it is covered
 let samples = new Float32Array(0);
+let samplesL = new Float32Array(0);
+function placeSamples(){
+  for(let k = 0; k < samplesL.length; k += 3){
+    const lx = samplesL[k], lz = samplesL[k + 2];
+    samples[k] = F.x + fc * lx + fs * lz; samples[k + 1] = samplesL[k + 1]; samples[k + 2] = F.z - fs * lx + fc * lz;
+  }
+}
 function makeSamples(){
   const out = [], r = rng(F.seed ^ 0x2545f491);
   for(let t = 0; t < 9000 && out.length < 300 * 3; t++){
     let x = F.x + (r() - .5) * 2.4 * F.s, y = r() * 1.7 * F.s, z = F.z + (r() - .5) * 2.4 * F.s;
+    if(F.type === 'frag'){
+      // near one of the bars
+      const P = F.prims[(r() * F.prims.length) | 0], q = r();
+      x = P[1] + (P[4] - P[1]) * q + (r() - .5) * .12; y = P[2] + (P[5] - P[2]) * q + r() * .08; z = P[3] + (P[6] - P[3]) * q + (r() - .5) * .12;
+    }
     let d = 0;
     for(let k = 0; k < 8; k++){ d = sdf(x, y, z); grad(x, y, z); x -= GRAD[0] * d; y -= GRAD[1] * d; z -= GRAD[2] * d; }
     if(Math.abs(sdf(x, y, z)) < .004 && y > .02 && GRAD[1] > -.35) out.push(x, y, z);
   }
   samples = new Float32Array(out);
+  samplesL = new Float32Array(out.length);
+  for(let k = 0; k < out.length; k += 3){
+    const dx = out[k] - F.x, dz = out[k + 2] - F.z;
+    samplesL[k] = fc * dx - fs * dz; samplesL[k + 1] = out[k + 1]; samplesL[k + 2] = fs * dx + fc * dz;
+  }
 }
 
 /* ---------- saved state ---------- */
@@ -225,14 +378,29 @@ try { localStorage.setItem(KEY + ':probe', '1'); localStorage.removeItem(KEY + '
 const fresh = !S;
 function pickType(prev){
   const recent = prev.slice(-3).map(e => e.type);
-  const pool = TYPES.filter(t => !recent.includes(t));
+  const pool = THEMES[S.theme || 'room'].filter(t => !recent.includes(t));
   return pool[Math.floor(Math.random() * pool.length)];
 }
 // The first stratum is always a chair, turned three-quarters to the first view, and the second is someone
 // sitting just where it was: from the front the person's back lies over what is left of the chair's, and only
 // turning the room sets the two apart. After that, whatever comes.
-const FIRST = { type:'chair', x:.04, z:0, rot:1.2, s:1, staged:1 };
-if(!S) S = { v:1, eras:[{ ...FIRST, seed:(Math.random() * 2 ** 31) | 0 }], left:[], dust:'', t:Date.now() };
+// In winter the pair is a tree, and then a snowman standing just where it stood.
+const FIRST = { type:'tree', x:.04, z:0, rot:1.2, s:1, staged:1 };
+const SECOND = { winter:'snowman', room:'sitter' };
+if(!S) S = { v:1, theme:'winter', eras:[{ ...FIRST, seed:(Math.random() * 2 ** 31) | 0 }], left:[], dust:'', t:Date.now() };
+// the street: S.at is the lamp the light stands under; what happened under every other lamp is kept in S.places.
+// The present place's own record stays where it always was (eras, left, rest, phase, shots), so older saves still open
+S.at = S.at || 0; S.places = S.places || {}; S.order = S.order || { 0:1 };
+// Recent departures break ties between nearby memories. Older saves have only discovery order.
+if(!Array.isArray(S.recent)) S.recent = [];
+// Keep the fact of an exposure after its thumbnail rolls out of the album.
+function rememberShots(place){
+  place.exposed ||= {};
+  for(const layer of Object.keys(place.shots || {})) place.exposed[layer] = true;
+}
+rememberShots(S);
+for(const place of Object.values(S.places)) rememberShots(place);
+const PLACE_KEYS = ['exposed', 'eras', 'left', 'rest', 'phase', 'shots', 'pick', 'arcHint', 'circleHint', 'comparedStrata'];
 
 /* ---------- renderer ---------- */
 const stage = $('stage');
@@ -243,28 +411,104 @@ renderer.setClearColor(0x030303, 1);
 renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
 stage.append(renderer.domElement);
 const small = Math.min(screen.width, screen.height) < 820;
-const Q = coarse && small ? { n:14000, glint:.3, maxPixels:1.5e6, shadowSteps:14 }
-        : coarse ? { n:22000, glint:.3, maxPixels:2.2e6, shadowSteps:18 }
-        : { n:30000, glint:.3, maxPixels:2.6e6, shadowSteps:24 };
+const Q = coarse && small ? { n:14000, glint:.3, maxPixels:1.5e6, shadowSteps:8 }
+        : coarse ? { n:22000, glint:.3, maxPixels:2.2e6, shadowSteps:12 }
+        : { n:30000, glint:.3, maxPixels:2.6e6, shadowSteps:20 };
 const N = Q.n, NG = Math.floor(N * Q.glint), NM = N - NG;
+const CONE_STEPS = coarse ? 5 : 10;   // steps through the lamp's cone in the air
 
 const scene = new THREE.Scene();
 const FOV = 34;
 const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 40);
-const ORB = { az:0.6, el:0.5, r:5.4, zoom:1, target:new THREE.Vector3(0, .55, 0), azV:0 };
+const ORB = { az:0.44, el:0.1, r:5.4, zoom:.86, target:new THREE.Vector3(0, .55, 0), azV:0 };
 const GLIDE = .3;          // the light's resting height over the floor: low enough for its edge to sweep the dust
 const HMAX = 1.75;         // as high as it can climb or float
 const CLEAR = .2;          // how close the light may come to a thing: it goes round, never through
 const BX = 1.75, TOP = 2.6, LCOL = new THREE.Color(1.0, 0.93, 0.84);
+// a street lamp somewhere above and behind, never in view: only its light. It changes how everything looks, never what happens
+const LAMP = { head:new THREE.Vector3(-1.3, 4.2, -1.0), dir:new THREE.Vector3(.26, -1, .2).normalize() };
+const LAMP_COL = { sodium:[1, .52, .2], led:[.8, .87, 1] };   // the white one is the lamp; sodium is the old street
+const LAMP_POW = { sodium:3, led:2.6 };
+const SHW = 6.4;
+// further lamps down the street, receding into the dark: only their pools and the glow in the air
+// a street: each lamp is a place of its own, one STEP apart. Ahead they recede into the dark; the ones behind are
+// there when the room is turned round. Only the present place is alive; the others hold what was left there
+const STEP = new THREE.Vector3(-2.1, 0, -3.7);
+// the hour of the visitor's clock tints the night a little; the date brings its own weather (the same all day)
+function clockAt(h){
+  return h >= 4 && h < 7 ? { name:'dawn', sky:[.02, .028, .046], lamp:.8, warm:0 }
+    : h >= 7 && h < 12 ? { name:'morning', sky:[.022, .025, .031], lamp:.9, warm:0 }
+    : h >= 12 && h < 17 ? { name:'afternoon', sky:[.03, .027, .021], lamp:.9, warm:.1 }
+    : h >= 17 && h < 21 ? { name:'evening', sky:[.032, .022, .016], lamp:1, warm:.3 }
+    : { name:'night', sky:[.012, .016, .028], lamp:1, warm:0 };
+}
+const CLOCK = clockAt(new Date().getHours());
+const WX_Q = new URLSearchParams(location.search).get('weather');
+const WX_FORCED = ['clear', 'snow', 'rain', 'fog', 'wind'].includes(WX_Q) ? WX_Q : null;
+function weatherFor(d){
+  const q = WX_FORCED;
+  const key = d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+  const x = Math.sin(key * 12.9898) * 43758.5453, u = x - Math.floor(x);
+  const name = ['clear', 'snow', 'rain', 'fog', 'wind'].includes(q) ? q : u < .34 ? 'clear' : u < .56 ? 'snow' : u < .72 ? 'rain' : u < .87 ? 'fog' : 'wind';
+  return { name,
+    fall:name === 'snow' ? .6 : name === 'rain' ? 1.8 : 1,        // how fast dust comes down
+    flutter:name === 'snow' ? 1.5 : 1,                              // how much it drifts as it falls
+    wind:name === 'wind' ? .22 : 0,                                  // a steady push one way
+    tops:name === 'snow' ? 1.3 : 1,                                  // snow lies thick on what faces up
+    stick:name === 'rain' ? 1.15 : 1,                                // wet dust clings
+    wet:name === 'rain' ? .45 : 0, fog:name === 'fog' ? 1 : 0,
+    erode:name === 'wind' ? 3 : 1 };                                 // old shells wear faster in wind
+}
+const WX = weatherFor(new Date());
+const WX_KEYS = ['fall', 'flutter', 'wind', 'tops', 'stick', 'wet', 'fog', 'erode'];
+// left on for hours, the night follows the clock: when the hour or the day turns, light and weather ease into the next
+let clockTo = null, wxTo = null;
+setInterval(() => {
+  const c = clockAt(new Date().getHours()); if(c.name !== CLOCK.name) clockTo = c;
+  if(!WX_FORCED){ const w = weatherFor(new Date()); if(w.name !== WX.name) wxTo = w; }
+}, 60000);
+const FAR_K = [1, -1, 2, -2, 3, 4];   // nearest first: a struggling device keeps the near glows
+const FAR_LAMPS = FAR_K.map(k => LAMP.head.clone().addScaledVector(STEP, k));
+// no two lamps alike: each, by where it stands on the street, is set a little off its spacing, a little brighter
+// or dimmer, a little warmer; now and then one has all but given out, and flares now and then
+const STEP_N = STEP.clone().normalize();
+function lampOf(k){
+  const h = j => { const x = Math.sin(k * 127.1 + j * 311.7) * 43758.5453; return x - Math.floor(x); };
+  return { shift:(h(1) - .5) * .7, gain:.85 + .3 * h(2), warm:h(3) * .7, dead:k !== 0 && h(4) < .18, damp:h(5) < .3 ? .2 + .25 * h(6) : 0 };
+}
+function placeLamps(){
+  for(let j = 0; j < FAR_K.length; j++){ const L = lampOf(S.at + FAR_K[j]); FAR_LAMPS[j].copy(LAMP.head).addScaledVector(STEP, FAR_K[j]).addScaledVector(STEP_N, L.shift); U.uFarW.value[j] = Math.min(1, L.warm + CLOCK.warm); }
+}
+const FAR_G = FAR_K.map(() => 1);   // each further lamp's strength: one calls by flickering, one answers a reaching light     // the lamp's shadow map covers the floor from -3.2 to 3.2
 const ERA_TINT = [[1, .96, .9], [.86, .88, .9], [.98, .84, .72], [.8, .84, .93], [.96, .86, .88], [.9, .92, .8]];
 
 const U = {
-  uTime:{ value:0 }, uLight:{ value:new THREE.Vector3(0, 1.2, .8) }, uLCol:{ value:LCOL }, uLPow:{ value:0 }, uFallK:{ value:2.2 },
-  uProj:{ value:1 }, uAper:{ value:.016 }, uFocusD:{ value:5 }, uMaxPt:{ value:64 }, uCoat:{ value:0 }, uFlash:{ value:0 },
+  uReveal:{ value:1 }, uTime:{ value:0 }, uLight:{ value:new THREE.Vector3(0, 1.2, .8) }, uLCol:{ value:LCOL }, uLPow:{ value:0 }, uFallK:{ value:2.2 },
+  uProj:{ value:1 }, uAper:{ value:.016 }, uFocusD:{ value:5 }, uMaxPt:{ value:64 }, uCoat:{ value:0 }, uFlash:{ value:0 }, uAlign:{ value:0 }, uFade:{ value:1 }, uFilm:{ value:1 },
   uKey:{ value:new THREE.Vector3(.35, 1, .25).normalize() }, uKeyPow:{ value:0 },
   uPA:{ value:Array.from({ length:12 }, () => new THREE.Vector4()) }, uPB:{ value:Array.from({ length:12 }, () => new THREE.Vector4()) },
-  uPN:{ value:0 }, uForm:{ value:new THREE.Vector4() }, uFormS:{ value:1 }, uFormOn:{ value:0 }
+  uPN:{ value:0 }, uForm:{ value:new THREE.Vector4() }, uFormS:{ value:1 }, uFormOn:{ value:0 },
+  uAir:{ value:1 }, uAirSh:{ value:1 },
+  uLamp:{ value:LAMP.head }, uLampDir:{ value:LAMP.dir }, uLampCol:{ value:new THREE.Color(.84, .89, 1) }, uLampPow:{ value:0 },
+  uLampSh:{ value:null }, uNight:{ value:0 }, uFar:{ value:FAR_LAMPS }, uFarPow:{ value:0 }, uFarG:{ value:FAR_G }, uFarW:{ value:[0, 0, 0, 0, 0, 0] }, uFarAir:{ value:6 }, uView:{ value:new THREE.Vector3() }, uStreet:{ value:new THREE.Vector2() }, uSky:{ value:new THREE.Vector3(...CLOCK.sky) }, uWet:{ value:WX.wet }, uFog:{ value:WX.fog }, uLampShK:{ value:.25 }, uLampSteps:{ value:CONE_STEPS }, uShSteps:{ value:Q.shadowSteps }, uGround:{ value:null }
 };
+// how the lamp's light reaches a point: through a cone, falling off, and stopped by the thing. The floor's shadow
+// is worked out once per pose into a small map: red is the soft shadow on the floor, green how far up the ray
+// toward the lamp the thing begins, so a point in the air is dark only below that.
+const LAMP_GLSL = `
+  uniform vec3 uLamp, uLampDir, uLampCol; uniform float uLampPow, uNight, uLampShK; uniform sampler2D uLampSh;
+  uniform vec3 uFar[6]; uniform float uFarPow; uniform float uFarG[6], uFarW[6]; uniform int uFarAir; uniform vec3 uView; uniform vec2 uStreet; uniform vec3 uSky; uniform float uWet, uFog;
+  float lampCone(vec3 toL){ float c = smoothstep(.8, .985, dot(-toL, uLampDir)); return c * c; }
+  float lampShade(vec3 p){
+    float dy = uLamp.y - p.y; if(dy < .05) return 1.;
+    vec3 f = p + (p - uLamp) * (p.y / dy);
+    vec2 uv = f.xz / ${SHW.toFixed(1)} + .5;
+    if(uv.x < 0. || uv.y < 0. || uv.x > 1. || uv.y > 1.) return 1.;
+    vec4 m = texture2D(uLampSh, uv);
+    float s = length(p - f);
+    float below = 1. - smoothstep(m.g * 4. - .06, m.g * 4. + .01, s);
+    return mix(1., mix(1., .42 + .58 * m.r, below), uFormOn * uLampShK);   // faint at first: the dust, not the shadow, shows what it is   // a lamp shadow is never quite black: the street is full of other light
+  }`;
 
 /* ---------- floor, with the shadow of what is not there ---------- */
 const SDF_GLSL = `
@@ -282,24 +526,64 @@ const SDF_GLSL = `
       else if(t < 1.5) e = sdCap(p, A.xyz, B.xyz, B.w);
       else if(t < 2.5) e = length(p - A.xyz) - B.w;
       else if(t < 3.5){ vec3 q = p - A.xyz; e = length(vec2(length(q.xy) - B.x, q.z)) - B.w; }
+      else if(t > 4.5){
+        float hh = B.x * .5; vec2 q = vec2(length(p.xz - A.xz), p.y - A.y - hh);
+        vec2 ca = vec2(q.x - min(q.x, q.y < 0. ? B.y : B.z), abs(q.y) - hh);
+        vec2 k2 = vec2(B.z - B.y, 2. * hh);
+        vec2 cb = q - vec2(B.z, hh) + k2 * clamp(dot(vec2(B.z, hh) - q, k2) / dot(k2, k2), 0., 1.);
+        e = (cb.x < 0. && ca.y < 0. ? -1. : 1.) * sqrt(min(dot(ca, ca), dot(cb, cb)));
+      }
       else { vec3 q = p - A.xyz; e = max((length(q.xz) - (.13 + .1 * sin(q.y * 3.4 + .4))) * .7, max(-q.y, q.y - B.x)); }
       r = min(r, e);
     }
     return r * uFormS;
   }`;
+// A small local mask keeps the last strokes while the floor settles.
+const tracks = document.createElement('canvas');
+tracks.width = tracks.height = 128;
+const ink = tracks.getContext('2d');
+const trackMap = new THREE.CanvasTexture(tracks);
+trackMap.generateMipmaps = false;
+trackMap.minFilter = THREE.LinearFilter;
+U.uTrack = { value:trackMap };
+U.uStone = { value:0 };
+U.uReach = { value:new THREE.Vector2() };   // far lamp index and fraction held
+let strokeTime = 0, lastStroke = null;
+function brushFloor(dt){
+  strokeTime += dt;
+  if(strokeTime < .08) return;
+  ink.globalCompositeOperation = 'destination-out';
+  ink.fillStyle = 'rgba(0,0,0,.018)';
+  ink.fillRect(0,0,128,128);
+  strokeTime = 0;
+  if(TR.on || Lt.p.y > .56 || Math.hypot(Lt.p.x,Lt.p.z) > 1.95){
+    lastStroke = null;
+  } else {
+    const x = 64 + Lt.p.x * 32, y = 64 - Lt.p.z * 32;
+    if(lastStroke && Math.hypot(x-lastStroke.x, y-lastStroke.y) > .25){
+      ink.globalCompositeOperation = 'source-over';
+      ink.strokeStyle = 'rgba(255,255,255,.42)';
+      ink.lineCap = 'round';
+      ink.lineWidth = 5;
+      ink.beginPath(); ink.moveTo(lastStroke.x,lastStroke.y); ink.lineTo(x,y); ink.stroke();
+    }
+    lastStroke = { x, y };
+  }
+  trackMap.needsUpdate = true;
+}
 const floorMat = new THREE.ShaderMaterial({
   uniforms:U,
   vertexShader:`varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
   fragmentShader:`
     precision highp float;
     varying vec3 vW;
-    uniform vec3 uLight, uLCol; uniform float uLPow, uFallK, uKeyPow;
+    uniform vec3 uLight, uLCol; uniform float uLPow, uFallK, uKeyPow; uniform int uShSteps; uniform sampler2D uGround, uTrack; uniform float uStone; uniform vec2 uReach;
     ${SDF_GLSL}
-    float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-    float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
+    ${LAMP_GLSL}
     float shadow(vec3 ro, vec3 rd, float maxT){
       float res = 1., t = .03;
-      for(int i = 0; i < SH_STEPS; i++){
+      for(int i = 0; i < 24; i++){
+        if(i >= uShSteps) break;
         float d = sdf(ro + rd * t);
         res = min(res, 7. * d / t);
         t += clamp(d, .02, .3);
@@ -311,25 +595,117 @@ const floorMat = new THREE.ShaderMaterial({
       vec3 L = uLight - vW; float d2 = dot(L, L), dl = sqrt(d2);
       float fall = uLPow / (1. + d2 * uFallK * .55);
       float lam = max(L.y / dl, 0.);
-      float mott = n2(vW.xz * 2.3) * .6 + n2(vW.xz * 9.) * .4;
-      float albedo = .1 + mott * .05;
+      // a worn ground: a slow stain, and a faint grain running one way, like old paper or planed stone (baked once)
+      vec2 guv = (vW.xz + uStreet) / 12. + .5;   // the ground goes on down the street
+      vec4 G = texture2D(uGround, guv);
+      float mott = G.r, stain = G.g, fib = G.b;
+      float albedo = .085 + mott * .045 + stain * .03 + (fib - .5) * .018;
+      float trail = texture2D(uTrack, vW.xz * .25 + .5).a * (1. - smoothstep(1.8, 2., length(vW.xz)));
+      albedo *= mix(.87 + .26 * mott, .8 + .42 * fib, uStone) * (1. - trail * .52);
       float sh = 1.;
-      if(uFormOn > .01 && fall * lam > .01) sh = mix(1., shadow(vW + vec3(0., .002, 0.), L / dl, dl), uFormOn);
-      float ks = 1. / (1. + dot(vW.xz - vec2(.3, -.2), vW.xz - vec2(.3, -.2)) * .25);
-      vec3 c = albedo * (uLCol * fall * lam * sh * 2.2 + vec3(.05, .048, .045) * ks * uKeyPow);
-      c *= 1. - smoothstep(2.4, 5.5, length(vW.xz));
+      if(uFormOn > .01 && fall * lam > .01) sh = mix(1., shadow(vW + vec3(0., .002, 0.), L / dl, max(dl - .22, .01)), uFormOn * uLampShK);   // stops short of the light: over nothing the thing is round the light
+      vec2 kq = vW.xz - uView.xz - vec2(.3, -.2); float ks = 1. / (1. + dot(kq, kq) * .25);
+      vec3 c = albedo * vec3(.94, .975, 1.04) * (uLCol * fall * lam * sh * 2.2 + mix(vec3(.05, .048, .045), vec3(.03, .04, .065), uNight) * ks * uKeyPow);
+      // The orb leaves a broken reflection on damp patches, even with the streetlights out.
+      vec3 toC = normalize(cameraPosition - vW);
+      float wet = clamp(G.a + trail * .6 + uWet * (.4 + .6 * stain), 0., 1.);
+      vec2 mirror = L.xz + toC.xz * dl;
+      float glimmer = 1. / (1. + dot(mirror, mirror) * (30. + wet * 86.));
+      c += uLCol * sh * fall * glimmer * (.075 + wet * .52) * (.18 + 1.25 * fib);
+      if(uLampPow > .001){
+        vec3 LL = uLamp - vW; float ld2 = dot(LL, LL); vec3 lL = LL * inversesqrt(ld2);
+        float lf = uLampPow * lampCone(lL) / (1. + ld2 * .2) * lampShade(vW + vec3(0., .002, 0.));
+        // wet in places: the lamp lies on the ground as a long broken streak toward the eye
+        float gx = texture2D(uGround, guv + vec2(.0012, 0.)).r - mott, gz = texture2D(uGround, guv + vec2(0., .0012)).r - mott;
+        vec3 nn = normalize(vec3(-gx * 6., 1., -gz * 6.));
+        float gl = pow(max(dot(reflect(-lL, nn), toC), 0.), 14. + wet * 50.) * (.04 + wet * .5);
+        c += uLampCol * lf * (albedo * (.55 + .9 * stain) * max(lL.y, 0.) * 1.05 + gl * .8);
+      }
+      // Soft contact shadow under the orb, spreading and fading as it rises.
+      float lift = max(0., uLight.y - .3);
+      float radius = .115 + lift * .28;
+      c *= 1. - .38 * (1. - smoothstep(0., radius * radius, dot(L.xz,L.xz))) / (1. + lift * 2.);
+      c *= 1. - smoothstep(2.4, 5.5, length(vW.xz - uView.xz));
+      if(uFarPow > .001){
+        // the street goes on: each further lamp leaves its own pool, fainter with distance
+        for(int k = 0; k < 6; k++){
+          vec2 fh = uFar[k].xz - vW.xz; if(dot(fh, fh) > 9.93 || uFarG[k] < .01) continue;   // outside its cone nothing reaches the floor
+          vec3 FL = uFar[k] - vW; float fd2 = dot(FL, FL); vec3 fl = FL * inversesqrt(fd2);
+          float pool = smoothstep(.8, .97, fl.y) * 3.2 / (1. + fd2 * .2);
+          // As the hand settles, the pool gathers towards the point of travel.
+          if(float(k) == uReach.x){
+            float focus = 1. - smoothstep(0., mix(4., .56, uReach.y), dot(fh, fh));
+            pool *= 1. + uReach.y * (focus * 1.65 - .32);
+          }
+          float wetg = pow(max(dot(reflect(-fl, vec3(0., 1., 0.)), toC), 0.), 30.) * G.a;
+          c += uLampCol * mix(vec3(1.), vec3(1.1, .96, .82), uFarW[k]) * uFarPow * uFarG[k] * pool * (albedo * (.55 + .9 * stain) * 1.05 + wetg * .5) / (1. + length(uFar[k].xz - uView.xz) * .09);
+        }
+      }
       gl_FragColor = vec4(c, 1.);
-    }`,
-  defines:{ SH_STEPS:Q.shadowSteps }
+    }`
 });
-const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(12, 12).rotateX(-Math.PI / 2), floorMat);
+// bake the ground once: old concrete after rain. r mottle, g stain, b grit (stone dust, pores, faint cracks), a where it is wet
+{
+  const rt = new THREE.WebGLRenderTarget(1024, 1024, { depthBuffer:false, generateMipmaps:true, minFilter:THREE.LinearMipmapLinearFilter, magFilter:THREE.LinearFilter, anisotropy:4 });
+  const m = new THREE.ShaderMaterial({ depthTest:false, depthWrite:false,
+    vertexShader:`varying vec2 vU; void main(){ vU = uv; gl_Position = vec4(position.xy, 0., 1.); }`,
+    fragmentShader:`precision highp float; varying vec2 vU;
+      float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      // the lattice wraps with the texture (period P cells across it), so the ground repeats down the street without a seam
+      float n2(vec2 p, vec2 P){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
+        vec2 a = mod(i, P), b = mod(i + 1., P);
+        return mix(mix(h(a), h(vec2(b.x, a.y)), f.x), mix(h(vec2(a.x, b.y)), h(b), f.x), f.y); }
+      void main(){
+        vec2 u = vU;   // 0..1 across one tile of 12 units
+        // nothing here runs one way: a grain that did read as boards, so every layer is the same in all directions
+        float crackN = abs(n2(u * 14., vec2(14.)) + n2(u * 29., vec2(29.)) * .5 - .75);
+        float crack = (1. - smoothstep(.0, .022, crackN)) * smoothstep(.35, .7, n2(u * 6. + 1.7, vec2(6.)));   // a few hairline cracks, here and there
+        float mott = (n2(u * 27., vec2(27.)) * .5 + n2(u * 108., vec2(108.)) * .3 + n2(u * 216., vec2(216.)) * .2) * (1. - crack * .35);
+        float stain = n2(u * 9. + 3.1, vec2(9.));
+        float grit = n2(u * 160., vec2(160.)) * .55 + n2(u * 320., vec2(320.)) * .45;                    // stone dust in the cement
+        float pore = 1. - smoothstep(.12, .2, n2(u * 410., vec2(410.)));                                 // small pits
+        float fib = clamp(grit * (1. - pore * .7) * (1. - crack * .8), 0., 1.);
+        float wet = smoothstep(.42, .72, stain + (n2(u * 21., vec2(21.)) - .5) * .4) * (1. - crack * .3);   // rain lies in patches
+        gl_FragColor = vec4(mott, stain, fib, wet);
+      }` });
+  const sc = new THREE.Scene(), q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m); q.frustumCulled = false; sc.add(q);
+  rt.texture.wrapS = rt.texture.wrapT = THREE.RepeatWrapping;   // the street beyond the room repeats the ground; set before the target is first made
+  renderer.setRenderTarget(rt); renderer.render(sc, new THREE.Camera()); renderer.setRenderTarget(null);
+  m.dispose(); q.geometry.dispose();
+  U.uGround.value = rt.texture;
+}
+const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(44, 44).rotateX(-Math.PI / 2), floorMat);
 floorMesh.renderOrder = 0;
 scene.add(floorMesh);
 
 /* ---------- the invisible thing: drawn into depth only, so dust behind it is hidden ---------- */
-const occMat = new THREE.MeshBasicMaterial({ colorWrite:false });
-const occ = new THREE.Group(); occ.renderOrder = 1; scene.add(occ);
+// the thing itself: it hides what is behind it, and gives off no light of its own. Only as dust gathers on it does
+// its surface begin to take a little of the lamp and the small light, so a coat reads as a body, not a scatter.
+// Added on top, so with no coat it adds nothing, and the ground behind it still shows.
+const occMat = new THREE.ShaderMaterial({ uniforms:U, transparent:true, depthWrite:true, blending:THREE.AdditiveBlending,   // sorted with the dust, so the floor's dust can be drawn before it
+  vertexShader:`varying vec3 vW, vN;
+    void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }`,
+  fragmentShader:`precision highp float;
+    uniform float uCoat, uReveal, uLPow, uFallK, uFade, uFormOn, uFilm; uniform vec3 uLight, uLCol;
+    ${LAMP_GLSL}
+    varying vec3 vW, vN;
+    void main(){
+      vec3 n = normalize(vN), v = normalize(cameraPosition - vW);
+      if(dot(n, v) < 0.) n = -n;
+      float coat = pow(uCoat, 1.1) * uReveal * uFade * uFilm;
+      vec3 toL = normalize(uLamp - vW);
+      float lamp = max(dot(n, toL), 0.) * lampCone(toL) * uLampPow * lampShade(vW + n * .03) * (.55 + .45 * max(n.y, 0.));
+      vec3 dl = uLight - vW; float dd = dot(dl, dl);
+      float orb = max(dot(n, dl * inversesqrt(dd)), 0.) * uLPow / (1. + dd * uFallK * 1.6);
+      float rim = pow(1. - max(dot(n, v), 0.), 3.) * (.35 * uLampPow + .5 * uLPow / (1. + dd * uFallK));
+      vec3 c = (uLampCol * lamp * .11 + uLCol * orb * .15 + mix(uLampCol, uLCol, .5) * rim * .07) * coat;
+      gl_FragColor = vec4(c, 1.);
+    }`
+});
+const occ = new THREE.Group(); scene.add(occ);   // the group keeps order 0: three sorts by a group's order first, so 1 here drew the thing's depth after all the dust
 function buildOccluder(){
+  // Each child owns its geometry. All children share occMat across strata.
+  for(const mesh of occ.children) mesh.geometry.dispose();
   occ.clear();
   for(const P of F.prims){
     let g;
@@ -342,21 +718,26 @@ function buildOccluder(){
     }
     else if(P[0] === 2){ g = new THREE.SphereGeometry(P[7], 20, 14); g.translate(P[1], P[2], P[3]); }
     else if(P[0] === 3){ g = new THREE.TorusGeometry(P[4], P[7], 10, 40); g.translate(P[1], P[2], P[3]); }
+    else if(P[0] === 5){ g = new THREE.CylinderGeometry(P[6], P[5], P[4], 28); g.translate(P[1], P[2] + P[4] / 2, P[3]); }
     else { const pts = []; for(let k = 0; k <= 24; k++){ const y = P[4] * k / 24; pts.push(new THREE.Vector2(Math.max(.001, vaseR(y)), y)); } g = new THREE.LatheGeometry(pts, 28); g.translate(P[1], P[2], P[3]); }
     const m = new THREE.Mesh(g, occMat); m.renderOrder = 1; occ.add(m);
   }
   occ.position.set(F.x, 0, F.z); occ.rotation.y = F.rot; occ.scale.setScalar(F.s);
-  occ.visible = true;
+  occ.visible = F.type !== 'self';   // round the light itself it must not hide the light
+  // scattered pieces that make a whole only from one place must not show as pieces: no film on them
+  U.uFilm.value = F.type === 'frag' || F.type === 'self' ? 0 : 1;
   F.prims.forEach((P, i) => {
     U.uPA.value[i].set(P[1], P[2], P[3], P[0]);
     if(P[0] === 0) U.uPB.value[i].set(P[4], P[5], P[6], 0);
     else if(P[0] === 1) U.uPB.value[i].set(P[4], P[5], P[6], P[7]);
     else if(P[0] === 2) U.uPB.value[i].set(0, 0, 0, P[7]);
     else if(P[0] === 3) U.uPB.value[i].set(P[4], 0, 0, P[7]);
+    else if(P[0] === 5) U.uPB.value[i].set(P[4], P[5], P[6], 0);
     else U.uPB.value[i].set(P[4], 0, 0, 0);
   });
   U.uPN.value = F.prims.length;
   U.uForm.value.set(F.x, F.z, 0, F.rot); U.uFormS.value = F.s;
+  lampDirty = true;
 }
 
 /* ---------- dust ---------- */
@@ -364,6 +745,12 @@ function buildOccluder(){
 const px = new Float32Array(N), py = new Float32Array(N), pz = new Float32Array(N);
 const vx = new Float32Array(N), vy = new Float32Array(N), vz = new Float32Array(N);
 const st = new Uint8Array(N), era = new Int16Array(N), age = new Float32Array(N), inv = new Float32Array(N), ph = new Float32Array(N), kick = new Float32Array(N);
+const carry = new Uint8Array(N);   // turning round the small light: dust it took when a thing left, and brings along
+const from = new Uint8Array(N);    // 0: of this place; n: brought from elsewhere, and coloured by where (FOREIGN[n - 1])
+const FOREIGN = [[.98, .82, .7], [.74, .86, .98], [.92, .9, .68], [.86, .76, .94], [.7, .92, .84], [.98, .76, .76]];
+const placeTint = k => ((k % 6) + 6) % 6;
+let carryAge = 0;
+const ghost = new Uint8Array(N);   // shaken off a moving thing: it stays where it was, no longer part of the coat
 const warmT = new Float32Array(N).fill(-99);   // when the body last passed through the light's air: only that dust holds well
 const R0 = rng(0x51ed27);
 for(let i = 0; i < N; i++){ ph[i] = R0() * 6.283; inv[i] = 1 / (.6 + R0() * R0() * 2); }
@@ -385,15 +772,40 @@ function bodies(from, count, glint){
 const VS = `
   precision highp float;
   attribute vec4 aSeed, aTint; attribute float aKick; attribute vec3 aNorm;
-  uniform float uTime, uProj, uAper, uFocusD, uLPow, uFallK, uKeyPow, uMaxPt, uCoat, uFlash;
+  uniform float uReveal, uTime, uProj, uAper, uFocusD, uLPow, uFallK, uKeyPow, uMaxPt, uCoat, uFlash, uAlign;
   uniform vec3 uLight, uLCol, uKey;
-  varying vec3 vCol; varying float vAlpha, vBlur, vRot, vTilt, vFit;
+  uniform float uFormOn;
+  ${LAMP_GLSL}
+  varying vec3 vCol; varying float vAlpha, vBlur, vRot, vTilt, vFit, vFilm, vKind;
   vec3 rot(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v*c + cross(k, v)*s + k*dot(k, v)*(1.-c); }
   void main(){
+    // dust lying on the floor is drawn in a pass of its own before the thing is: the thing is invisible, so
+    // the ground behind it shows. Only dust in the air goes missing behind it: its place is hinted, not its shape.
+    bool flr = aTint.w > .5 && aTint.w < 1.5 && position.y < .02;
+  #ifdef FLOORPASS
+    if(!flr){ gl_Position = vec4(2., 2., 2., 1.); gl_PointSize = 0.; return; }
+  #else
+    if(flr){ gl_Position = vec4(2., 2., 2., 1.); gl_PointSize = 0.; return; }
+  #endif
     vec4 mv = modelViewMatrix * vec4(position, 1.);
     gl_Position = projectionMatrix * mv;
     float dist = -mv.z;
-    float sz = aSeed.x * uProj / dist;
+    float still0 = min(aTint.w, 1.);
+  #ifdef GLINT
+    float film = 0.;
+  #else
+    float film = step(.5, still0);                           // resting: lies flat, wider, fainter, overlapping
+  #endif
+    // kinds: most is fine soft grit, some thin flakes, a few fibres, and now and then a speck that flashes
+    float kind = fract(aSeed.w * 7.13);
+  #ifdef GLINT
+    vKind = .8;
+  #else
+    vKind = kind < .7 ? 0. : kind < .9 ? .8 : kind < .98 ? 1.6 : 2.4;
+  #endif
+    float kSize = vKind < .5 ? .75 : vKind < 1.2 ? 1. : vKind < 2. ? 1.55 : .8;
+    float up = film * clamp(aNorm.y, 0., 1.);
+    float sz = aSeed.x * kSize * uProj / dist * (1. + film * (.45 + .5 * step(1.5, aTint.w) + .35 * up));   // the present coat widest, fullest on tops
     float coc = uAper * uProj * abs(dist - uFocusD) / dist;
     float s = min(max(sz, coc), uMaxPt);
     vBlur = smoothstep(sz * .9, sz * 2.6 + 1.5, coc);
@@ -415,34 +827,69 @@ const VS = `
     vRot = spin * .7; vTilt = max(abs(dot(n, toC)), .2);
     float area = clamp((sz * sz + 1.) / (s * s + 1.), .04, 1.);
     vec3 tint = aTint.rgb;
+    vec3 lampC = vec3(0.);
+    if(uLampPow > .001){
+      vec3 LLv = uLamp - position; float ld2 = dot(LLv, LLv); vec3 tl = LLv * inversesqrt(ld2);
+      float lf = uLampPow * lampCone(tl) / (1. + ld2 * .2);
+      if(lf > .002) lf *= lampShade(position);
+      float ld = max(dot(n, tl), 0.), ls = pow(max(dot(n, normalize(tl + toC)), 0.), GLOSS);
+      float back = pow(max(-dot(tl, toC), 0.), 5.);          // snow against the lamp glows
+    #ifdef GLINT
+      lampC = uLampCol * lf * (ls * 4. + .05 + back * .5) * (1. + step(1.5, aTint.w) * 1.2);
+    #else
+      lampC = uLampCol * lf * (.06 + ld * .8 + ls * .5 + back * .35) * .7;
+    #endif
+    }
   #ifdef GLINT
-    vCol = uLCol * tint * (spec * fall * 6. + fall * .1 + ks * uKeyPow * .55) + vec3(1., .6, .35) * aKick * fall * .4;
+    vCol = uLCol * tint * (spec * fall * 6. + fall * .1 + ks * uKeyPow * .55) + vec3(1., .6, .35) * aKick * fall * .4 + tint * lampC;
     vAlpha = mix(1., area * 1.4, vBlur);
   #else
     float tone = .75 + aSeed.w * .5;
     // the coat grows brighter as it closes, breathes when it is nearly whole, and flares as the thing leaves
-    float glow = 1. + cur * (uCoat * .55 + smoothstep(.78, 1., uCoat) * (.35 + .35 * sin(uTime * 2.4 + aSeed.y)) + uFlash * 3.);
-    vCol = vec3(.03, .027, .024) * tone + tint * glow * (uLCol * fall * (.12 + diff * 1.1) * .7 + uLCol * spec * fall * .9 + (kd * (.2 + still * .3) + ks * .45 + still * .05) * uKeyPow) * tone + vec3(1., .55, .3) * aKick * fall * .45;
-    vAlpha = mix(1., clamp(area * 1.8, .05, 1.), vBlur);
+    float glow = 1. + cur * (uCoat * .55 + smoothstep(.78, 1., uCoat) * (.35 + .35 * sin(uTime * 2.4 + aSeed.y)) + uFlash * 3. + uAlign * uAlign * 1.4);
+    vCol = vec3(.03, .027, .024) * tone + tint * glow * (uLCol * fall * (.12 + diff * 1.1) * .7 + uLCol * spec * fall * .9 + (kd * (.2 + still * .3) + ks * .45 + still * .05) * uKeyPow) * tone + vec3(1., .55, .3) * aKick * fall * .45 + tint * glow * lampC * tone * (1. + cur * 1.8);
+    // Only settled grains catch the grazing light. Leave the undiscovered shape dark.
+    if(cur > .5){
+      float rim = 1. - min(1., abs(dot(aNorm, toC)));
+      vCol += rim * rim * tint * (lampC * .82 + uLCol * fall * .34);
+      // Roll off the brightest facets together so the colour survives the highlights.
+      float peak = max(vCol.r, max(vCol.g, vCol.b));
+      vCol /= 1. + .84 * max(peak - .54, 0.);
+    }
+    vAlpha = mix(1., clamp(area * 1.8, .05, 1.), vBlur) * mix(1., .6 + .3 * up, film);
+    if(vKind > 2.) vCol += uLCol * tint * pow(max(dot(n, normalize(toL + toC)), 0.), 90.) * fall * 5. + tint * lampC * 1.5;   // a speck of mica
   #endif
-    vAlpha *= 1. - smoothstep(1.2, 1.75, length(position.xz));
+    vAlpha *= mix(1., uReveal, cur);
+    vFilm = film;
+  #ifdef FLOORPASS
+    vCol *= .85;   // the ground's dust stays quieter than the coat on the thing
+  #endif
+    // the dust thins out toward a ragged edge, not a drawn circle
+    float an = atan(position.z, position.x);
+    float rr = length(position.xz) * (1. + .1 * sin(an * 3. + 1.3) + .06 * sin(an * 7. + .4) + .04 * sin(an * 13. + 2.1));
+    vAlpha *= 1. - smoothstep(1.15, 1.75, rr);
   }`;
 const FS = `
   precision highp float;
-  varying vec3 vCol; varying float vAlpha, vBlur, vRot, vTilt, vFit;
+  uniform float uFade;
+  varying vec3 vCol; varying float vAlpha, vBlur, vRot, vTilt, vFit, vFilm, vKind;
   void main(){
     vec2 p = (gl_PointCoord - .5) * vFit;
     float c = cos(vRot), s = sin(vRot);
     vec2 q = vec2(c * p.x - s * p.y, s * p.x + c * p.y); q.y /= vTilt;
-    float sq = 1. - smoothstep(.5 - .08 * vFit, .5, max(abs(q.x), abs(q.y)));
+    float m = max(abs(q.x), abs(q.y));
+    if(vKind > 1.2 && vKind < 2.) m = max(abs(q.x) * .55 + .22, abs(q.y) * 3.2);   // a fibre: long and thin
+    float sq = 1. - smoothstep(.5 - (.08 + .2 * vFilm) * vFit, .5, m);
+    if(vKind < .5) sq = 1. - smoothstep(.18, .5, length(q));                        // fine grit: soft and round
     float r = length(p);
     float disc = (1. - smoothstep(.44, .5, r)) * (.85 + .3 * smoothstep(.25, .48, r));
-    float a = mix(sq, disc, vBlur) * vAlpha;
+    float a = mix(sq, disc, vBlur) * vAlpha * uFade;
     if(a < .01) discard;
   #ifdef GLINT
     gl_FragColor = vec4(vCol * a, 1.);
   #else
-    gl_FragColor = vec4(vCol, a);
+    // a lying flake is darker at its rim, where it meets what it lies on
+    gl_FragColor = vec4(vCol * mix(1., .6 + .4 * (1. - m * 2.), vFilm * .5), a);
   #endif
   }`;
 const matteMat = new THREE.ShaderMaterial({ uniforms:U, vertexShader:VS, fragmentShader:FS, defines:{ GLOSS:'26.' }, transparent:true, depthWrite:false });
@@ -451,17 +898,559 @@ const gM = bodies(0, NM, false), gG = bodies(NM, NG, true);
 const pM = new THREE.Points(gM, matteMat), pG = new THREE.Points(gG, glintMat);
 pM.renderOrder = 2; pG.renderOrder = 4;
 scene.add(pM, pG);
+const matteFloorMat = new THREE.ShaderMaterial({ uniforms:U, vertexShader:VS, fragmentShader:FS, defines:{ GLOSS:'26.', FLOORPASS:'' }, transparent:true, depthWrite:false });
+const glintFloorMat = new THREE.ShaderMaterial({ uniforms:U, vertexShader:VS, fragmentShader:FS, defines:{ GLINT:'', GLOSS:'60.', FLOORPASS:'' }, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending });
+const pMF = new THREE.Points(gM, matteFloorMat), pGF = new THREE.Points(gG, glintFloorMat);
+pMF.renderOrder = .5; pGF.renderOrder = .6;   // after the floor, before the thing's depth
+scene.add(pMF, pGF);
 
 /* ---------- the light ---------- */
-const haloMat = new THREE.ShaderMaterial({
-  uniforms:U, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
-  vertexShader:`varying vec2 vU; void main(){ vU = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
-  fragmentShader:`precision highp float; varying vec2 vU; uniform vec3 uLCol; uniform float uLPow;
-    void main(){ float r2 = dot(vU, vU); float core = exp(-r2 * 700.) * 3. + exp(-r2 * 110.) * .5; float halo = .14 / (1. + r2 * 28.) * (1. - smoothstep(.55, 1., r2));
-      gl_FragColor = vec4(uLCol * (core + halo) * uLPow, 1.); }`
+const footMat = new THREE.ShaderMaterial({
+  uniforms:{ uLCol:U.uLCol, uLPow:U.uLPow, uFade:U.uFade, uK:{ value:0 } },
+  transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
+  vertexShader:`varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+  fragmentShader:`precision mediump float; uniform vec3 uLCol; uniform float uLPow, uFade, uK; varying vec2 vP;
+    void main(){ float r = length(vP); float a = 1. - smoothstep(.0, 1., r); a = a * a * .55 + exp(-r * r * 30.) * .7; gl_FragColor = vec4(uLCol * uLPow * uK * uFade * a, 1.); }`
 });
+const foot = new THREE.Mesh(new THREE.CircleGeometry(1, 40), footMat);
+foot.rotation.x = -Math.PI / 2; foot.renderOrder = 1.5;   // after the thing's depth: a thing under the light takes the spot itself
+scene.add(foot);
+function placeFoot(){
+  const up = Math.max(0, Lt.p.y - GLIDE);
+  foot.position.set(Lt.p.x, .004, Lt.p.z);
+  foot.scale.setScalar(.11 + up * .42);
+  footMat.uniforms.uK.value = Math.min(1, up / .16) / (1 + up * 1.85);
+  foot.visible = up > .01;
+}
+const orbExpression = { glance:new THREE.Vector2(), motion:0, contact:0, release:0, phase:0, grip:0 };
+const haloMat = new THREE.ShaderMaterial({
+  uniforms:{ uLCol:U.uLCol, uLPow:U.uLPow, uGlance:{value:new THREE.Vector2()}, uGrip:{value:0} }, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
+  vertexShader:`varying vec2 vU; void main(){ vU = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+  fragmentShader:`precision highp float; varying vec2 vU; uniform vec3 uLCol; uniform float uLPow, uGrip; uniform vec2 uGlance;
+    void main(){
+      // The white centre leads. A coloured afterglow lingers on the trailing side.
+      vec2 nucleus = vU - uGlance, wake = vU + uGlance * 1.45;
+      float r2 = dot(vU, vU), tail = dot(wake, wake);
+      float core = exp(-dot(nucleus, nucleus) * 860.) * 2.55;
+      float mantle = exp(-r2 * 145.) * .54;
+      // Let the softer outer light show around a fingertip without offsetting the grab.
+      float halo = (.16 + .1 * uGrip) / (1. + tail * (34. - 24. * uGrip)) * (1. - smoothstep(.4, 1., r2));
+      vec3 edge = uLCol * uLCol;
+      gl_FragColor = vec4((mix(uLCol, vec3(1.), .38) * core + edge * mantle + edge * edge * halo) * uLPow, 1.);
+    }`
+});
+// A second light appears once on a late walk and recedes when approached.
 const halo = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.6), haloMat);
 halo.renderOrder = 3; scene.add(halo);
+const echoMat = haloMat.clone();
+echoMat.uniforms.uLCol.value.setRGB(.56,.75,1);
+echoMat.uniforms.uGlance.value.set(0,0);
+const echo = new THREE.Mesh(halo.geometry, echoMat);
+echo.renderOrder = 3;
+echo.visible = false;
+scene.add(echo);
+function visitEcho(){
+  const t = NIGHT.t - 103;
+  echo.visible = t >= 0 && t < 25 && !TR.on && !reduced;
+  if(!echo.visible) return;
+  const side = nightStops[0]?.k < 0 ? -1 : 1;
+  echo.position.copy(STEP).multiplyScalar(side * (.74 + .1 * Math.cos(t * .32)));
+  const close = 1 - smooth01(echo.position.distanceTo(Lt.p) / 2.6);
+  echo.position.addScaledVector(STEP, side * (.45 * close + .55 * smooth01((t - 17) / 8)));
+  echo.position.y = .39 + .09 * Math.sin(t * 1.7);
+  echo.position.x += .28 * Math.sin(t * .57);
+  echo.quaternion.copy(camera.quaternion);
+  echo.scale.setScalar(.68 + .05 * Math.sin(t * 1.7));
+  echoMat.uniforms.uLPow.value = .65 * smooth01(t / 4) * smooth01((25 - t) / 6);
+}
+// the air the light hangs in: a sheet just in front of the eye works out, for each pixel, how much light the
+// air along that line of sight scatters back, and whether the thing stands between that air and the light
+const airMat = new THREE.ShaderMaterial({
+  uniforms:U, transparent:true, depthTest:false, depthWrite:false, blending:THREE.AdditiveBlending,
+  vertexShader:`varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+  fragmentShader:`
+    precision highp float;
+    varying vec3 vW;
+    uniform vec3 uLight, uLCol; uniform float uLPow, uAir, uAirSh; uniform int uLampSteps;
+    ${SDF_GLSL}
+    ${LAMP_GLSL}
+    float shadow(vec3 ro, vec3 rd, float maxT){
+      float res = 1., t = .03;
+      for(int i = 0; i < SH_STEPS; i++){
+        float d = sdf(ro + rd * t);
+        res = min(res, 5. * d / t);
+        t += clamp(d, .03, .3);
+        if(res < .02 || t > maxT) break;
+      }
+      return clamp(res, 0., 1.);
+    }
+    void main(){
+      vec3 o = cameraPosition, d = normalize(vW - o);
+      float tmax = d.y < -1e-3 ? -o.y / d.y : 40.;              // the air ends at the floor
+      vec3 lo = uLight - o; float t0 = dot(lo, d);
+      float h = max(length(lo - d * t0), .06);
+      float I = min((atan((tmax - t0) / h) - atan(-t0 / h)) / h, 14.);
+      float occl = 1.;
+      if(uAirSh > .5 && uFormOn > .01){
+        vec3 p = o + d * clamp(t0, 0., tmax); vec3 L = uLight - p; float dl = length(L);
+        if(dl > .26) occl = mix(1., shadow(p, L / dl, dl - .22), uFormOn * uLampShK);   // right round the light nothing stands between
+      }
+      float a = uAir * uLPow * I * exp(-h * 1.6) * occl * .025;   // close round the light; the room stays dark
+      a += uAir * uLPow * (1. - exp(-min(tmax, 14.) * .06)) * .012 * (.6 + .4 * smoothstep(-.4, .3, d.y));   // and a far haze
+      // Keep the dither hash in range even when gl_FragCoord is mediump on mobile.
+      highp vec2 pixel = gl_FragCoord.xy;
+      vec3 hash = fract(pixel.xyx * vec3(.1031, .1030, .0973));
+      hash += dot(hash, hash.yzx + 33.33);
+      float jit = fract((hash.x + hash.y) * hash.z);
+      vec3 col = uLCol * max(a, 0.);
+      if(uLampPow > .001){
+        // a few steps through the lamp's cone: it hangs in the air, and the thing stands dark inside it
+        // Keep the same sample budget when portrait framing pulls the eye far back.
+        float mid = dot(uLamp + uLampDir * 2.4 - o, d);
+        float start = max(0., mid - 3.6), endT = min(tmax, mid + 3.6);
+        float dt = max(0., endT - start) / max(float(uLampSteps), 1.), la = 0.;
+        for(int i = 0; i < 10; i++){
+          if(i >= uLampSteps || dt <= 0.) break;
+          vec3 q = o + d * (start + dt * (float(i) + jit));
+          vec3 LL = uLamp - q; float ld2 = dot(LL, LL); vec3 tl = LL * inversesqrt(ld2);
+          float c = lampCone(tl); if(c < .001) continue;
+          la += c / (1. + ld2 * .9) * (uAirSh > .5 ? lampShade(q) : 1.) * (.35 + .65 * pow(max(-dot(tl, d), 0.), 3.));
+        }
+        col += uLampCol * uLampPow * uAir * la * dt * (.034 + .016 * uFog);
+        // A low band of haze separates the far pools without washing out the foreground.
+        float horizon = 1. - smoothstep(.0, .22, abs(d.y));
+        col += uSky * (1. + uFog * 1.35) * uNight * uAir *
+               (.24 + .46 * smoothstep(-.28, .18, d.y) + horizon * .94);
+        float invXZ = 1. / max(.04, dot(d.xz, d.xz));
+        if(uFarPow > .001) for(int k = 0; k < 6; k++){
+          if(k >= uFarAir) break;   // fewer far glows on a struggling device: the nearest ones are first
+          vec3 lo2 = uFar[k] - o; float t2 = dot(lo2, d);
+          if(t2 < 0. || t2 > tmax + 4.) continue;
+          vec3 delta = lo2 - d * t2;
+          float h2 = max(length(delta), .05);
+          // Project a soft column below each glow. No extra ray steps or texture reads.
+          float drop = delta.y * invXZ;
+          float side = dot(lo2.xz, vec2(d.z, -d.x));
+          float width = .22 + .38 * max(drop, 0.);
+          float beam = 1. - smoothstep(0., width * width, side * side * invXZ);
+          beam *= smoothstep(0., .52, drop) * (1. - smoothstep(1.2, uFar[k].y + .4, drop));
+          float glow = exp(-h2 * 7.) * .48 + exp(-h2 * 1.5) * (.046 + uFog * .075);
+          col += uLampCol * mix(vec3(1.), vec3(1.1, .96, .82), uFarW[k]) * uFarPow * uFarG[k] * uAir *
+                 (glow + beam * (.022 + .026 * uFog)) / (1. + t2 * (.072 + uFog * .065));
+        }
+      }
+      col += (jit - .5) / 255.;   // no banding
+      gl_FragColor = vec4(max(col, 0.), 1.);
+    }`,
+  defines:{ SH_STEPS:Math.max(8, Math.round(Q.shadowSteps / 2)) }
+});
+const air = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), airMat);
+air.renderOrder = 2; air.frustumCulled = false; scene.add(air);
+function placeAir(){
+  camera.getWorldDirection(camDir);
+  const hh = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * .5 * 1.05;
+  air.position.copy(camera.position).addScaledVector(camDir, .5);
+  air.quaternion.copy(camera.quaternion);
+  air.scale.set(hh * camera.aspect, hh, 1);
+}
+/* ---------- the lamp ---------- */
+const lampRT = new THREE.WebGLRenderTarget(256, 256, { depthBuffer:false, minFilter:THREE.LinearFilter, magFilter:THREE.LinearFilter });
+U.uLampSh.value = lampRT.texture;
+const lampShMat = new THREE.ShaderMaterial({
+  uniforms:U, depthTest:false, depthWrite:false,
+  vertexShader:`varying vec2 vU; void main(){ vU = uv; gl_Position = vec4(position.xy, 0., 1.); }`,
+  fragmentShader:`
+    precision highp float;
+    varying vec2 vU;
+    uniform vec3 uLamp;
+    ${SDF_GLSL}
+    void main(){
+      vec3 ro = vec3((vU.x - .5) * ${SHW.toFixed(1)}, .002, (vU.y - .5) * ${SHW.toFixed(1)});
+      vec3 L = uLamp - ro; float maxT = length(L); vec3 rd = L / maxT;
+      float res = 1., t = .02, first = 4.;
+      for(int i = 0; i < 64; i++){
+        float d = sdf(ro + rd * t);
+        if(d < .004){ first = min(first, t); res = 0.; break; }
+        res = min(res, 9. * d / t);
+        t += clamp(d, .01, .25);
+        if(t > maxT) break;
+      }
+      gl_FragColor = vec4(clamp(res, 0., 1.), clamp(first / 4., 0., 1.), 0., 1.);
+    }`
+});
+const lampShScene = new THREE.Scene(), lampShCam = new THREE.Camera();
+{ const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), lampShMat); q.frustumCulled = false; lampShScene.add(q); }
+let lampDirty = true, lampLast = -1, lampPassN = 0, lampPasses = 0;
+setInterval(() => { lampPasses = lampPassN; lampPassN = 0; }, 1000);   // true: redraw now · 'move': redraw at most ~12 times a second
+function lampShadowPass(){
+  if(!lampDirty || !U.uLampPow.value) return;
+  if(lampDirty === 'move' && now - lampLast < 1 / 12) return;
+  lampDirty = false; lampLast = now; lampPassN++;
+  const prev = renderer.getRenderTarget();
+  renderer.setRenderTarget(lampRT); renderer.render(lampShScene, lampShCam); renderer.setRenderTarget(prev);
+}
+const flick = { next:0, t:-1, v:1 };
+function setLamp(kind){
+  S.lamp = kind;
+  const on = kind !== 'off';
+  if(!on){ setReach(0); for(const r of routes) r.el.hidden = true; }
+  if(on) U.uLampCol.value.setRGB(...LAMP_COL[kind]);
+  U.uNight.value = on ? 1 : 0;
+  renderer.setClearColor(on ? 0x04060a : 0x030303, 1);
+  lampDirty = true;
+}
+function stepLamp(dt){
+  stepStreet(dt);
+  if(S.lamp === 'off'){ U.uLampPow.value = 0; U.uFarPow.value = 0; return; }
+  // now and then it falters, the way old lamps do, and for a moment only the small light is left
+  if(!flick.next) flick.next = now + 25 + Math.random() * 40;
+  if(flick.t < 0 && now > flick.next && !reduced){ flick.t = 0; flick.next = now + 45 + Math.random() * 70; }
+  let v = 1;
+  if(flick.t >= 0){
+    flick.t += dt;
+    const k = flick.t;
+    v = k < .08 ? .15 : k < .2 ? .9 : k < .27 ? .1 : k < .9 ? .02 : k < 1.05 ? .6 : k < 1.12 ? .05 : Math.min(1, .3 + (k - 1.12) * 1.5);
+    if(k > 1.6) flick.t = -1;
+  }
+  flick.v = v;
+  const here = lampOf(S.at);
+  U.uLampPow.value = (LAMP_POW[S.lamp] || 1) * v * TR.gain * here.gain * (here.dead ? .45 : 1) * CLOCK.lamp * NIGHT.lamp(0);
+  U.uFarPow.value = (LAMP_POW[S.lamp] || 1) * .9 * TR.gain * CLOCK.lamp;
+  lampShadowPass();
+}
+// passing from one lamp to the next: the view and the light go down the street together; on arrival the lamps
+// dip for a breath, and in that dark the place left behind is put away and the next one taken up
+// once, far down the street, the lamps go out one by one, and for a while only what was left under them glows,
+// brighter where the small light comes near. Then they come back, last out first on
+const NIGHT = { t:-1, OFF:{ 1:3, '-1':7, '-2':10, 2:12, 3:13.5, 4:15, 0:18 }, END:160, glow:{ value:0 }, orb:{ value:new THREE.Vector3() },
+  lamp(k){
+    if(this.t < 0) return 1;
+    const off = this.OFF[k] ?? 15, on = 135 + (18 - off) * .9;
+    return this.t < on ? 1 - smooth01((this.t - off) / 1.4) : smooth01((this.t - on) / 2);
+  } };
+const TR = { look:-1, lookK:0, on:false, k:0, t:0, dur:2.8, snapped:false, gain:1, reach:0, reachK:0, call:0, pending:0, lt0:new THREE.Vector3(), tg0:new THREE.Vector3(0, .55, 0) };
+const _sv = new THREE.Vector3();
+const STREET_CENTER = ORB.target.clone();
+const _pool = new THREE.Vector3();
+function poolOf(k){ return _pool.copy(LAMP.head).addScaledVector(STEP, k).addScaledVector(STEP_N, lampOf(S.at + k).shift).setY(0); }
+// Use the same screen point for the glow, the press and the drag target.
+const routes = [ {k:1, el:$('edgeNext')}, {k:-1, el:$('edgePrev')} ];
+function litRoute(k){ return S.lamp !== 'off' && NIGHT.lamp(k) > .15 && !TR.on; }
+function updateRoutes(){
+  const w = V.w, h = V.h;
+  for(const route of routes){
+    const {k,el} = route;
+    if(!litRoute(k)){ el.hidden = true; continue; }
+    const v = projected.copy(poolOf(k)).project(camera);
+    const behind = v.z > 1 || v.z < -1 || !Number.isFinite(v.x + v.y);
+    const x = behind ? w * (k > 0 ? .75 : .25) : (v.x + 1) * w / 2;
+    const y = behind ? h : (1 - v.y) * h / 2;
+    route.x = clamp(x, 32, w-32); route.y = clamp(y, 76, h-52);
+    route.edge = route.x !== x || route.y !== y;
+  }
+  const [a,b] = routes;
+  if(litRoute(1) && litRoute(-1) && (a.edge || b.edge) && Math.hypot(a.x-b.x,a.y-b.y) < 86){
+    const r = a.edge ? a : b, other = r === a ? b : a;
+    if(h >= 310) r.y = other.y + (other.y > h/2 ? -88 : 88);
+    else r.x = other.x + (other.x > w/2 ? -88 : 88);
+  }
+  for(const {k,el,x,y,edge} of routes){
+    if(!litRoute(k)) continue;
+    el.hidden = !edge;
+    if(!edge) continue;
+    el.style.transform = 'translate(' + Math.round(x-40) + 'px,' + Math.round(y-19) + 'px)';
+    el.style.opacity = String(.46 + (TR.reachK === k ? .54 * Math.min(1, TR.reach / 1.2) : 0));
+  }
+}
+function poolAt(x, y, radius){
+  let k = 0, best = radius;
+  for(const p of routes){
+    const side = p.k;
+    if(!litRoute(side)) continue;
+    const d = Math.hypot(p.x - x, p.y - y);
+    if(d < best){ best = d; k = side; }
+  }
+  return k;
+}
+// The other way to go on: draw the light over to a lamp's pool and let it rest there. The lamp answers as the
+// hand comes near its pool (it brightens), fills while the light rests on it, and falls back if the hand moves
+// off. Only a pressing hand does this; a hover only makes the lamp answer, and the light wandering alone never does.
+const EDGE = { k:0, seen:-1, x:0, y:0, near:[0, 0], glow:[0, 0] };
+function handNear(x, y, hover){
+  EDGE.seen = now;
+  const radius = coarse ? 44 : 30;
+  for(const q of routes){
+    const side = q.k;
+    const d = !litRoute(side) ? 1e9 : Math.hypot(q.x - x, q.y - y);
+    EDGE.near[side > 0 ? 0 : 1] = 1 - smooth01((d - radius) / 120);
+  }
+  const k = hover ? 0 : poolAt(x, y, radius);
+  // it fills only while the hand rests there: a hand passing over a pool on its way round does not go
+  if(k && EDGE.k === k && TR.reachK === k && Math.hypot(x - EDGE.x, y - EDGE.y) > (coarse ? 9 : 6)){ TR.reach = 0; EDGE.x = x; EDGE.y = y; }
+  if(k){ if(EDGE.k !== k || TR.reachK !== k){ setReach(k); EDGE.x = x; EDGE.y = y; } EDGE.k = k; }
+  else if(EDGE.k){ if(TR.reachK === EDGE.k) setReach(0); EDGE.k = 0; }
+}
+function setReach(k){
+  if(!k) EDGE.k = 0;
+  if(!k || TR.reachK !== k) TR.reach = 0;
+  TR.reachK = k;
+}
+// before it goes on alone, the light hesitates: a little way toward the next lamp, then back to where the thing
+// stood; a few grains of the shell rise to it, and it takes them along
+const _lb = new THREE.Vector3();
+function lookBack(dt){
+  releaseHeight();
+  TR.look += dt;
+  const t = TR.look, a = 1 - Math.exp(-dt * 1.6);
+  _lb.copy(STEP).multiplyScalar(TR.lookK).setY(0).normalize();
+  const reach = t < 1.6 ? 1.3 : .42;
+  Lt.t.x += (F.x + _lb.x * reach - Lt.t.x) * a; Lt.t.z += (F.z + _lb.z * reach - Lt.t.z) * a; clampLight(Lt.t);
+  if(t >= 2.2 && t - dt < 2.2){
+    let n = 0;
+    for(let i = 0; i < N && n < 9; i++){
+      if(st[i] !== 1 || era[i] !== curEra || ghost[i] || rnd() > .2) continue;
+      st[i] = 0; freeCount++; n++;
+      const dx = Lt.p.x - px[i], dy = Lt.p.y - py[i], dz = Lt.p.z - pz[i], r = Math.hypot(dx, dy, dz) + 1e-3, sp = .35 + rnd() * .25;
+      vx[i] = sp * dx / r; vy[i] = sp * dy / r + .1; vz[i] = sp * dz / r;
+      carry[i] = 1; from[i] = placeTint(S.at) + 1; kick[i] = .9; paint(i);
+    }
+  }
+  if(t > 3.8){ TR.look = -1; TR.why = 'alone'; startTravel(TR.lookK); }
+}
+function startTravel(k){
+  if(TR.on || !F) return;
+  if(TR.look >= 0){ TR.look = -1; nextEra(); }
+  save();
+  clearCue();
+  cancelControls();
+  releaseHeight();
+  TR.on = true; TR.pending = 0; TR.k = k; TR.t = 0; TR.snapped = false; TR.reach = 0; TR.reachK = 0; TR.call = 0;
+  TR.lt0.copy(Lt.p); TR.tg0.copy(ORB.target);
+  NW.home = null;
+  say(KO ? '빛이 다음 가로등으로 갑니다.' : 'The light goes on to the next lamp.', 6);
+}
+function packPlace(){
+  save();
+  const P = {}; for(const key of PLACE_KEYS) if(S[key] !== undefined){ P[key] = S[key]; delete S[key]; }
+  P.t = Date.now();
+  return P;
+}
+function newPlace(){
+  // once, past the first few lamps, one stands over nothing at all
+  if(!S.selfSeen && Object.keys(S.order).length >= 3){
+    S.selfSeen = 1;
+    return { eras:[{ type:'self', x:0, z:0, rot:0, s:1, seed:(Math.random() * 2 ** 31) | 0 }], left:[], rest:'', phase:null, shots:{} };
+  }
+  // a lamp not yet visited: something from the same season, not what stands under the lamps beside it
+  const near = [S.places[S.at - 1], S.places[S.at + 1]].flatMap(P => P ? P.eras.map(e => e.type) : []);
+  const pool = THEMES[S.theme || 'room'].filter(t => !near.includes(t));
+  const type = pool[Math.floor(Math.random() * pool.length)] || THEMES[S.theme || 'room'][0];
+  return { eras:[{ type, x:(Math.random() - .5) * .3, z:(Math.random() - .5) * .3, rot:Math.random() * 6.283, s:.9 + Math.random() * .2, seed:(Math.random() * 2 ** 31) | 0 }], left:[], rest:'', phase:null, shots:{} };
+}
+function checkNight(){
+  if(S.nightDone || NIGHT.t >= 0 || Object.keys(S.order).length < 5) return;
+  const count = Object.values(S.places).reduce((n, place) => n + place.left.length, S.left.length);
+  if(count >= 10) NIGHT.t = 0;
+}
+function arriveAt(k){
+  if(exposure) finishExposure();
+  const cargo = [];
+  for(let i = 0; i < N; i++) if(carry[i] && st[i] === 0) cargo.push([px[i] - Lt.p.x, py[i] - Lt.p.y, pz[i] - Lt.p.z, from[i]]);
+  const was = S.at, P0 = packPlace();
+  S.places[was] = P0;
+  S.at = was + k;
+  S.recent = [was, ...S.recent.filter(id => id !== was && id !== S.at)].slice(0, 8);
+  if(!S.order[S.at]) S.order[S.at] = Object.keys(S.order).length + 1;
+  const P = S.places[S.at] || newPlace(); delete S.places[S.at];
+  const away = P.t ? (Date.now() - P.t) / 1000 : 0;
+  for(const key of PLACE_KEYS) delete S[key];
+  Object.assign(S, P); delete S.t;
+  if(!S.shots) S.shots = {};
+  rememberShots(S);
+  // everything shifts back by one lamp, so the place now under the light stands where the last one stood
+  _sv.copy(STEP).multiplyScalar(k);
+  U.uStreet.value.x += _sv.x; U.uStreet.value.y += _sv.z;
+  ORB.target.sub(_sv); Lt.p.sub(_sv); Lt.t.sub(_sv); Lt.anchor.sub(_sv); TR.tg0.sub(_sv);
+  clampLight(Lt.t); Lt.p.x = Lt.t.x; Lt.p.z = Lt.t.z;
+  placeLamps(); QL.capped = false;
+  handOver(k);
+  enterPlace();
+  // what the light carried comes with it, still turning
+  takeCargo(cargo);
+  carryAge = 0;
+  checkNight();
+  // a place left a while is not as it was: some of what lay on its older shells has come down again
+  if(away > 20){
+    const frac = Math.min(.3, away / 1800);
+    for(let i = 0; i < N; i++) if(st[i] === 1 && era[i] < curEra && rnd() < frac * erosionRate(era[i])){ spawnTop(i); freeCount++; }
+  }
+  save();
+}
+function stepStreet(dt){
+  // calling and answering lamps
+  // Ease the held light away as the camera follows it. An idle crossing has no hand cue.
+  const cue = U.uReach.value;
+  if(TR.reachK) cue.set(FAR_K.indexOf(TR.reachK), smooth01(TR.reach / (EDGE.k ? 1.5 : 1.2)));
+  else if(cue.y > .001) cue.y *= Math.exp(-dt * 5);
+  else cue.set(-1, 0);
+  for(let j = 0; j < FAR_K.length; j++){
+    const L = lampOf(S.at + FAR_K[j]);
+    let g = L.gain;
+    if(L.dead) g = Math.sin(time * .41 + FAR_K[j] * 5.3) > .985 ? .8 : .1;
+    g *= NIGHT.lamp(FAR_K[j]);
+    if(FAR_K[j] === (TR.pending || 1) && TR.call > 0) g += .9 * (.5 + .5 * Math.sin(time * 11 + Math.sin(time * 3.1) * 2)) * Math.min(1, TR.call / 2);
+    if(j === cue.x) g += 1.4 * cue.y * NIGHT.lamp(FAR_K[j]);
+    const nk = FAR_K[j] === 1 ? 0 : FAR_K[j] === -1 ? 1 : -1;
+    if(nk >= 0){ EDGE.glow[nk] += (EDGE.near[nk] - EDGE.glow[nk]) * Math.min(1, dt * 4); g += .7 * EDGE.glow[nk] * NIGHT.lamp(FAR_K[j]); }
+    FAR_G[j] = g;
+  }
+  TR.call = Math.max(0, TR.call - dt);
+  if(NW.home && time - NW.at > .3){
+    ORB.target.lerp(NW.home, 1 - Math.exp(-dt * .8));
+    if(ORB.target.distanceTo(NW.home) < .01){ ORB.target.copy(NW.home); NW.home = null; }
+    clampLight(Lt.t);
+  }
+  if(NIGHT.t >= 0){ NIGHT.t += dt; if(NIGHT.t > NIGHT.END){ NIGHT.t = -1; S.nightDone = 1; save(); } }
+  // the neighbours' dust is lit by its own lamp: as that lamp goes out in the long night, or calls, so does what lies under it
+  for(const [k, c] of clouds){ const j = FAR_K.indexOf(k); c.material.uniforms.uGain.value = j >= 0 ? FAR_G[j] : 1; }
+  // the hour and the weather, when they turn, turn slowly
+  if(clockTo){
+    const a = Math.min(1, dt / 12);
+    for(let i = 0; i < 3; i++) CLOCK.sky[i] += (clockTo.sky[i] - CLOCK.sky[i]) * a;
+    CLOCK.lamp += (clockTo.lamp - CLOCK.lamp) * a; CLOCK.warm += (clockTo.warm - CLOCK.warm) * a;
+    U.uSky.value.set(...CLOCK.sky); placeLamps();
+    if(Math.abs(CLOCK.lamp - clockTo.lamp) + Math.abs(CLOCK.warm - clockTo.warm) + Math.abs(CLOCK.sky[0] - clockTo.sky[0]) < .002){ Object.assign(CLOCK, clockTo, { sky:[...clockTo.sky] }); clockTo = null; }
+  }
+  if(wxTo){
+    const a = Math.min(1, dt / 30);
+    for(const key of WX_KEYS) WX[key] += (wxTo[key] - WX[key]) * a;
+    if(WX_KEYS.every(key => Math.abs(WX[key] - wxTo[key]) < .003)){ Object.assign(WX, wxTo); wxTo = null; }
+  }
+  U.uWet.value = Math.min(1, WX.wet + lampOf(S.at).damp); U.uFog.value = WX.fog;
+  NIGHT.glow.value = 1 - NIGHT.lamp(0); NIGHT.orb.value.copy(Lt.p);
+  if(TR.reachK && !litRoute(TR.reachK)) setReach(0);
+  if(EDGE.k && !pts.size){ if(TR.reachK === EDGE.k) setReach(0); EDGE.k = 0; }
+  if(now - EDGE.seen > .4) EDGE.near[0] = EDGE.near[1] = 0;
+  if(TR.reachK && !TR.on){ TR.reach += dt; if(TR.reach > (EDGE.k ? 1.5 : 1.2)){ TR.why = EDGE.k ? 'drag' : 'press'; startTravel(TR.reachK); } }
+  else TR.reach = 0;
+  for(const [, c] of clouds){ const u = c.material.uniforms.uIn; if(u.value < 1) u.value = Math.min(1, u.value + dt * 1.1); }
+  if(handoff.geometry !== EMPTY_CLOUD){
+    handoff.material.uniforms.uIn.value = 1 - U.uFade.value;
+    if(U.uFade.value >= 1){ handoff.geometry.dispose(); handoff.geometry = EMPTY_CLOUD; }
+  }
+  if(!TR.on){ TR.gain = Math.min(1, TR.gain + dt * 1.2); U.uFade.value = Math.min(1, U.uFade.value + dt * 1.5); U.uView.value.copy(ORB.target); return; }
+  TR.t += dt;
+  const u = smooth01(TR.t / (TR.dur - .3));
+  _sv.copy(STEP).multiplyScalar(TR.k);
+  ORB.target.copy(TR.tg0).lerp(STREET_CENTER, u).addScaledVector(_sv, u);
+  // the light goes a little ahead of the view
+  const ul = smooth01(TR.t / (TR.dur - .9));
+  Lt.t.copy(TR.lt0).addScaledVector(_sv, ul); Lt.t.y = GLIDE; Lt.h = GLIDE;
+  // no going dark: the lamps only breathe low as one place hands over to the next, and the dust of the place
+  // left thins out while the next one's comes in (the swap itself falls inside that)
+  TR.gain = TR.t < TR.dur - .5 ? 1 : Math.max(.55, 1 - (TR.t - (TR.dur - .5)) / .3 * .45);
+  U.uFade.value = 1 - smooth01((TR.t - (TR.dur - .85)) / .6);
+  if(!TR.snapped && TR.t > TR.dur - .2){ TR.snapped = true; arriveAt(TR.k); TR.on = false; TR.gain = .55; U.uFade.value = 0; thud(); }
+  U.uView.value.copy(ORB.target);
+  placeCamera();
+}
+function smooth01(x){ x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); }
+
+/* the other places: only what rests there, drawn still, lit by their own lamp */
+// Photographed layers weather at half speed, both here and while the player is away.
+function erosionRate(layer){
+  return S.exposed[layer] ? .5 : 1;
+}
+const clouds = new Map();
+let nightStops = [];
+const cloudMat = new THREE.ShaderMaterial({
+  uniforms:{ uProj:U.uProj, uLampCol:U.uLampCol, uFarPow:U.uFarPow, uPool:{ value:new THREE.Vector2() }, uGain:{ value:1 }, uIn:{ value:1 }, uGlow:NIGHT.glow, uOrb:NIGHT.orb },
+  transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
+  vertexShader:`attribute vec3 aCol; uniform float uProj, uFarPow, uGlow, uGain, uIn; uniform vec2 uPool; uniform vec3 uLampCol, uOrb; varying vec3 vC;
+    void main(){
+      vec4 mv = modelViewMatrix * vec4(position, 1.);
+      gl_Position = projectionMatrix * mv;
+      gl_PointSize = clamp(.022 * uProj / -mv.z, 1., 5.);
+      float pool = 1. - smoothstep(.3, 2.4, length(position.xz - uPool));
+      vC = aCol * (.07 + uFarPow * uGain * .22 * pool * (.6 + .4 * uLampCol)) + aCol * uGlow * (.16 + .8 * (1. - smoothstep(.4, 2.8, distance(position, uOrb))));   // in the long night what was left glows
+      vC *= uIn;
+    }`,
+  fragmentShader:`precision mediump float; varying vec3 vC;
+    void main(){ vec2 q = gl_PointCoord - .5; float a = smoothstep(.5, .1, length(q)); gl_FragColor = vec4(vC * a, a); }`
+});
+const LAMP_FOOT = (() => { const t = LAMP.head.y / -LAMP.dir.y; return new THREE.Vector2(LAMP.head.x + LAMP.dir.x * t, LAMP.head.z + LAMP.dir.z * t); })();
+// one slot for each neighbour: a lasting material (its shader built once, at the start) and a geometry swapped per place
+const EMPTY_CLOUD = new THREE.BufferGeometry();
+EMPTY_CLOUD.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, -40, 0]), 3));
+EMPTY_CLOUD.setAttribute('aCol', new THREE.BufferAttribute(new Float32Array(3), 3));
+const cloudSlots = new Map([-2, -1, 1, 2].map(k => {
+  const mat = cloudMat.clone(); mat.uniforms.uProj = U.uProj; mat.uniforms.uLampCol = U.uLampCol; mat.uniforms.uFarPow = U.uFarPow; mat.uniforms.uGlow = NIGHT.glow; mat.uniforms.uOrb = NIGHT.orb;
+  const c = new THREE.Points(EMPTY_CLOUD, mat); c.renderOrder = .4; c.frustumCulled = false; scene.add(c);
+  return [k, c];
+}));
+// on arrival, what was seen of the next place from afar is not dropped at once: it stays where it was and gives way
+// as the place's own dust comes in
+const handoff = (() => {
+  const mat = cloudMat.clone(); mat.uniforms.uProj = U.uProj; mat.uniforms.uLampCol = U.uLampCol; mat.uniforms.uFarPow = U.uFarPow; mat.uniforms.uGlow = NIGHT.glow; mat.uniforms.uOrb = NIGHT.orb;
+  const c = new THREE.Points(EMPTY_CLOUD, mat); c.renderOrder = .4; c.frustumCulled = false; scene.add(c); return c;
+})();
+function handOver(k){
+  const c = cloudSlots.get(k);
+  if(handoff.geometry !== EMPTY_CLOUD) handoff.geometry.dispose();
+  handoff.geometry = c ? c.geometry : EMPTY_CLOUD;
+  if(!c || c.geometry === EMPTY_CLOUD) return;
+  c.geometry = EMPTY_CLOUD;
+  handoff.position.set(-STEP.x * k, 0, -STEP.z * k);
+  handoff.material.uniforms.uPool.value.copy(c.material.uniforms.uPool.value);
+  handoff.material.uniforms.uGain.value = 1; handoff.material.uniforms.uIn.value = 1;
+}
+function buildClouds(){
+  for(const [, c] of cloudSlots) if(c.geometry !== EMPTY_CLOUD){ c.geometry.dispose(); c.geometry = EMPTY_CLOUD; }
+  clouds.clear();
+  const stops = [];
+  const cap = coarse ? 3500 : 6000;
+  for(const k of [-2, -1, 1, 2]){
+    const P = S.places[S.at + k]; if(!P || !P.rest) continue;
+    let b; try { const str = atob(P.rest); b = new Uint8Array(str.length); for(let i = 0; i < str.length; i++) b[i] = str.charCodeAt(i); } catch { continue; }
+    const dv = new DataView(b.buffer), m = Math.floor(b.length / REC), take = Math.min(m, cap), last = P.eras.length - 1;
+    const pos = new Float32Array(take * 3), col = new Float32Array(take * 3);
+    const focus = new THREE.Vector3();
+    let recorded = 0;
+    for(let j = 0; j < take; j++){
+      const o = Math.floor(j * m / take) * REC, e = dv.getInt16(o + 6), ea = e & 0xff, fr = (e >> 8) & 7, age = last - ea;
+      pos[j * 3] = dv.getInt16(o) / 8000 + STEP.x * k; pos[j * 3 + 1] = dv.getInt16(o + 2) / 8000; pos[j * 3 + 2] = dv.getInt16(o + 4) / 8000 + STEP.z * k;
+      const tint = fr ? FOREIGN[fr - 1] : ERA_TINT[ea % ERA_TINT.length], f = (age <= 0 ? 1 : Math.max(.35, .8 - .12 * age)) * (e & 0x4000 ? .7 : 1);
+      // Give photographed grains a warm reflection and circle their actual position.
+      const kept = !!P.exposed?.[ea];
+      if(kept){
+        focus.x += pos[j * 3];
+        focus.z += pos[j * 3 + 2];
+        recorded++;
+      }
+      col[j * 3] = tint[0] * f * (kept ? 1.35 : 1);
+      col[j * 3 + 1] = tint[1] * f * (kept ? 1.15 : 1);
+      col[j * 3 + 2] = tint[2] * f;
+    }
+    if(take){
+      if(recorded) focus.divideScalar(recorded);
+      else focus.copy(STEP).multiplyScalar(k);
+      const id = S.at + k;
+      const lastVisit = S.recent.indexOf(id);
+      const recency = lastVisit >= 0 ? -lastVisit : (S.order[id] || 0) - Object.keys(S.order).length - 8;
+      stops.push({ k, focus, kept:recorded > 0, recency });
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aCol', new THREE.BufferAttribute(col, 3));
+    const c = cloudSlots.get(k), sh = lampOf(S.at + k).shift;
+    c.geometry = g;
+    c.material.uniforms.uPool.value.set(LAMP_FOOT.x + STEP.x * k + STEP_N.x * sh, LAMP_FOOT.y + STEP.z * k + STEP_N.z * sh);
+    c.material.uniforms.uIn.value = 0;   // comes in, rather than appearing
+    clouds.set(k, c);
+  }
+  // Plan once on arrival, using only places whose dust is visible from this lamp.
+  stops.sort((a, b) => Number(b.kept) - Number(a.kept) || b.recency - a.recency);
+  nightStops = stops;
+}
 const Lt = { p:new THREE.Vector3(1.2, .3, 1.0), v:new THREE.Vector3(), t:new THREE.Vector3(1.2, .3, 1.0), anchor:new THREE.Vector3(1.2, .3, 1.0), input:-1e9, pow:0 };
 
 /* ---------- dust colour, written when a body changes state ---------- */
@@ -474,44 +1463,120 @@ function lay(i, x, y, z){
   const a = i < NM ? normM : normG, o = (i < NM ? i : i - NM) * 3;
   a[o] = x; a[o + 1] = y; a[o + 2] = z; normDirty = true;
 }
+// in a hollow (under a tier of the tree, between the snowman's spheres) the coat lies in its own shade
+function hollow(i){
+  if(!F || !F.prims) return 1;
+  const n0 = nx[i] / 100, n1 = ny[i] / 100, n2 = nz[i] / 100;
+  const a = sdf(px[i] + n0 * .07, py[i] + n1 * .07, pz[i] + n2 * .07) / .07;
+  const b = sdf(px[i] + n0 * .16, py[i] + n1 * .16, pz[i] + n2 * .16) / .16;
+  return .42 + .58 * Math.min(1, Math.max(0, (a + b) * .5));
+}
 function paint(i){
   const a = i < NM ? tintM : tintG, o = (i < NM ? i : i - NM) * 4;
   let c, still = 1, k = 1;
-  if(st[i] === 0){ c = ERA_TINT[curEra % ERA_TINT.length]; still = 0; k = .7; }
-  else if(st[i] === 2){ c = [.7, .68, .66]; k = .6; }
-  else { const old = curEra - era[i]; c = ERA_TINT[era[i] % ERA_TINT.length]; k = old ? Math.max(.6, 1.3 * Math.pow(.84, old)) : 1.35; if(!old) still = 2; }
+  if(st[i] === 0){ c = from[i] ? FOREIGN[from[i] - 1] : ERA_TINT[curEra % ERA_TINT.length]; still = 0; k = carry[i] ? 1.1 : .7; }
+  else if(st[i] === 2){ c = [.7, .68, .66]; k = .55; }
+  else {
+    const old = curEra - era[i], base = from[i] ? FOREIGN[from[i] - 1] : ERA_TINT[era[i] % ERA_TINT.length];
+    if(!old && !ghost[i]){ c = base; k = 1.35 * hollow(i); still = 2; }
+    else if(!old){ c = base; k = .95; }   // shed by a moving thing: of this stratum, but no longer its coat
+    else {
+      // each stratum down weathers: the last one goes to warm sand, the older ones to a cool ash, and they dim
+      const t = Math.min(1, (old - 1) / 3), A = [.98 + (.6 - .98) * t, .84 + (.65 - .84) * t, .66 + (.74 - .66) * t];
+      c = [base[0] * .3 + A[0] * .7, base[1] * .3 + A[1] * .7, base[2] * .3 + A[2] * .7];
+      k = Math.max(.42, .95 * Math.pow(.8, old - 1));
+    }
+  }
   a[o] = c[0] * k; a[o + 1] = c[1] * k; a[o + 2] = c[2] * k; a[o + 3] = still;
   tintDirty = true;
 }
 function spawnTop(i){
   const a = rnd() * 6.283, r = BX * Math.sqrt(rnd());
-  st[i] = 0; px[i] = Math.cos(a) * r; pz[i] = Math.sin(a) * r; py[i] = TOP + rnd() * .4;
+  st[i] = 0; ghost[i] = 0; carry[i] = 0; from[i] = 0; px[i] = Math.cos(a) * r; pz[i] = Math.sin(a) * r; py[i] = TOP + rnd() * .4;
   vx[i] = vy[i] = vz[i] = 0; paint(i);
 }
 
+/* ---------- a thing that moves ---------- */
+let movingNow = false;
+function poseAt(mt){
+  const P = 20, k = Math.floor(mt / P), ph = mt - k * P;
+  const from = k % 2 ? F.poseB : F.poseA, to = k % 2 ? F.poseA : F.poseB;
+  const q = ph < 14 ? 0 : (t => t * t * (3 - 2 * t))((ph - 14) / 6);
+  return [from[0] + (to[0] - from[0]) * q, from[1] + (to[1] - from[1]) * q, from[2] + (to[2] - from[2]) * q];
+}
+function setPose(mt){
+  F.mt = mt; [F.x, F.z, F.rot] = poseAt(mt);
+  setFormFrame(); placeSamples();
+  occ.position.set(F.x, 0, F.z); occ.rotation.y = F.rot;
+  U.uForm.value.set(F.x, F.z, 0, F.rot);
+  lampDirty = true;
+}
+function movePose(dt){
+  F.mt += dt;
+  const P = 20, k = Math.floor(F.mt / P), ph = F.mt - k * P;
+  const from = k % 2 ? F.poseB : F.poseA, to = k % 2 ? F.poseA : F.poseB;
+  const q = ph < 14 ? 0 : (t => t * t * (3 - 2 * t))((ph - 14) / 6);   // fourteen seconds still, six moving
+  const was = movingNow; movingNow = q > 0 && q < 1;
+  if(!movingNow && !was) return;
+  const ox = F.x, oz = F.z, oc = fc, os = fs;
+  F.x = from[0] + (to[0] - from[0]) * q; F.z = from[1] + (to[1] - from[1]) * q; F.rot = from[2] + (to[2] - from[2]) * q;
+  setFormFrame(); placeSamples();
+  // what lies on it is carried along, except that a little is shaken loose as it goes and stays hanging where
+  // it was: the room keeps a long exposure of the move
+  for(let i = 0; i < N; i++){
+    if(st[i] !== 1 || era[i] !== curEra || ghost[i]) continue;
+    if(movingNow && rnd() < dt * .07){ ghost[i] = 1; kick[i] = .5; paint(i); continue; }
+    const dx = px[i] - ox, dz = pz[i] - oz, lx = oc * dx - os * dz, lz = os * dx + oc * dz;
+    px[i] = F.x + fc * lx + fs * lz; pz[i] = F.z - fs * lx + fc * lz;
+    const nlx = oc * nx[i] - os * nz[i], nlz = os * nx[i] + oc * nz[i];
+    lay(i, (fc * nlx + fs * nlz) / 100, ny[i] / 100, (-fs * nlx + fc * nlz) / 100);
+  }
+  occ.position.set(F.x, 0, F.z); occ.rotation.y = F.rot;
+  U.uForm.value.set(F.x, F.z, 0, F.rot);
+  lampDirty = movingNow ? (lampDirty === true ? true : 'move') : true;   // the last step, where it stops, is exact
+}
+
 /* ---------- eras ---------- */
-let coverage = 0, leaving = 0, toldGather = false;
+let coverage = 0, leaving = 0, toldGather = false, align = 0, alignHold = 0, ready = 0;
+let peakCov = 0, peakAt = 0, brushTime = 0, firstContact = -Infinity;
+const adhesion = { ball:1.65, camera:1.55, chair:1.4, bag:1.3, gifts:1.35, sled:1.2, door:1.25, vase:1.15, candles:.85 };
 function startEra(){
+  dustMark = null; lastSweep = -Infinity; peakCov = 0; peakAt = now; brushTime = selfT = 0; firstContact = -Infinity;
+  resetIdle();
   curEra = S.eras.length - 1;
   const E = S.eras[curEra];
   F = makeForm(E); setFormFrame();
   buildOccluder(); makeSamples();
   U.uFormOn.value = 1;
+  U.uReveal.value = 1;
   for(let i = 0; i < N; i++) paint(i);
-  $('era').textContent = T.era(curEra + 1);
-  coverage = 0; toldGather = false;
+  $('era').textContent = (Object.keys(S.order).length > 1 ? `Lamp ${S.order[S.at]} · ` : '') + M.era(curEra + 1);
+  coverage = 0; toldGather = false; alignHold = 0; movingNow = false; ready = 0;
+  U.uLampShK.value = .25;
 }
 function seedEdge(){
-  // a thing never arrives wholly unseen: one edge, on the side facing the viewer, already holds a little dust
+  // a thing never arrives wholly unseen: one edge, on the side facing the viewer, already holds a little dust.
+  // Not under the empty lamp: there is nothing there until the light itself is still
+  if(F.type === 'self') return;
   const ns = samples.length / 3; if(!ns) return;
   const cx = camera.position.x - F.x, cz = camera.position.z - F.z, cl = Math.hypot(cx, cz) || 1;
   let best = 0, bs = -1e9;
   for(let k = 0; k < ns; k++){
     const sx = samples[k * 3] - F.x, sy = samples[k * 3 + 1], sz = samples[k * 3 + 2] - F.z;
-    const v = sy * 1.2 + (sx * cx + sz * cz) / cl;
+    const front = (sx * cx + sz * cz) / cl;
+    let v = sy * 1.2 + front;
+    if(F.type === 'tree') v = front - 4 * Math.abs(sy - .52 * F.s);
+    if(F.type === 'wreath'){
+      // Start on a side arc, halfway between its inner and outer edges.
+      const localX = fc * sx - fs * sz;
+      const localZ = fs * sx + fc * sz;
+      v = -Math.abs(Math.abs(localX) - .31 * F.s) - Math.abs(sy - .48 * F.s)
+        - .2 * Math.abs(localZ) + .12 * front;
+    }
     if(v > bs){ bs = v; best = k; }
   }
   const ax = samples[best * 3], ay = samples[best * 3 + 1], az = samples[best * 3 + 2];
+  markDust(ax, ay, az);
   // the nearest twelfth of the surface around that point, whatever the thing's size
   const near = [];
   for(let k = 0; k < ns; k++) near.push([(samples[k * 3] - ax) ** 2 + (samples[k * 3 + 1] - ay) ** 2 + (samples[k * 3 + 2] - az) ** 2, k]);
@@ -519,19 +1584,34 @@ function seedEdge(){
   let j = 0;
   for(const [, k] of near.slice(0, Math.max(6, Math.round(ns / 12)))){
     const sx = samples[k * 3], sy = samples[k * 3 + 1], sz = samples[k * 3 + 2];
-    for(let c = 0; c < 9; c++){
-      // borrow dust lying far out on the floor
-      let i = -1;
-      for(let t = 0; t < 60; t++){ const q = (rnd() * N) | 0; if(st[q] === 2 && Math.hypot(px[q] - F.x, pz[q] - F.z) > fBound + .6){ i = q; break; } }
-      if(i < 0) return;
-      let x = sx + (rnd() - .5) * .05, y = sy + (rnd() - .5) * .05, z = sz + (rnd() - .5) * .05;
-      for(let it = 0; it < 4; it++){ const d = sdf(x, y, z); grad(x, y, z); x -= GRAD[0] * d; y -= GRAD[1] * d; z -= GRAD[2] * d; }
-      grad(x, y, z);
-      px[i] = x; py[i] = y; pz[i] = z; vx[i] = vy[i] = vz[i] = 0;
-      st[i] = 1; era[i] = curEra; lay(i, GRAD[0], GRAD[1], GRAD[2]); kick[i] = .5 + rnd() * .4; paint(i); j++;
-    }
+    j += coatPatch(sx, sy, sz, 9);
   }
   return j;
+}
+function coatPatch(sx, sy, sz, count){
+  let j = 0;
+  for(let c = 0; c < count; c++){
+    // borrow dust lying far out on the floor
+    let i = -1;
+    for(let t = 0; t < 60; t++){ const q = (rnd() * N) | 0; if(st[q] === 2 && Math.hypot(px[q] - F.x, pz[q] - F.z) > Math.min(fBound, 1.2) + .4){ i = q; break; } }
+    if(i < 0) break;
+    let x = sx + (rnd() - .5) * .05, y = sy + (rnd() - .5) * .05, z = sz + (rnd() - .5) * .05;
+    for(let it = 0; it < 4; it++){ const d = sdf(x, y, z); grad(x, y, z); x -= GRAD[0] * d; y -= GRAD[1] * d; z -= GRAD[2] * d; }
+    grad(x, y, z);
+    px[i] = x; py[i] = y; pz[i] = z; vx[i] = vy[i] = vz[i] = 0;
+    st[i] = 1; era[i] = curEra; ghost[i] = 0; lay(i, GRAD[0], GRAD[1], GRAD[2]); kick[i] = .5 + rnd() * .4; paint(i); j++;
+  }
+  return j;
+}
+// Manual assistance is local to the brush. Idle tending can cover the whole form.
+function tendSurface(range = Infinity, grains = 5){
+  let best = -1, score = range * range;
+  for(let i = 0; i < samples.length; i += 3){
+    const x = samples[i], y = samples[i+1], z = samples[i+2];
+    const d = (x-Lt.p.x)**2 + (z-Lt.p.z)**2 + .35*(y-Lt.p.y)**2;
+    if(d < score && !coatNear(x,y,z,COAT)){ best = i; score = d; }
+  }
+  if(best >= 0) coatPatch(samples[best], samples[best+1], samples[best+2], grains);   // slow enough to watch a shape come
 }
 function arrive(){
   U.uCoat.value = 0; U.uFlash.value = 0;
@@ -539,7 +1619,7 @@ function arrive(){
     if(st[i] === 0) continue;
     const dx = px[i] - F.x, dz = pz[i] - F.z, r = Math.hypot(dx, dz) + 1e-4;
     const inside = sdf(px[i], py[i], pz[i]) < .02;
-    if(inside || (st[i] === 2 && r < fBound + .5)){
+    if(inside || (st[i] === 2 && r < fBound + .5 && F.type !== 'frag')){
       const push = inside ? 1.2 : 1.4 * (1 - r / (fBound + .5)) + .2;
       st[i] = 0; freeCount++; vx[i] = dx / r * push; vz[i] = dz / r * push; vy[i] = .5 + rnd() * .6; kick[i] = .6; paint(i);
     }
@@ -547,12 +1627,22 @@ function arrive(){
 }
 const occGrid = { cell:.03, nx:0, ny:0, nz:0, a:null };
 const COAT = 6;   // bodies needed around a point of the surface before it counts as coated
+// is there coat already right here? (read from the last measurement)
+function coatNear(x, y, z, minimum = 2){
+  const g = occGrid, c = g.cell; if(!g.a) return false;
+  const ix = ((x + BX) / c) | 0, iy = (y / c) | 0, iz = ((z + BX) / c) | 0; let n = 0;
+  for(let dy = -1; dy <= 1; dy++) for(let dz = -1; dz <= 1; dz++) for(let dx = -1; dx <= 1; dx++){
+    const X = ix + dx, Y = iy + dy, Z = iz + dz;
+    if(X >= 0 && Y >= 0 && Z >= 0 && X < g.nx && Y < g.ny && Z < g.nz) n += g.a[(Y * g.nz + Z) * g.nx + X];
+  }
+  return n >= minimum;
+}
 function measure(){
   const g = occGrid, c = g.cell;
   if(!g.a){ g.nx = Math.ceil(BX * 2 / c) + 2; g.ny = Math.ceil(TOP / c) + 2; g.nz = g.nx; g.a = new Uint8Array(g.nx * g.ny * g.nz); }
   g.a.fill(0);
   for(let i = 0; i < N; i++){
-    if(st[i] !== 1 || era[i] !== curEra) continue;
+    if(st[i] !== 1 || era[i] !== curEra || ghost[i]) continue;
     const ix = ((px[i] + BX) / c) | 0, iy = (py[i] / c) | 0, iz = ((pz[i] + BX) / c) | 0;
     if(ix < 0 || iy < 0 || iz < 0 || ix >= g.nx || iy >= g.ny || iz >= g.nz) continue;
     const k = (iy * g.nz + iz) * g.nx + ix; if(g.a[k] < 255) g.a[k]++;
@@ -570,19 +1660,111 @@ function measure(){
   coverage = ns ? hit / ns : 0;
 }
 const GOAL = .5, STICK = .3;
+// dust the visitor's own light carries holds better than what the wandering light carries: a hand is quicker than waiting
+let HAND = 1.5, handStick = 1;
+// dust settles as dust does: thick on what faces up, thin and broken on walls, hardly at all underneath
+const facing = ny => (ny > 0 ? (.62 + .68 * ny) * (1 + (WX.tops - 1) * ny) : Math.max(.2, .62 + .9 * ny)) * WX.stick;
+// an edge or a rim (the distance field bends outward there) catches a little more dust than a flat face
+function edgeAt(x, y, z){
+  const e = .03, d = sdf(x, y, z);
+  const L = sdf(x + e, y, z) + sdf(x - e, y, z) + sdf(x, y + e, z) + sdf(x, y - e, z) + sdf(x, y, z + e) + sdf(x, y, z - e) - 6 * d;
+  return 1 + Math.min(.6, Math.max(0, L / .01));
+}
+let cueKind = '', cueButton, cueTimeout;
+function clearCue(){
+  clearTimeout(cueTimeout);
+  $('cue').hidden = true; cueKind = '';
+  if(cueButton) cueButton.classList.remove('cued');
+  cueButton = null;
+}
+function showCue(kind, message, button, duration = 6000){
+  clearCue(); cueKind = kind;
+  const el = $('cue'); el.textContent = ''; el.hidden = true;   // nothing is written on the screen: cues are read out only
+  cueButton = button; if(button) button.classList.add('cued');
+  say(message);
+  el.style.left = ''; el.style.top = ''; el.style.bottom = '';
+  if(kind === 'light'){
+    const p = Lt.p.clone().project(camera);
+    const margin = el.offsetWidth / 2 + 12;
+    el.style.left = clamp((p.x + 1) * V.w / 2, margin, V.w - margin) + 'px';
+    el.style.top = clamp((1 - p.y) * V.h / 2 + 20, 55, V.h - el.offsetHeight - 12) + 'px';
+    el.style.bottom = 'auto';
+  }
+  cueTimeout = setTimeout(clearCue, duration);
+}
+function announce(){
+  // shown enough: from now on it will leave, whatever happens to its coat. It holds still a while, new dust
+  // falls straight through it, and there is time to choose a last view, or keep a picture
+  ready = 8; U.uFlash.value = .35; bell(); say(T.ready, 6);
+  if(everTouched && curEra === 0 && F.type === 'tree' && !S.shots?.[0]) showCue('keep', T.ready, $('keep'), 8000);
+}
 function leave(){
-  leaving = 7; U.uFlash.value = 1;
-  const name = NAMES[F.type];
-  S.left.push(T.line(name));
+  clearCue();
+  leaving = 7; U.uFlash.value = 1; carryAge = 0;
+  let carried = 0; for(let i = 0; i < N; i++) if(carry[i]) carried++;
+  // as it goes it breathes out: a part of its coat lifts off and drifts, the rest stays as the shell
+  for(let i = 0; i < N; i++){
+    if(st[i] !== 1 || era[i] !== curEra || ghost[i] || rnd() > .3) continue;
+    const dx = px[i] - F.x, dz = pz[i] - F.z, r = Math.hypot(dx, dz) + 1e-3, sp = .25 + rnd() * .45;
+    st[i] = 0; freeCount++;
+    // some of it the small light keeps, turning round it, coloured by this place: it goes where the light goes
+    if(carried < 140 && rnd() < .4){ carry[i] = 1; from[i] = placeTint(S.at) + 1; carried++; }
+    vx[i] = sp * (.35 * dx / r + .65 * nx[i] / 100);
+    vz[i] = sp * (.35 * dz / r + .65 * nz[i] / 100);
+    vy[i] = .15 + rnd() * .3 + sp * .45 * ny[i] / 100;
+    kick[i] = .9; paint(i);
+  }
+  const E = S.eras[curEra], name = NAMES_EN[F.type];
+  // one line per stratum, in its own place, however often the page was left and opened again on the way
+  if(S.left.length === curEra) S.left.push(F.type === 'frag' ? M.lineFrag : E.moving ? M.lineMoving(name) : M.line(name));
+  checkNight();
+  save();
   say(T.left, 9);
   renderLog(); chime();
+  TR.call = 7;   // the next lamp down the street falters, as if something were there
+  if(!S.pick && (!everTouched || now - Lt.input > 150) && S.left.length >= 2 && Math.random() < .7)
+    TR.pending = S.places[S.at - 1] && Math.random() < .25 ? -1 : 1;
   $('logb').classList.add('new');   // what it was is told only in the record
 }
 function nextEra(){
-  const P = S.eras[S.eras.length - 1], seed = (Math.random() * 2 ** 31) | 0;
-  S.eras.push(P.staged === 1 ? { type:'sitter', x:P.x, z:P.z, rot:P.rot, s:P.s, staged:2, seed } : { type:pickType(S.eras), seed });
+  if(exposure) finishExposure();
+  const P = S.eras[S.eras.length - 1], seed = (Math.random() * 2 ** 31) | 0, n = S.eras.length, r = Math.random();
+  // after the pair: one seen whole from one place only, then one that moves; later, now and then, either again
+  // The first circle is a small turn from the entry view. Later ones range farther afield.
+  const frag = () => {
+    const first = !S.eras.some(e => e.type === 'frag');
+    const turn = first ? (.32 + Math.random() * .18) : Math.PI * (.75 + Math.random() * .5);
+    return { type:'frag', seed, guided:first, view:[ORB.az + turn, first ? ORB.el : .22 + Math.random() * .4, +(ORB.r * (first ? ORB.zoom : 1)).toFixed(3)] };
+  };
+  const chosen = S.pick; delete S.pick;
+  const follow = P.type === 'bench' ? 'bag' : P.type === 'camera' ? 'tripod' : null;
+  S.eras.push(chosen ? { type:chosen, seed }
+    : follow ? { type:follow, seed, x:F.x, z:F.z, rot:F.rot, s:F.s }
+    : P.staged === 1 ? { type:SECOND[S.theme || 'room'] || 'sitter', x:P.x, z:P.z, rot:P.rot, s:P.s, staged:2, seed }
+    : (S.at === 0 && n === 2) || ((n > 4 || S.at !== 0) && n > 1 && r < .2 && P.type !== 'frag') ? frag()
+    : (S.at === 0 && n === 3) || ((n > 4 || S.at !== 0) && r < .45 && !P.moving) ? { type:pickType(S.eras), seed, moving:1 }
+    : { type:pickType(S.eras), seed });
+  const incoming = S.eras[n];
+  if(P.type === 'tree' && incoming.type === 'snowman' && incoming.staged === 2){
+    // Place the shoulder beside the surviving branch that the visitor coated.
+    let dx = 0, dz = 0, weight = 0;
+    for(let i = 0; i < N; i++){
+      if(st[i] !== 1 || era[i] !== curEra || ghost[i]) continue;
+      const w = 1 / (1 + 12 * Math.abs(py[i] - .76 * P.s));
+      dx += (px[i] - P.x) * w; dz += (pz[i] - P.z) * w; weight += w;
+    }
+    if(weight){ incoming.x += clamp(dx / weight, -.24, .24); incoming.z += clamp(dz / weight, -.24, .24); }
+  }
   startEra(); arrive(); seedEdge(); save(); thud();
   say(T.enter, 6);
+  if(everTouched && S.eras[curEra].staged === 2 && F.type === 'snowman'){
+    showCue('turn', turnHint() + (KO ? ' 옛 흔적 가까이 빛을 멈추면 그 자리가 걷힙니다.' : ' Rest the light near an old trace to brush it away.'));
+  }
+}
+function turnHint(){
+  if(stage.matches(':focus-visible')) return KO ? 'Shift + ← →로 방을 돌려보세요.' : 'Turn the room with Shift + Left or Right.';
+  if(coarse) return KO ? '두 손가락으로 방을 돌려보세요.' : 'Turn the room with two fingers.';
+  return KO ? '드래그해서 방을 돌려보세요.' : 'Drag to turn the room.';
 }
 
 /* ---------- camera and pointer ---------- */
@@ -600,120 +1782,665 @@ function resize(){
   renderer.setPixelRatio(dpr); renderer.setSize(w, h, true);
   camera.aspect = w / h; camera.updateProjectionMatrix();
   const tan = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
-  ORB.r = Math.max(5.2, 2.05 / (tan * camera.aspect));
+  ORB.r = Math.max(5.2, 1.5 / (tan * camera.aspect));   // on a tall screen the thing, not the whole round of dust, fills the width
   U.uProj.value = (h * dpr) / (2 * tan);
+  if(F) setZoom(ORB.zoom);
 }
+// how near and far the view may go: wide enough, on a circle stratum, to reach the one place it was made from,
+// even after the screen has turned or changed shape since
+function zoomRange(){
+  let lo = .55, hi = 1.6;
+  if(F && F.eyeR && leaving === 0){ const z = F.eyeR / ORB.r; lo = Math.min(lo, z * .92); hi = Math.max(hi, z * 1.08); }
+  return [lo, hi];
+}
+const setZoom = z => { const [lo, hi] = zoomRange(); ORB.zoom = clamp(z, lo, hi); };
+// on a tall screen the view is near enough that the light could wander out of it at the sides: the view leans a
+// little after it, slowly, so the light stays in sight and the thing stays near the middle
+const LOOK = new THREE.Vector3();
+let framing = false;
+function leanView(dt){
+  if(framing && !TR.on && !orbSeconds && !NW.home) return;
+  framing = false;
+  if(TR.reachK || EDGE.near[0] > .2 || EDGE.near[1] > .2) return;   // a hand going for a lamp: the lamp holds still
+  const on = camera.aspect < 1 && !TR.on && !reduced && F && F.type !== 'frag' ? .42 : 0;
+  const k = 1 - Math.exp(-dt * 1.1);
+  LOOK.x += ((Lt.p.x - ORB.target.x) * on - LOOK.x) * k;
+  LOOK.z += ((Lt.p.z - ORB.target.z) * on - LOOK.z) * k;
+}
+const _look = new THREE.Vector3();
 function placeCamera(){
-  const t = ORB.target;
+  const t = _look.copy(ORB.target).add(LOOK);
   const r = ORB.r * ORB.zoom;
   camera.position.set(t.x + Math.sin(ORB.az) * Math.cos(ORB.el) * r, t.y + Math.sin(ORB.el) * r, t.z + Math.cos(ORB.az) * Math.cos(ORB.el) * r);
   camera.lookAt(t);
+  placeAir();
 }
-const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), plane = new THREE.Plane(), hit = new THREE.Vector3(), camDir = new THREE.Vector3();
+const camDir = new THREE.Vector3(), projected = new THREE.Vector3();
+function onStage(v){
+  const r = stage.getBoundingClientRect(), p = projected.copy(v).project(camera);
+  return p.set(r.left + (1 + p.x) * r.width / 2, r.top + (1 - p.y) * r.height / 2, p.z);
+}
 function clampLight(v){ const r = Math.hypot(v.x, v.z), m = BX * .94; if(r > m){ v.x *= m / r; v.z *= m / r; } v.y = GLIDE; return v; }
-// the pointer is read on the floor: the light goes to the spot under it, just above the floor
-const glidePlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -GLIDE);
-function aimScreen(cx, cy){
-  const r = stage.getBoundingClientRect();
-  ndc.set((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height * 2 - 1));
-  ray.setFromCamera(ndc, camera);
-  glidePlane.constant = -Lt.p.y;   // read at the light's own height, so it stays under the finger, low or high
-  if(ray.ray.intersectPlane(glidePlane, hit)){ Lt.t.copy(clampLight(hit)); touched(); }
+// null leaves the old wandering behaviour in charge. A direct grab pins the height
+// until a fresh floor gesture, a walk or the return to idle.
+let steering = null, handUntil = -1, grip = 0;
+function releaseHeight(){
+  if(steering){ Lt.v.y = 0; Lt.t.y = GLIDE; }
+  steering = null; handUntil = -1;
 }
-function touched(){ Lt.input = now; Lt.anchor.copy(Lt.t); everTouched = true; }
+function manual(mode){
+  touched();
+  steering = mode;
+  handUntil = time + .55;
+}
+let liftHold = -1;
+function setLift(h){
+  manual('lift');
+  liftHold = now + 5;
+  // Keep a raised light within reach even in a short landscape viewport.
+  const d = (camera.position.x-Lt.t.x)*Math.sin(ORB.az) + (camera.position.z-Lt.t.z)*Math.cos(ORB.az);
+  const top = Math.atan((V.h * .5 - 28) / focalPx());
+  const limit = camera.position.y + d * Math.tan(top - ORB.el);
+  Lt.h = clamp(h, GLIDE, Math.max(GLIDE, Math.min(HMAX,limit)));
+}
+function parkLight(){
+  Lt.t.copy(Lt.p).setY(GLIDE); Lt.v.set(0,0,0);
+  setLift(Lt.p.y);
+}
+function focalPx(){ return V.h / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))); }
+// In a low view a literal floor ray compresses the room into a few pixels.
+// Spread depth over a comfortable sweep centred on the low light's plane.
+function sweepAt(x, y, hover = false){
+  if(TR.on) return;
+  const r = stage.getBoundingClientRect(), a = ORB.az, s = Math.sin(ORB.el), c = Math.cos(ORB.el);
+  const keep = hover && steering === 'lift';
+  const dy = ORB.target.y - (keep ? Lt.h : GLIDE);
+  const depth = ORB.r * ORB.zoom + dy * s, unit = depth / focalPx();
+  const across = (x - r.left - r.width / 2) * unit;
+  const near = ((y - r.top - r.height / 2) * unit - dy * c) / Math.max(.48, s);
+  Lt.t.set(ORB.target.x + Math.cos(a)*across + Math.sin(a)*near, GLIDE,
+           ORB.target.z - Math.sin(a)*across + Math.cos(a)*near);
+  handNear(x, y, hover);
+  clampLight(Lt.t);
+  if(!keep && steering !== 'floor') Lt.h = GLIDE;
+  if(keep) setLift(Lt.h);
+  else manual('floor');
+}
+// Drag in the vertical plane through the ball. Incremental travel also lets the
+// hand reverse immediately after hitting either height limit.
+function liftBy(dx, dy){
+  const depth = Math.max(.5, -projected.copy(Lt.t).setY(Lt.h).applyMatrix4(camera.matrixWorldInverse).z);
+  const unit = depth / focalPx(), a = ORB.az;
+  Lt.t.x += dx * unit * Math.cos(a);
+  Lt.t.z -= dx * unit * Math.sin(a);
+  clampLight(Lt.t);
+  setLift(Lt.h - dy * unit / Math.max(.7, Math.cos(ORB.el)));
+}
+let firstHand = -1;
+function touched(){ framing = false; if(TR.look >= 0){ TR.look = -1; nextEra(); } lastSweep = time; resetIdle(); if(cueKind === 'light') clearCue(); Lt.input = now; Lt.anchor.copy(Lt.t); if(!everTouched) firstHand = now; everTouched = true; }
 // turning or zooming the room is taking hold of it too: the room stops showing itself and keeps that view
-function looked(){ Lt.input = now; everTouched = true; }
-let everTouched = false, demoT = 0;
-// Touch: one finger carries the light. Once a second finger comes down the gesture
-// belongs to the room alone until every finger is lifted: the light goes back to where
-// it was before the first finger touched, and stays there.
-const pts = new Map(); let orbiting = false, last2 = null, twoHand = false;
-const beforeTouch = { t:new THREE.Vector3(), anchor:new THREE.Vector3() };
-stage.addEventListener('pointerdown', e => {
-  stage.setPointerCapture?.(e.pointerId); pts.set(e.pointerId, { x:e.clientX, y:e.clientY, type:e.pointerType });
-  if(AC && soundOn) AC.resume?.();
-  if(e.pointerType === 'mouse'){ orbiting = true; stage.classList.add('orbiting'); return; }
-  if(pts.size === 1 && !twoHand){ beforeTouch.t.copy(Lt.t); beforeTouch.anchor.copy(Lt.anchor); aimScreen(e.clientX, e.clientY - 60); }
-  else if(pts.size >= 2){
-    if(!twoHand){ twoHand = true; Lt.t.copy(beforeTouch.t); Lt.anchor.copy(beforeTouch.anchor); }
-    last2 = null;
+function looked(){ framing = false; setReach(0); lastSweep = -Infinity; resetIdle(); if(['light','turn','circle'].includes(cueKind)) clearCue(); Lt.input = now; if(!everTouched) firstHand = now; everTouched = true; }
+let everTouched = false;
+let idleSeconds = 0, orbSeconds = 0, lastSweep = -Infinity, dustMark = null;
+// Store the contact in the form's frame so it follows a moving object.
+function markDust(x,y,z){
+  if(!dustMark) firstContact = time;
+  const dx = x - F.x, dz = z - F.z;
+  dustMark = { x:fc * dx - fs * dz, y, z:fs * dx + fc * dz };
+}
+function resetIdle(){
+  idleSeconds = 0; orbSeconds = 0;
+}
+// A long, quick sweep teaches the light a wider, livelier orbit.
+S.tempo = Number.isFinite(S.tempo) ? clamp(S.tempo, 0, 1) : .5;
+let sleep = 0, selfT = 0;
+function restLight(dt){
+  const speed = Math.hypot(Lt.v.x, Lt.v.z);
+  if(now - Lt.input < .4 && speed > .06 && !TR.on && !orbSeconds){
+    S.tempo += (Math.min(1, speed / 2) - S.tempo) * (1 - Math.exp(-dt / 9));
   }
-});
-stage.addEventListener('pointermove', e => {
-  const p = pts.get(e.pointerId);
-  if(e.pointerType === 'mouse'){
-    if(orbiting && p){ ORB.az -= (e.clientX - p.x) * .006; ORB.el = clamp(ORB.el + (e.clientY - p.y) * .004, .05, 1.1); p.x = e.clientX; p.y = e.clientY; looked(); }
-    else aimScreen(e.clientX, e.clientY);
+  const wakeAt = everTouched ? 45 : 12;
+  const resting = !reduced && !ready && !leaving && !TR.on && TR.look < 0 &&
+    NIGHT.t < 0 && idleSeconds > wakeAt - 8 && idleSeconds < wakeAt;
+  sleep += ((resting ? 1 : 0) - sleep) * (1 - Math.exp(-dt * (resting ? .9 : 5)));
+}
+function moveSelf(){
+  for(let i = 0; i < N; i++) if(st[i] === 1 && era[i] === curEra && !ghost[i]){ ghost[i] = 1; paint(i); }
+  F.x = Lt.p.x; F.z = Lt.p.z; S.eras[curEra].x = F.x; S.eras[curEra].z = F.z;
+  setFormFrame(); buildOccluder(); makeSamples(); lampDirty = true; selfT = 0; measure();
+}
+// the long night, the light left alone: from the twentieth second it goes back down the street, to each place
+// behind that still holds something, lingers there going round what was left, and is home before the lamps return
+const NW = { home:null, at:-1 };
+function nightWalk(dt){
+  if(NIGHT.t < 20 || NIGHT.t > 128 || TR.on) return false;
+  const stops = nightStops;
+  if(!stops.length) return false;
+  if(!NW.home) NW.home = ORB.target.clone();
+  NW.at = time;
+  const u = NIGHT.t - 20, seg = 84 / stops.length, idx = Math.floor(u / seg);
+  let cx = 0, cz = 0, rr = .8;
+  const stop = stops[idx];
+  if(stop){
+    cx = stop.focus.x;
+    cz = stop.focus.z;
+    rr = (stop.kept ? .4 : .55) + .2 * Math.sin(u * .5);
+  }
+  const ang = u * .3, a = 1 - Math.exp(-dt * .5);
+  Lt.t.x += (cx + rr * Math.cos(ang) - Lt.t.x) * a; Lt.t.z += (cz + rr * Math.sin(ang) - Lt.t.z) * a; Lt.t.y = GLIDE + .15; Lt.h = Lt.t.y;
+  // the view leans after it, not all the way
+  const b = 1 - Math.exp(-dt * .35);
+  ORB.target.x += (NW.home.x + Lt.t.x * .55 - ORB.target.x) * b; ORB.target.z += (NW.home.z + Lt.t.z * .55 - ORB.target.z) * b;
+  return true;
+}
+function steerIdleOrb(dt){
+  if(TR.on){ resetIdle(); return; }
+  if(reduced || document.hidden || pts.size || !$('pickp').hidden || !$('logp').hidden){
+    resetIdle(); return;
+  }
+  idleSeconds += dt;
+  // the long night's walk is not held up by a new thing arriving: a few seconds without a hand is enough
+  if(now - Lt.input > 8 && nightWalk(dt)){ releaseHeight(); return; }
+  // Give a hand-composed view a longer hold than a newly opened room.
+  if(idleSeconds < (everTouched ? 45 : 12)) return;
+  if(!orbSeconds) releaseHeight();
+  orbSeconds += dt;
+  if(F.type === 'self'){
+    // over nothing, left alone, it simply stays, and is found by the dust. Once that shell holds, it steps out
+    // of it and goes slowly round it, coming close and drawing back, as if meeting something like itself
+    if(ready > 0 || leaving > 0){
+      const u = orbSeconds * .32, rr = .5 + .22 * Math.sin(orbSeconds * .7), a = 1 - Math.exp(-dt * 1.1);
+      Lt.t.x += (F.x + rr * Math.cos(u) - Lt.t.x) * a; Lt.t.z += (F.z + rr * Math.sin(u) - Lt.t.z) * a; clampLight(Lt.t);
+    }
     return;
   }
-  if(!p) return;
-  p.x = e.clientX; p.y = e.clientY;
-  if(pts.size === 1 && !twoHand) aimScreen(e.clientX, e.clientY - 60);
-  else if(pts.size >= 2){
-    const [a, b] = [...pts.values()];
-    const cur = { mx:(a.x + b.x) / 2, my:(a.y + b.y) / 2, d:Math.hypot(a.x - b.x, a.y - b.y) };
-    if(last2){
-      ORB.az -= (cur.mx - last2.mx) * .008; ORB.el = clamp(ORB.el + (cur.my - last2.my) * .005, .05, 1.1);
-      if(last2.d > 20 && cur.d > 20) ORB.zoom = clamp(ORB.zoom * last2.d / cur.d, .55, 1.6);
-    }
-    last2 = cur; looked();
+  const angle = orbSeconds * (.23 + .12 * S.tempo) + F.rot;
+  const cycle = orbSeconds % 18;
+  // Approach the edge, hover there, then sweep a wider arc through the falling dust.
+  let radius = .68 + .12 * S.tempo + .14 * Math.cos(angle * 1.7);
+  if(cycle < 5) radius *= 1 - .32 * Math.sin(Math.PI * cycle / 5);
+  if(F.type === 'lantern' && coverage >= .4) radius = 1.45;
+  if(ready > 0) radius = 1.02;
+  if(leaving > 0) radius = 1.26;
+  const approach = 1 - Math.exp(-dt * (leaving > 0 ? 2.2 : 1.25));
+  let tx = radius * Math.cos(angle), tz = radius * Math.sin(angle);
+  if(dustMark && (orbSeconds <= 7 || (orbSeconds % 24 < 5 && coverage < GOAL * .7)) && !ready && !leaving){
+    const dx = fc * dustMark.x + fs * dustMark.z, dz = -fs * dustMark.x + fc * dustMark.z;
+    const direction = Math.hypot(dx,dz) > .05 ? Math.atan2(dz,dx) : F.rot;
+    const side = .24 * Math.sin(orbSeconds * 1.4);
+    tx = dx + .37 * Math.cos(direction) - side * Math.sin(direction);
+    tz = dz + .37 * Math.sin(direction) + side * Math.cos(direction);
+    Lt.h = (Lt.h ?? GLIDE) + (Math.min(HMAX, Math.max(GLIDE, dustMark.y)) - (Lt.h ?? GLIDE)) * approach;
   }
+  Lt.t.x += (F.x + tx - Lt.t.x) * approach;
+  Lt.t.z += (F.z + tz - Lt.t.z) * approach;
+  clampLight(Lt.t);
+  if(F.type === 'frag' && orbSeconds > 24 && !ready && !leaving){
+    const view = S.eras[curEra].view;
+    const delta = view[0] - ORB.az;
+    const glide = 1 - Math.exp(-dt * .18);
+    ORB.az += Math.atan2(Math.sin(delta), Math.cos(delta)) * glide;
+    ORB.el += (view[1] - ORB.el) * glide;
+    setZoom(ORB.zoom + (F.eyeR / ORB.r - ORB.zoom) * glide);
+  }
+}
+
+// Each gesture owns exactly one action. A second finger takes the camera
+// until both fingers are lifted. Only a press that starts on a pool can travel.
+const pts = new Map();
+let twoHand = false, last2 = null, lastMouse = null, pendingTap = null, downType = '';
+function toggleQuiet(){ document.body.classList.toggle('quiet'); say(document.body.classList.contains('quiet') ? T.quietOn : T.quietOff, 4); }
+function pairPose(){
+  const [a,b] = pts.values();
+  return { x:(a.x+b.x)/2, y:(a.y+b.y)/2, d:Math.hypot(a.x-b.x,a.y-b.y) };
+}
+function turnBy(dx, dy, scale){
+  ORB.az -= dx * scale;
+  ORB.el = clamp(ORB.el + dy * scale * .64, .05, 1.1);
+  looked();
+}
+function cancelControls(){
+  pts.clear(); last2 = lastMouse = pendingTap = null; twoHand = false;
+  setReach(0); grip = 0; stage.classList.remove('orbiting','grabbable');
+}
+function commitGesture(p){
+  p.active = true;
+  if(p.mode === 'lift') parkLight();
+  if(p.mode === 'turn') looked();
+}
+// A stationary finger holds its chosen height. Start the grace period on release.
+function holdLift(dt){
+  if(TR.on || twoHand || pts.size) return;
+  if(steering === 'lift' && now > liftHold){
+    Lt.h = Math.max(GLIDE, Lt.h - dt * .13);
+    if(Lt.h <= GLIDE + .01) releaseHeight();
+  }
+}
+function followHand(){
+  if(TR.on) return;
+  if(pendingTap && now >= pendingTap.due){
+    const tap = pendingTap; pendingTap = null;
+    if(tap.mode === 'floor' && $('pickp').hidden && $('logp').hidden) sweepAt(tap.x,tap.y);
+  }
+  if(twoHand || pts.size !== 1) return;
+  const p = pts.values().next().value;
+  if(!p.active && now - p.start >= .26){
+    commitGesture(p);
+    if(p.mode === 'floor') sweepAt(p.x,p.y);
+  }
+}
+stage.addEventListener('pointerdown', e => {
+  if(TR.on || (e.pointerType === 'mouse' && e.button > 0)) return;
+  updateRoutes();
+  resetIdle();
+  stage.setPointerCapture?.(e.pointerId);
+  if(AC && soundOn) AC.resume?.();
+  downType = e.pointerType;
+  const mouse = downType === 'mouse', x = e.clientX, y = e.clientY;
+  const p = { x,y, x0:x,y0:y, start:now, stamp:e.timeStamp, active:false, mode:'floor' };
+  const first = pts.values().next().value;
+  pts.set(e.pointerId,p);
+  if(first || twoHand){
+    if(!twoHand && first.active && (first.mode === 'lift' || first.mode === 'floor')) parkLight();
+    twoHand = true; last2 = pts.size === 2 ? pairPose() : null;
+    pendingTap = null; grip = 0; looked();
+    return;
+  }
+  p.second = !mouse && pendingTap && e.timeStamp - pendingTap.up <= 320 &&
+             Math.hypot(x-pendingTap.x,y-pendingTap.y) <= 36;
+  pendingTap = null;
+  const ball = onStage(Lt.p);
+  const dist = Math.hypot(x-ball.x,y-ball.y);
+  p.nearBall = ball.z >= -1 && ball.z <= 1 && dist <= (mouse ? 26 : 50);
+  // If the two targets overlap, a hold belongs to the nearer centre. A drag still grabs the light.
+  const k = poolAt(x,y,Math.min(mouse ? 22 : 31, p.nearBall ? dist : Infinity));
+  if(k){ p.mode = 'pool'; setReach(k); }
+  else if(p.nearBall){ p.mode = 'lift'; grip = 1; }
+  else if(mouse) p.mode = 'turn';
+  if(mouse) stage.classList.add('orbiting');
 });
-const up = e => { pts.delete(e.pointerId); if(e.pointerType === 'mouse'){ orbiting = false; stage.classList.remove('orbiting'); } last2 = null; if(!pts.size) twoHand = false; };
-stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
-stage.addEventListener('wheel', e => { e.preventDefault(); ORB.zoom = clamp(ORB.zoom * (1 + clamp(e.deltaY, -120, 120) * .0012), .55, 1.6); looked(); }, { passive:false });
+stage.addEventListener('pointermove', e => {
+  if(TR.on) return;
+  const mouse = e.pointerType === 'mouse', p = pts.get(e.pointerId);
+  const x = e.clientX, y = e.clientY;
+  if(!p){
+    if(!mouse || pts.size || e.buttons) return;
+    if(!lastMouse){ lastMouse = [x,y]; return; }
+    if(Math.hypot(x-lastMouse[0],y-lastMouse[1]) < (everTouched ? 1 : 4)) return;
+    lastMouse = [x,y];
+    const ball = onStage(Lt.p);
+    const over = Math.hypot(x-ball.x,y-ball.y) <= 26;
+    stage.classList.toggle('grabbable', over);
+    if(over) return;
+    // Hovering can steer the light but can never start a crossing.
+    sweepAt(x,y,true);
+    return;
+  }
+  const prevX = p.x, prevY = p.y;
+  p.x = x; p.y = y;
+
+  if(twoHand){
+    if(pts.size !== 2) return;
+    const cur = pairPose();
+    if(last2){
+      turnBy(cur.x-last2.x,cur.y-last2.y,.008);
+      if(last2.d > 20 && cur.d > 20) setZoom(ORB.zoom * last2.d / cur.d);
+    }
+    last2 = cur; return;
+  }
+  const dist = Math.hypot(x-p.x0,y-p.y0);
+  if(p.mode === 'pool'){
+    if(dist <= (p.nearBall ? 6 : 16) && poolAt(x,y,mouse ? 27 : 38) === TR.reachK) return;
+    setReach(0); p.mode = p.nearBall ? 'lift' : mouse ? 'turn' : 'floor';
+    if(p.nearBall) grip = 1;
+    p.active = false;
+  }
+  const began = !p.active;
+  if(began){
+    if(dist < (mouse ? 3 : 7)) return;
+    commitGesture(p);
+  }
+  const dx = x - (began ? p.x0 : prevX), dy = y - (began ? p.y0 : prevY);
+  if(p.mode === 'lift'){ liftBy(dx,dy); handNear(x,y,false); }   // carried by hand onto a lamp's pool, it goes there too
+  else if(p.mode === 'turn') turnBy(dx,dy,.006);
+  else sweepAt(x,y);
+});
+function endPointer(e,cancelled){
+  const p = pts.get(e.pointerId);
+  if(!p) return;  // normal pointerup may be followed by lostpointercapture
+  pts.delete(e.pointerId);
+  if(p.mode === 'lift' && p.active && steering === 'lift') liftHold = now + 4;
+  setReach(0); grip = 0; last2 = null;
+  if(e.pointerType === 'mouse'){
+    stage.classList.remove('orbiting');
+    lastMouse = [e.clientX,e.clientY];
+  } else if(!cancelled && !twoHand && !p.active && e.timeStamp-p.stamp < 260 &&
+            Math.hypot(e.clientX-p.x0,e.clientY-p.y0) < 14){
+    if(p.second) toggleQuiet();
+    else pendingTap = { x:p.x, y:p.y, mode:p.mode, up:e.timeStamp, due:now+.32 };
+  }
+  if(!pts.size) twoHand = false;
+}
+stage.addEventListener('pointerup', e => endPointer(e,false));
+for(const type of ['pointercancel','lostpointercapture']) stage.addEventListener(type,e => endPointer(e,true));
+stage.addEventListener('dblclick', e => { e.preventDefault(); if(downType === 'mouse') toggleQuiet(); });
+addEventListener('blur',cancelControls);
+document.addEventListener('visibilitychange', () => { if(document.hidden) cancelControls(); });
+stage.addEventListener('wheel', e => {
+  e.preventDefault();
+  if(TR.on || pts.size) return;
+  pendingTap = null;
+  setZoom(ORB.zoom * (1 + clamp(e.deltaY, -120, 120) * .0012)); looked();
+}, { passive:false });
 stage.addEventListener('keydown', e => {
   // arrows move the light over the floor as seen from here; with shift they turn and bring the view closer
   const fx = -Math.sin(ORB.az), fz = -Math.cos(ORB.az), rx = -fz, rz = fx;
   const k = { ArrowLeft:[-1, 0], ArrowRight:[1, 0], ArrowUp:[0, 1], ArrowDown:[0, -1] }[e.key];
-  if(k && !e.shiftKey){ e.preventDefault(); Lt.t.x += (rx * k[0] + fx * k[1]) * .12; Lt.t.z += (rz * k[0] + fz * k[1]) * .12; clampLight(Lt.t); touched(); }
-  else if(k && e.shiftKey){ e.preventDefault(); if(k[0]) ORB.az -= k[0] * .12; if(k[1]) ORB.zoom = clamp(ORB.zoom * (1 - k[1] * .08), .55, 1.6); looked(); }
+  if(e.key === 'h' || e.key === 'H'){ toggleQuiet(); return; }
+  if(TR.on || pts.size) return;
+  pendingTap = null;
+  if(['w','W','s','S'].includes(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey){
+    e.preventDefault();
+    setLift((steering === 'lift' ? Lt.h : Lt.p.y) + (e.key.toLowerCase() === 'w' ? .12 : -.12)); return;
+  }
+  if((e.key === ']' || e.key === '[') && !TR.on){ startTravel(e.key === ']' ? 1 : -1); touched(); return; }
+  if(e.key === 'PageUp' || e.key === 'PageDown'){
+    e.preventDefault(); ORB.el = clamp(ORB.el + (e.key === 'PageUp' ? .025 : -.025), .05, 1.1); looked(); return;
+  }
+  if(k && !e.shiftKey){ e.preventDefault(); Lt.t.x += (rx * k[0] + fx * k[1]) * .12; Lt.t.z += (rz * k[0] + fz * k[1]) * .12; clampLight(Lt.t); manual(steering || 'floor'); }
+  else if(k && e.shiftKey){ e.preventDefault(); if(k[0]) ORB.az -= k[0] * (F.type === 'frag' ? Math.min(.055, .22 / F.eyeR) : .12); if(k[1]) setZoom(ORB.zoom * (1 - k[1] * (F.type === 'frag' ? Math.min(.04, .2 / F.eyeR) : .08))); looked(); }
   if(e.key === 'R' && e.shiftKey && e.altKey){ try { localStorage.removeItem(KEY); } catch {} location.reload(); }
 });
 
 /* ---------- words ---------- */
 let sayTimer = 0;
 function say(html){ $('say').innerHTML = html; }   // read out to screen readers; nothing is written on the screen
+// Older records store one JPEG string. A second exposure turns it into a pair.
+function photosAt(value){
+  return Array.isArray(value) ? value : value ? [value] : [];
+}
+function revisitPhoto(photo){
+  if(!photo?.view) return;
+  const {az,el,distance} = photo.view;
+  if(![az,el,distance].every(Number.isFinite) || distance <= 0) return;
+  ORB.az = az; ORB.el = el; ORB.zoom = distance / ORB.r;
+  looked();
+  const center = photo.view.center;
+  if(Array.isArray(center) && center.length === 3 && center.every(Number.isFinite)){
+    LOOK.fromArray(center).sub(ORB.target);
+    framing = true;
+  } else LOOK.set(0,0,0);
+  placeCamera();
+  $('logp').hidden = true; $('logb').setAttribute('aria-expanded','false');
+  stage.focus({preventScroll:true});
+}
+function revisitButton(getPhoto){
+  const button = document.createElement('button');
+  button.type = 'button'; button.className = 'revisit'; button.textContent = 'Revisit view';
+  button.addEventListener('click', () => revisitPhoto(getPhoto()));
+  return button;
+}
+function keepExposure(shots, era, image){
+  const previous = photosAt(shots[era]);
+  shots[era] = previous.length ? [previous[0], image] : [image];
+  const eras = Object.keys(shots).map(Number).sort((a,b) => a-b);
+  let total = eras.reduce((n,e) => n + photosAt(shots[e]).length, 0);
+  for(const e of eras){
+    if(total <= 12) break;
+    const photos = photosAt(shots[e]);
+    if(photos.length === 2 && total === 13){ shots[e] = [photos[1]]; break; }
+    total -= photos.length; delete shots[e];
+  }
+}
+const arcEnd = new THREE.Vector3(), arcStart = new THREE.Vector3();
+function openArc(){
+  if(F.type !== 'frag' || leaving || ready || camera.position.distanceTo(F.eye) < .50) return false;
+  camera.updateMatrixWorld();
+  for(let k = 0; k < F.prims.length; k++){
+    const a = F.prims[k], b = F.prims[(k + 1) % F.prims.length];
+    if(!coatNear(a[4],a[5],a[6]) || !coatNear(b[1],b[2],b[3])) continue;
+    arcEnd.set(a[4],a[5],a[6]).project(camera);
+    arcStart.set(b[1],b[2],b[3]).project(camera);
+    if(Math.abs(arcEnd.x) >= .98 || Math.abs(arcEnd.y) >= .98 || Math.abs(arcEnd.z) >= 1) continue;
+    if(Math.hypot((arcEnd.x-arcStart.x)*V.w, (arcEnd.y-arcStart.y)*V.h) < 2 * Math.max(3, V.h*.012)) return true;
+  }
+  return false;
+}
+// The album print fades. Source JPEGs, comparison views and downloaded PNGs stay intact.
+function agePrint(image, photo, layer){
+  const days = photo.taken ? Math.max(0, Date.now() - photo.taken) / 86400000 : 0;
+  const fade = Math.min(1, days / 30 + Math.max(0, curEra - layer) * .055);
+  if(fade <= 0) return;
+  image.style.filter = 'sepia(' + fade * .44 + ') contrast(' + (1 - fade * .28) + ')';
+  image.style.opacity = String(1 - fade * .32);
+}
+function renderComparison(shots){
+  const panels = $('pair'), details = $('compare');
+  const photos = Object.entries(shots).flatMap(([era, value]) =>
+    photosAt(value).map((photo, index, frames) => {
+      const role = frames.length === 1 ? '' : index === 0 ? ' · First' : ' · Latest';
+      return { src:photo.src || photo, view:photo.view, label:M.era(Number(era) + 1) + role + (photo.arc ? ' · Open arc' : ''), key:era + '-' + index };
+    }));
+  const selection = Array.from(panels.querySelectorAll('select'), el => el.value);
+  panels.replaceChildren();
+  details.hidden = photos.length < 2;
+  if(details.hidden){ details.open = false; return; }
+  $('compareLabel').textContent = 'Compare photographs';
+  const selects = [], images = [], revisit = [];
+  function show(side){
+    const photo = photos.find(p => p.key === selects[side].value);
+    revisit[side].hidden = !photo.view;
+    images[side].src = photo.src; images[side].alt = photo.label;
+    for(const option of selects[1-side].options) option.disabled = option.value === photo.key;
+  }
+  const keepSelection = details.open && selection.length === 2 && selection.every(key => photos.some(p => p.key === key));
+  for(let side = 0; side < 2; side++){
+    const card = document.createElement('div'), img = new Image(), select = document.createElement('select');
+    select.setAttribute('aria-label', ['Left photograph','Right photograph'][side]);
+    for(const p of photos) select.add(new Option(p.label,p.key));
+    select.value = keepSelection ? selection[side] : photos[photos.length - 2 + side].key;
+    select.addEventListener('change', () => show(side));
+    const button = revisitButton(() => photos.find(p => p.key === select.value));
+    selects.push(select); images.push(img); revisit.push(button); card.append(img,select,button); panels.append(card);
+  }
+  show(0); show(1);
+}
 function renderLog(){
   const ol = $('logl'); ol.textContent = '';
   const shots = S.shots || {}, here = S.left.length;   // the stratum still in the room is the one after the last that left
-  if(!here && !shots[here]){ const p = document.createElement('p'); p.textContent = T.none; ol.append(p); return; }
+  renderComparison(shots);
+  if(!here && !shots[here]){ const p = document.createElement('p'); p.textContent = M.none; ol.append(p); return; }
   for(let i = 0; i <= here; i++){
     if(i === here && !shots[i]) break;
     const li = document.createElement('li'), n = document.createElement('span'), b = document.createElement('div');
     n.textContent = String(i + 1).padStart(2, '0');
-    if(shots[i]){ const im = new Image(); im.src = shots[i]; im.alt = ''; b.append(im); }
-    const t = document.createElement('div'); t.textContent = i < here ? S.left[i] : T.unnamed; if(i === here) t.className = 'un';
+    if(shots[i]){
+      const photo = photosAt(shots[i]).at(-1), im = new Image();
+      im.src = photo.src || photo; im.alt = M.era(i + 1); agePrint(im, photo, i); b.append(im);
+      if(photo.seconds){
+        const duration = document.createElement('div');
+        duration.textContent = photo.seconds.toFixed(1) + ' s';
+        b.append(duration);
+      }
+      if(photo.arc){ const caption = document.createElement('div'); caption.textContent = 'Open arc'; b.append(caption); }
+      if(photo.view) b.append(revisitButton(() => photo));
+    }
+    const t = document.createElement('div'); t.textContent = i < here ? S.left[i] : M.unnamed; if(i === here) t.className = 'un';
     b.append(t); li.append(n, b); ol.append(li);
   }
 }
-$('logb').addEventListener('click', () => { $('logb').classList.remove('new'); const p = $('logp'), open = p.hidden; p.hidden = !open; $('logb').setAttribute('aria-expanded', String(open)); });
+$('logb').addEventListener('click', () => { if(cueKind === 'pair') clearCue(); $('logb').classList.remove('new'); const p = $('logp'), open = p.hidden; p.hidden = !open; $('logb').setAttribute('aria-expanded', String(open)); if(open){ renderLog(); $('pickp').hidden = true; $('pickb').setAttribute('aria-expanded', 'false'); } });
+let pickTheme = S.theme || 'room';
+function renderPick(){
+  const tb = $('pickt'); tb.textContent = '';
+  for(const th of Object.keys(THEMES)){
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = M.themes[th];
+    b.setAttribute('aria-pressed', String(th === pickTheme));
+    b.addEventListener('click', () => { pickTheme = th; renderPick(); });
+    tb.append(b);
+  }
+  const ul = $('pickl'); ul.textContent = '';
+  for(const t of THEMES[pickTheme]){
+    const li = document.createElement('li'), b = document.createElement('button'); b.type = 'button';
+    b.textContent = LABEL_EN[t]; if(S.pick === t) b.setAttribute('aria-current', 'true');
+    b.addEventListener('click', () => choose(t));
+    li.append(b); ul.append(li);
+  }
+}
+function renderLamp(){
+  const tb = $('lampt'); tb.textContent = '';
+  for(const k of ['led', 'sodium', 'off']){
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = M.lamps[k];
+    b.setAttribute('aria-pressed', String((S.lamp || 'led') === k));
+    b.addEventListener('click', () => { setLamp(k); save(); renderLamp(); });
+    tb.append(b);
+  }
+}
+// Keep a deliberate route in Things even during a blackout.
+for(const [id,dir] of [['prevlamp',-1],['nextlamp',1]]){
+  $(id).addEventListener('click', () => {
+    if(TR.on) return;
+    $('pickp').hidden = true;
+    $('pickb').setAttribute('aria-expanded','false');
+    stage.focus({preventScroll:true});
+    TR.why = 'menu'; startTravel(dir); touched();
+  });
+}
+function choose(t){
+  S.pick = t; S.theme = pickTheme;
+  TR.pending = 0;
+  // what is in the room now leaves at once; if it is already going, the chosen one simply comes next
+  if(TR.look >= 0){
+    TR.look = -1;
+    nextEra();
+  } else if(ready === 0 && leaving === 0){ leave(); say(T.picked(NAMES[t]), 6); }
+  else { save(); say(T.picked(NAMES[t]), 6); }
+  renderPick();
+  $('pickp').hidden = true; $('pickb').setAttribute('aria-expanded', 'false');
+}
+$('pickb').addEventListener('click', () => {
+  const p = $('pickp'), open = p.hidden; p.hidden = !open; $('pickb').setAttribute('aria-expanded', String(open));
+  if(open){ pickTheme = S.theme || 'room'; renderPick(); renderLamp(); $('logp').hidden = true; $('logb').setAttribute('aria-expanded', 'false'); }
+});
+addEventListener('pointerdown', e => { const p = $('pickp'); if(!p.hidden && !p.contains(e.target) && e.target !== $('pickb')){ p.hidden = true; $('pickb').setAttribute('aria-expanded', 'false'); } });
 addEventListener('pointerdown', e => { const p = $('logp'); if(!p.hidden && !p.contains(e.target) && e.target !== $('logb')){ p.hidden = true; $('logb').setAttribute('aria-expanded', 'false'); } });
 
-$('keep').addEventListener('click', () => {
+const shutter = $('keep');
+shutter.title = 'Tap for a still · Hold for a light trail (up to 5 s)';
+shutter.setAttribute('aria-label', 'Keep photograph. Hold for up to five seconds for a long exposure.');
+let exposure = null;
+function cancelExposure(){
+  exposure = null;
+  shutter.textContent = M.keep;
+  shutter.classList.remove('exposing');
+}
+function sampleExposure(){
+  if(!exposure) return;
+  const ms = performance.now() - exposure.start;
+  if(ms < 350 || ms < exposure.next) return;
+  if(!exposure.canvas){
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(1, 1440 / Math.max(V.w, V.h));
+    canvas.width = Math.round(V.w * scale);
+    canvas.height = Math.round(V.h * scale);
+    exposure.canvas = canvas;
+    shutter.classList.add('exposing');
+  }
+  const ctx = exposure.canvas.getContext('2d');
+  ctx.drawImage(renderer.domElement, 0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.globalCompositeOperation = 'lighten';
+  ctx.globalAlpha = .42;
+  exposure.next = ms + 80;
+  shutter.textContent = (Math.min(5000, ms) / 1000).toFixed(1) + 's';
+  if(ms >= 5000) finishExposure();
+}
+function finishExposure(){
+  const shot = exposure;
+  if(!shot) return;
+  cancelExposure();
+  const seconds = shot.canvas ? Math.min(5, (performance.now() - shot.start) / 1000) : 0;
+  capturePhoto(shot.canvas, seconds);
+}
+shutter.addEventListener('pointerdown', e => {
+  if(e.button !== 0 || exposure || shadowRun) return;
+  shutter.setPointerCapture(e.pointerId);
+  exposure = { id:e.pointerId, start:performance.now(), next:0, canvas:null };
+});
+shutter.addEventListener('pointerup', e => { if(exposure?.id === e.pointerId) finishExposure(); });
+for(const event of ['pointercancel','lostpointercapture']){
+  shutter.addEventListener(event, e => { if(exposure?.id === e.pointerId) cancelExposure(); });
+}
+shutter.addEventListener('contextmenu', e => e.preventDefault());
+shutter.addEventListener('click', e => { if(e.detail === 0 && !shadowRun) capturePhoto(); });
+addEventListener('blur', cancelExposure);
+addEventListener('resize', cancelExposure);
+document.addEventListener('visibilitychange', () => { if(document.hidden) cancelExposure(); });
+function capturePhoto(trail = null, seconds = 0){
+  looked();
   // draw once at full resolution, whatever the quality level, and read the picture in the same task
   const kp = Math.min(2, 4096 / V.w, 4096 / V.h), max = U.uMaxPt.value;
-  renderer.setPixelRatio(kp); renderer.setSize(V.w, V.h, false);
-  U.uProj.value = (V.h * kp) / (2 * Math.tan(THREE.MathUtils.degToRad(FOV / 2))); U.uMaxPt.value = 64 * kp;
-  renderer.render(scene, camera);
-  const canvas = renderer.domElement;
-  // a small copy for the record: the last picture kept in each stratum
   try {
-    const tw = 240, th = Math.round(tw * V.h / V.w), tc = document.createElement('canvas'); tc.width = tw; tc.height = th;
-    tc.getContext('2d').drawImage(canvas, 0, 0, tw, th);
-    S.shots = S.shots || {}; S.shots[curEra] = tc.toDataURL('image/jpeg', .72);
-    const keys = Object.keys(S.shots).map(Number).sort((a, b) => a - b); while(keys.length > 12) delete S.shots[keys.shift()];
-    save(); renderLog(); $('logb').classList.add('new');
-  } catch {}
-  canvas.toBlob(b => {
-    if(!b) return;
-    const a = document.createElement('a'); a.href = URL.createObjectURL(b);
-    a.download = `strata-${String(curEra + 1).padStart(2, '0')}.png`;
-    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    say(T.kept, 4);
-  }, 'image/png');
-  U.uMaxPt.value = max; resize();
-});
+    renderer.setPixelRatio(kp); renderer.setSize(V.w, V.h, false);
+    U.uProj.value = (V.h * kp) / (2 * Math.tan(THREE.MathUtils.degToRad(FOV / 2))); U.uMaxPt.value = 64 * kp;
+    renderer.render(scene, camera);
+    const source = renderer.domElement;
+    const canvas = document.createElement('canvas');
+    canvas.width = source.width; canvas.height = source.height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(source, 0, 0);
+    if(trail){
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighten';
+      ctx.drawImage(trail, 0, 0, canvas.width, canvas.height);
+      ctx.restore();
+    }
+    ctx.save();
+    ctx.scale(canvas.width / V.w, canvas.height / V.h);
+    // Match the CSS lens and the grain tile's current screen position at export resolution.
+    ctx.save();
+    ctx.translate(V.w * .5, V.h * .48);
+    ctx.scale(V.w * 1.2, V.h * .95);
+    const lens = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    lens.addColorStop(.52, 'rgba(0,0,0,0)');
+    lens.addColorStop(1, 'rgba(0,0,0,.6)');
+    ctx.fillStyle = lens;
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.restore();
+    const tile = $('grain').getBoundingClientRect();
+    ctx.translate(tile.left, tile.top);
+    ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = .038;
+    ctx.fillStyle = ctx.createPattern(grainTile, 'repeat');
+    ctx.fillRect(-tile.left, -tile.top, V.w, V.h);
+    ctx.restore();
+    // Keep the first and most recent exposure in each stratum.
+    try {
+      const tw = 240, th = Math.round(tw * V.h / V.w), tc = document.createElement('canvas'); tc.width = tw; tc.height = th;
+      tc.getContext('2d').drawImage(canvas, 0, 0, tw, th);
+      S.shots = S.shots || {};
+      S.exposed[curEra] = true;
+      const firstPair = !S.comparedStrata && !S.shots[curEra] && Object.keys(S.shots).length === 1;
+      keepExposure(S.shots, curEra, { taken:Date.now(), seconds:+seconds.toFixed(1), src:tc.toDataURL('image/jpeg', .72),
+        arc:openArc(), view:{az:ORB.az, el:ORB.el, distance:ORB.r * ORB.zoom, center:_look.toArray()} });
+      if(cueKind === 'keep') clearCue();
+      if(firstPair){
+        S.comparedStrata = true;
+        showCue('pair', KO ? '기록에서 두 지층의 사진을 비교할 수 있어요.' : 'Compare photographs from both strata in Record.', $('logb'));
+      }
+      save(); renderLog(); $('logb').classList.add('new');
+    } catch {}
+    const filename = `strata-lamp-${S.order[S.at]}-layer-${curEra + 1}-${Date.now()}.png`;
+    canvas.toBlob(b => {
+      if(!b) return;
+      const a = document.createElement('a'); a.href = URL.createObjectURL(b);
+      a.download = filename;
+      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      if(cueKind !== 'pair') say(T.kept, 4);
+    }, 'image/png');
+  } finally {
+    U.uMaxPt.value = max;
+    resize();
+  }
+}
 
 /* ---------- sound: dust brushed off, and a low bell when something leaves ---------- */
 let AC = null, rustle = null, soundOn = false;
@@ -733,8 +2460,42 @@ $('snd').addEventListener('click', () => {
     } catch { soundOn = false; }
   }
   if(AC){ AC.resume?.(); rustle.master.gain.setTargetAtTime(soundOn ? .9 : 0, AC.currentTime, .08); }
-  $('snd').textContent = soundOn ? T.soundOn : T.soundOff; $('snd').setAttribute('aria-pressed', String(soundOn));
+  $('snd').textContent = soundOn ? M.soundOn : M.soundOff; $('snd').setAttribute('aria-pressed', String(soundOn));
 });
+let humO = null;
+function hum(){
+  if(!AC || !rustle) return;
+  const on = soundOn && F.type === 'frag' && leaving === 0;
+  if(!humO){
+    if(!on) return;
+    const g = AC.createGain(); g.gain.value = 0; g.connect(rustle.master);
+    const a = AC.createOscillator(), b = AC.createOscillator(); a.type = b.type = 'sine'; a.frequency.value = 220; b.frequency.value = 226;
+    a.connect(g); b.connect(g); a.start(); b.start(); humO = { g, b };
+  }
+  const t = AC.currentTime;
+  humO.g.gain.setTargetAtTime(on ? .012 + .05 * align * align : 0, t, .15);
+  humO.b.frequency.setTargetAtTime(220 + (1 - align) * 6, t, .1);
+}
+let lampO = null;
+function lampHum(){
+  if(!AC || !rustle) return;
+  const on = soundOn && S.lamp !== 'off';
+  if(!lampO){
+    if(!on) return;
+    const g = AC.createGain(); g.gain.value = 0;
+    const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420; lp.Q.value = 2;
+    const o = AC.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 120;
+    o.connect(lp); lp.connect(g); g.connect(rustle.master); o.start(); lampO = { g };
+  }
+  lampO.g.gain.setTargetAtTime(on ? .0045 * flick.v * NIGHT.lamp(0) * TR.gain : 0, AC.currentTime, flick.t >= 0 ? .01 : .3);
+}
+function bell(){
+  if(!AC || !soundOn) return;
+  const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain();
+  o.type = 'sine'; o.frequency.value = 587.3;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.05, t + .02); g.gain.exponentialRampToValueAtTime(.0001, t + 3);
+  o.connect(g); g.connect(rustle.master); o.start(t); o.stop(t + 3.1);
+}
 function thud(){
   if(!AC || !soundOn) return;
   const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain();
@@ -756,20 +2517,60 @@ function chime(){
 /* ---------- save: only the dust resting on things; the air and the floor are made fresh ---------- */
 const REC = 11;
 function save(){
-  if(memoryOnly) return;
   let m = 0; for(let i = 0; i < N; i++) if(st[i] === 1) m++;
   const b = new Uint8Array(m * REC), dv = new DataView(b.buffer);
   for(let i = 0, o = 0; i < N; i++){
     if(st[i] !== 1) continue;
     dv.setInt16(o, Math.round(px[i] * 8000)); dv.setInt16(o + 2, Math.round(py[i] * 8000)); dv.setInt16(o + 4, Math.round(pz[i] * 8000));
-    dv.setInt16(o + 6, era[i]); dv.setInt8(o + 8, nx[i]); dv.setInt8(o + 9, ny[i]); dv.setInt8(o + 10, nz[i]);
+    dv.setInt16(o + 6, (era[i] & 0xff) | ((from[i] & 7) << 8) | (ghost[i] ? 0x4000 : 0)); dv.setInt8(o + 8, nx[i]); dv.setInt8(o + 9, ny[i]); dv.setInt8(o + 10, nz[i]);
     o += REC;
   }
   let str = ''; for(let i = 0; i < b.length; i += 8192) str += String.fromCharCode.apply(null, b.subarray(i, i + 8192));
   delete S.dust;
   S.rest = btoa(str); S.t = Date.now();
-  try { localStorage.setItem(KEY, JSON.stringify(S)); }
-  catch { memoryOnly = true; say(T.noSave); }
+  // where the present stratum is: watched, announced (and how long is left), or leaving; and a moving thing's clock
+  S.phase = { era:curEra, dustMark, ready:+ready.toFixed(2), leaving:leaving > 0 ? 1 : 0, mt:F && F.moving ? +F.mt.toFixed(2) : 0 };
+  // what the light is carrying, where round it, and how long it has carried it
+  const cg = []; for(let i = 0; i < N; i++) if(carry[i] && st[i] === 0) cg.push([+(px[i] - Lt.p.x).toFixed(3), +(py[i] - Lt.p.y).toFixed(3), +(pz[i] - Lt.p.z).toFixed(3), from[i]]);
+  if(cg.length) S.carry = { age:+carryAge.toFixed(1), g:cg }; else delete S.carry;
+  S.night = NIGHT.t >= 0 ? +NIGHT.t.toFixed(1) : -1;
+  // A storage error can be transient. Retry on the normal save cadence and on pagehide.
+  writeSave();
+}
+function storageStatus(failed){
+  const notice = $('storageNotice');
+  notice.hidden = !failed;
+  notice.textContent = failed ? T.noSave : '';
+  $('logb').classList.toggle('unsaved', failed);
+  if(failed && !memoryOnly) say(T.noSave);
+  memoryOnly = failed;
+}
+function writeSave(){
+  // when the browser's room runs short, what is written gives up half of what lay at the place furthest down the
+  // street, and again if need be. Only the written copy is thinned: the page keeps everything while it is open
+  let W = S;
+  for(let tries = 0; tries < 8; tries++){
+    try {
+      localStorage.setItem(KEY, JSON.stringify(W));
+      if(memoryOnly) storageStatus(false);
+      return;
+    }
+    catch { if(W === S) W = { ...S, places:{ ...S.places } }; if(!thinFarthest(W)) break; }
+  }
+  storageStatus(true);
+}
+function thinFarthest(W){
+  const ks = Object.keys(W.places).map(Number).filter(k => (W.places[k].rest || '').length > 600).sort((a, b) => Math.abs(b - W.at) - Math.abs(a - W.at));
+  if(!ks.length) return false;
+  const P = W.places[ks[0]], str = atob(P.rest), m = Math.floor(str.length / REC);
+  let out = ''; for(let i = 0; i < m; i += 2) out += str.slice(i * REC, (i + 1) * REC);
+  W.places[ks[0]] = { ...P, rest:btoa(out) }; return true;
+}
+function takeCargo(cargo){
+  for(let i = N - 1, c = 0; i >= 0 && c < cargo.length; i--){
+    if(st[i] !== 0) continue;
+    const q = cargo[c++]; px[i] = Lt.p.x + q[0]; py[i] = Lt.p.y + q[1]; pz[i] = Lt.p.z + q[2]; carry[i] = 1; from[i] = q[3]; paint(i);
+  }
 }
 function restore(){
   let m = 0;
@@ -781,7 +2582,8 @@ function restore(){
     for(let i = 0; i < m; i++){
       const o = i * REC;
       px[i] = dv.getInt16(o) / 8000; py[i] = dv.getInt16(o + 2) / 8000; pz[i] = dv.getInt16(o + 4) / 8000;
-      era[i] = Math.min(dv.getInt16(o + 6), S.eras.length - 1); st[i] = 1;
+      const e = dv.getInt16(o + 6); ghost[i] = e & 0x4000 ? 1 : 0; from[i] = (e >> 8) & 7;
+      era[i] = Math.min(e & 0xff, S.eras.length - 1); st[i] = 1;
       lay(i, dv.getInt8(o + 8) / 100, dv.getInt8(o + 9) / 100, dv.getInt8(o + 10) / 100);
     }
   } catch { m = 0; }
@@ -808,75 +2610,173 @@ function respawn(dt){
     if(st[i] === 1 && era[i] < curEra - 1){ spawnTop(i); freeCount++; need--; }
   }
 }
+// The nucleus leads the spring body; its soft edge compresses and relaxes on contact.
+// where the small light presses on a thing, the dust lying there is pushed aside along the surface and glints:
+// the coat parts around the touch, and closes a little further out
+let spreadT = 0;
+function spreadAtContact(dt, pressing){
+  // only time spent pressing counts: a long wait before touching must not push everything at once
+  if(!pressing || !U.uFormOn.value || leaving > 0){ spreadT = 0; return; }
+  spreadT += dt;
+  if(spreadT < .1) return;
+  const step = Math.min(spreadT, .15); spreadT = 0;
+  const d0 = sdf(Lt.p.x, Lt.p.y, Lt.p.z); grad(Lt.p.x, Lt.p.y, Lt.p.z);
+  const cx = Lt.p.x - GRAD[0] * d0, cy = Lt.p.y - GRAD[1] * d0, cz = Lt.p.z - GRAD[2] * d0;
+  const R = .28, R2 = R * R;
+  for(let i = 0; i < N; i++){
+    if(st[i] !== 1 || era[i] !== curEra || ghost[i]) continue;
+    const dx = px[i] - cx, dy = py[i] - cy, dz = pz[i] - cz, r2 = dx * dx + dy * dy + dz * dz;
+    if(r2 > R2 || r2 < 1e-6) continue;
+    const n0 = nx[i] / 100, n1 = ny[i] / 100, n2 = nz[i] / 100, dn = dx * n0 + dy * n1 + dz * n2;
+    let tx = dx - n0 * dn, ty = dy - n1 * dn, tz = dz - n2 * dn; const tl = Math.hypot(tx, ty, tz) || 1;
+    const r = Math.sqrt(r2), push = .12 * (1 - r / R) * step;
+    let x = px[i] + tx / tl * push, y = py[i] + ty / tl * push, z = pz[i] + tz / tl * push;
+    // laid back on the surface, just outside it: twice, since the field is not exact near joins and corners
+    for(let it = 0; it < 2; it++){ const d = sdf(x, y, z); grad(x, y, z); const sink = d - .005; x -= GRAD[0] * sink; y -= GRAD[1] * sink; z -= GRAD[2] * sink; }
+    grad(x, y, z);
+    if(y < .003) continue;
+    px[i] = x; py[i] = y; pz[i] = z; lay(i, GRAD[0], GRAD[1], GRAD[2]);
+    kick[i] = Math.max(kick[i], .35 * (1 - r / R));
+    paint(i);   // its shade in a hollow is worked out again where it now lies
+  }
+}
+function animateOrb(dt, pressing){
+  const e = orbExpression;
+  if(reduced){ haloMat.uniforms.uGrip.value = grip; halo.scale.setScalar(1); e.glance.set(0,0); haloMat.uniforms.uGlance.value.set(0,0); U.uLPow.value = Lt.pow; return; }
+  const ease = 1 - Math.exp(-dt * 7);
+  const speed = Math.min(1, Lt.v.length() / 1.8);
+  e.motion += (speed - e.motion) * ease;
+  e.grip += (grip - e.grip) * (1 - Math.exp(-dt * 19));
+  haloMat.uniforms.uGrip.value = e.grip;
+  if(!pressing && e.contact > .25) e.release = Math.max(e.release, e.contact);
+  e.contact += (Number(pressing) - e.contact) * ease;
+  e.release *= Math.exp(-dt * 5);
+  e.phase += dt * (1.28 + e.motion * 1.5 - sleep * .65);
+  const breath = Math.sin(e.phase) * (.035 + .012 * Math.sin(e.phase * .37));
+  const dust = Math.min(1, energy / (N * .003));
+  const dx = Lt.t.x - Lt.p.x, dz = Lt.t.z - Lt.p.z;
+  const right = Math.cos(ORB.az) * dx - Math.sin(ORB.az) * dz;
+  const up = (steering ? (Lt.h - Lt.p.y) * Math.cos(ORB.el) : 0) - Math.sin(ORB.el) * (Math.sin(ORB.az) * dx + Math.cos(ORB.az) * dz);
+  const length = Math.max(.28, Math.hypot(right, up));
+  e.glance.x += (.055 * right / length - e.glance.x) * ease;
+  e.glance.y += (.055 * up / length - e.glance.y) * ease;
+  // One soft pulse at first contact, then a shared rhythm as departure approaches.
+  const response = .12 * Math.max(0, 1 - (time - firstContact) * 2) + (ready > 0 ? .055 * Math.sin(time * 2.4) : 0);
+  const size = 1 + response - .09 * e.grip - .23 * sleep + breath + .055 * dust - .16 * e.contact + .12 * e.release;
+  const stretch = 1 + .16 * e.motion;
+  halo.scale.set(size * stretch,size / stretch,1);
+  U.uLPow.value = Lt.pow * (1 - sleep * .55 + breath + .055 * e.contact + .15 * e.grip);
+}
 function step(dt){
   const t0 = performance.now();
   time += dt; U.uTime.value = time;
-  // before anyone takes the light, the room shows itself; once someone has, the light and the view stay
-  // where they were left, for as long as they are watched, and only a long-abandoned room wakes again
-  const quiet = now - Lt.input;
-  const showing = !reduced && !pts.size && (!everTouched || quiet > 150);
-  if(showing){
-    // round the thing at a little distance, so the swept dust meets it; every so often go right up to it and
-    // stay, so the edge it was building gives way. Left to itself, the room never finishes a thing
-    demoT += dt;
-    const cyc = demoT % 20;
-    if(cyc > 14){
-      Lt.t.set(F.x, GLIDE, F.z);   // the thing pushes it back out to its edge, where it stays
-    } else {
-      // most of the way there, it keeps its distance: only a visitor's hand finishes a thing
-      const a = demoT * .32, rr = (coverage > GOAL * .8 ? 1.9 : .85) + Math.sin(demoT * .41) * .2;
-      Lt.t.set(F.x + Math.cos(a) * rr, GLIDE, F.z + Math.sin(a) * rr);
-    }
-    clampLight(Lt.t);
-  }
-  if(showing) ORB.az += dt * .03;
+  followHand();
+  holdLift(dt);
+  steerIdleOrb(dt);
+  restLight(dt);
+  const brushing = !TR.on && !orbSeconds && !ready && !leaving && time - lastSweep < .55 &&
+    Math.hypot(Lt.p.x - F.x, Lt.p.z - F.z) < fBound + .65;
+  if(brushing) brushTime += dt;
+  handStick = orbSeconds ? 1 : HAND * (brushing ? adhesion[F.type] || 1 : 1);
+  if(F.moving && leaving === 0 && ready === 0) movePose(dt);
   // the light: spring-damper toward its aim
-  const k = 30, c = 2 * .65 * Math.sqrt(k);
-  Lt.v.x += ((Lt.t.x - Lt.p.x) * k - Lt.v.x * c) * dt; Lt.v.y += ((Lt.t.y - Lt.p.y) * k - Lt.v.y * c) * dt; Lt.v.z += ((Lt.t.z - Lt.p.z) * k - Lt.v.z * c) * dt;
-  Lt.p.addScaledVector(Lt.v, dt);
-  // its height: it climbs a thing it is pushed against (and comes down the far side), floats up when held
-  // still, and settles back toward the floor once it moves on. No control of its own: the hand only steers
+  const driving = steering && time < handUntil;
+  const k = driving ? 150 : 30, c = 2 * (driving ? .9 : .65) * Math.sqrt(k);
+  Lt.v.x += ((Lt.t.x - Lt.p.x) * k - Lt.v.x * c) * dt;
+  Lt.v.z += ((Lt.t.z - Lt.p.z) * k - Lt.v.z * c) * dt;
   if(Lt.h == null) Lt.h = GLIDE;
-  Lt.v.y = 0; Lt.p.y += (Lt.h - Lt.p.y) * Math.min(1, dt * 4);
-  // never through a thing: pushed back out along its surface, keeping only the sliding part of the motion
-  let pressing = false;
-  if(leaving === 0){
-    const ex = Lt.p.x - F.x, ez = Lt.p.z - F.z;
-    if(ex * ex + ez * ez < (fBound + CLEAR) ** 2){
-      const d = sdf(Lt.p.x, Lt.p.y, Lt.p.z);
-      if(d < CLEAR){
-        grad(Lt.p.x, Lt.p.y, Lt.p.z);
-        const gx = GRAD[0], gy = Math.max(0, GRAD[1]), gz = GRAD[2];
-        Lt.p.x += gx * (CLEAR - d); Lt.p.y += gy * (CLEAR - d); Lt.p.z += gz * (CLEAR - d);
-        const vn = Lt.v.x * gx + Lt.v.z * gz; if(vn < 0){ Lt.v.x -= gx * vn; Lt.v.z -= gz * vn; }
-        // still being steered into it: go up its side
-        pressing = Math.hypot(Lt.t.x - Lt.p.x, Lt.t.z - Lt.p.z) > .1 && GRAD[1] < .7;
-      }
+  // Give hand-controlled height its own spring. The floor sweep can still climb a wall.
+  const lifted = steering === 'lift';
+  if(steering) Lt.v.y += ((Lt.h - Lt.p.y) * 150 - Lt.v.y * 22) * dt;
+  else Lt.v.y += ((Lt.t.y - Lt.p.y) * k - Lt.v.y * c) * dt;
+  // Test long sweeps in short pieces so a quick lift cannot skip a thin surface.
+  const slices = steering ? Math.max(1, Math.ceil(Lt.v.length() * dt / .09)) : 1;
+  let pressing = false, onTop = false;
+  for(let i = 0; i < slices; i++){
+    Lt.p.addScaledVector(Lt.v, dt / slices);
+    if(!steering){
+      Lt.v.y = 0;
+      Lt.p.y += (Lt.h - Lt.p.y) * Math.min(1,dt * 4);
     }
+    if(leaving > 0 || F.type === 'self') continue;
+    const ex = Lt.p.x - F.x, ez = Lt.p.z - F.z;
+    if(ex * ex + ez * ez > (fBound + CLEAR) ** 2) continue;
+    const d = sdf(Lt.p.x, Lt.p.y, Lt.p.z);
+    if(d >= CLEAR) continue;
+    grad(Lt.p.x, Lt.p.y, Lt.p.z);
+    const gx = GRAD[0], gy = steering ? GRAD[1] : Math.max(0,GRAD[1]), gz = GRAD[2];
+    Lt.p.x += gx * (CLEAR - d); Lt.p.y += gy * (CLEAR - d); Lt.p.z += gz * (CLEAR - d);
+    const vn = Lt.v.x * gx + Lt.v.y * gy + Lt.v.z * gz;
+    if(vn < 0){ Lt.v.x -= gx * vn; if(steering) Lt.v.y -= gy * vn; Lt.v.z -= gz * vn; }
+    if(gy > .7) onTop = true;
+    if(Math.hypot(Lt.t.x - Lt.p.x, Lt.t.z - Lt.p.z) > .1 && Math.abs(gy) < .7) pressing = true;
   }
-  if(pressing) Lt.h = Math.min(HMAX, Lt.h + dt * .7);
-  else if((Lt.still || 0) > .6) Lt.h = Math.min(HMAX * .8, Lt.h + dt * .22);
-  else Lt.h = Math.max(GLIDE, Lt.h - dt * .6);
-  if(Lt.p.y > Lt.h) Lt.h = Lt.p.y;       // resting on top of a thing
+  if(!lifted){
+    if(pressing) Lt.h = Math.min(HMAX, Lt.h + dt * .7);
+    else if(!steering && (Lt.still || 0) > .6 && everTouched) Lt.h = Math.min(HMAX * .8, Lt.h + dt * .22);
+    else Lt.h = Math.max(GLIDE, Lt.h - dt * .6);
+    if(sleep > .1 || F.type === 'self') Lt.h = GLIDE;
+    if(!steering) Lt.h = Math.max(Lt.h,Lt.p.y);
+    else if(onTop && Lt.p.y > Lt.h) Lt.h = Math.min(HMAX,Lt.p.y);
+  }
   Lt.p.y = clamp(Lt.p.y, GLIDE, HMAX + .2);
-  Lt.pow = Math.min(1, Lt.pow + dt * .5);
-  U.uLight.value.copy(Lt.p); U.uLPow.value = Lt.pow; U.uKeyPow.value = Lt.pow;
+  if(!steering) Lt.v.y = 0;
+  // as a thing leaves the small light dims for a while, then slowly finds itself again
+  { const target = leaving > 2.5 ? .4 : 1; Lt.pow += clamp(target - Lt.pow, -dt * .9, dt * (leaving > 0 ? .25 : .5)); }
+  leanView(dt);
+  placeFoot();
   placeCamera();
+  // The lantern can be dusted up close, but comes into focus only when given space.
+  if(F.type === 'lantern'){
+    const distance = Math.hypot(Lt.p.x - F.x, Lt.p.z - F.z);
+    // Keep a dim core visible and let its light expand as the hand retreats.
+    const core = coverage >= GOAL * .74 ? .23 : .06;
+    const reveal = ready || leaving ? 1 : core + (1 - core) * smooth01((distance - .36) / .58);
+    U.uReveal.value += (reveal - U.uReveal.value) * (1 - Math.exp(-dt * 5));
+  }
+  animateOrb(dt, pressing);
+  spreadAtContact(dt, pressing);
+  U.uLight.value.copy(Lt.p); U.uKeyPow.value = Lt.pow;
+  // Both lights cast faint shadows until the dust shows the thing.
+  U.uLampShK.value += ((leaving > 0 ? U.uLampShK.value : .25 + .75 * Math.min(1, Math.max(0, coverage - .12) / ((F.type === 'frag' ? GOAL * .6 : GOAL) - .12))) - U.uLampShK.value) * Math.min(1, dt * 1.5);
+  stepLamp(dt); lampHum();
+  visitEcho();
+  brushFloor(dt);
+  if(F.type === 'frag' && leaving === 0){
+    const a = clamp(1 - camera.position.distanceTo(F.eye) / 3.2, 0, 1);   // warmer from a long way off
+    align += (a - align) * Math.min(1, dt * 4);
+  } else align += (0 - align) * Math.min(1, dt * 2);
+  U.uAlign.value = F.type === 'frag' ? Math.sqrt(align) : align; hum();
   halo.position.copy(Lt.p); halo.quaternion.copy(camera.quaternion);
+  if(!reduced){
+    const g = orbExpression.glance;
+    halo.rotateZ(Math.atan2(g.y,g.x));
+    haloMat.uniforms.uGlance.value.set(g.length(),0);
+  }
   U.uFocusD.value = camera.position.distanceTo(Lt.p);
 
   // a moving light stirs the air and carries dust; a light held still barely does
+  // Keep the first sweep quiet until the visitor or the orb takes the light.
+  const resting = !everTouched && !orbSeconds && curEra === 0 && !S.left.length;
   const calm = 1 - .8 * (Lt.still || 0), gather = 1.6 * calm, LIFT = (1.5 + Math.min(1.2, Math.hypot(Lt.v.x, Lt.v.z) * 1.2)) * calm;
   const lx = Lt.p.x, ly = Lt.p.y, lz = Lt.p.z, lvx = Lt.v.x, lvy = Lt.v.y, lvz = Lt.v.z;
   // a little way off, the light gathers dust onto the thing; right up close it undoes the coat it made
-  const R = .3, R2 = R * R, NEAR2 = .32 * .32, RANGE = 1.15, RANGE2 = RANGE * RANGE;
+  // The empty lamp's shell has radius .19. Let falling grains reach it.
+  const R = F.type === 'self' ? .14 : .3, R2 = R * R, NEAR2 = .32 * .32, RANGE = 1.15, RANGE2 = RANGE * RANGE;
   // a light held still, close by, is a light looking hard: after a moment's stillness it starts to undo what it sees
   // (judged by where the light actually went: held against a thing it stays put even while it presses on)
-  const moved = Lt.prev ? Math.hypot(Lt.p.x - Lt.prev[0], Lt.p.z - Lt.prev[1]) / Math.max(dt, 1e-3) : 0;
-  Lt.prev = [Lt.p.x, Lt.p.z];
-  Lt.still = moved < .18 ? Math.min(1, (Lt.still || 0) + dt / .8) : Math.max(0, (Lt.still || 0) - dt * 3);
+  const moved = Lt.prev ? Math.hypot(Lt.p.x - Lt.prev[0], Lt.p.z - Lt.prev[1], steering ? Lt.p.y - Lt.prev[2] : 0) / Math.max(dt, 1e-3) : 0;
+  Lt.prev = [Lt.p.x, Lt.p.z, Lt.p.y];
+  Lt.still = moved < .18 && !pressing ? Math.min(1, (Lt.still || 0) + dt / .8) : Math.max(0, (Lt.still || 0) - dt * 3);
   const linger = Lt.still;
-  const fx = F.x, fz = F.z, fb2 = fBound * fBound, formOn = leaving === 0;
+  // over nothing: where the light comes to rest a while, that is where the dust begins to gather round it.
+  // Moved on before much has gathered, what had gathered stays where it was, a small husk
+  if(F.type === 'self' && leaving === 0 && ready === 0){
+    selfT = linger > .9 ? selfT + dt : 0;
+    if(selfT > 2 && Lt.p.y < .56 && Math.hypot(Lt.p.x - F.x, Lt.p.z - F.z) > .3 && coverage < .3) moveSelf();
+  }
+  const pairedSnow = F.type === 'snowman' && S.eras[curEra].staged === 2;
+  const fx = F.x, fz = F.z, fb2 = fBound * fBound, formOn = leaving === 0 && ready === 0;
   const drag = 1 - Math.exp(-2.4 * dt), kdec = Math.exp(-1.3 * dt);
   const posM = gM.attributes.position.array, posG = gG.attributes.position.array;
   const kM = gM.attributes.aKick.array, kG = gG.attributes.aKick.array;
@@ -888,14 +2788,19 @@ function step(dt){
     if(s !== 0){
       // resting dust: lifted by the light's edge; older shells crumble with time
       // the coat of the present thing gives way in the column of warm air right over the light, not all at once
-      const undo = s === 1 && era[i] === curEra
-        ? dx * dx + dz * dz < NEAR2 && dy > -.4 && dy < 1.3 && rnd() < dt * 5 * linger
-        : d2 < .4 * .4;   // an older shell crumbles wherever the light comes near it, high or low
+      const undo = s === 1 && era[i] === curEra && !ghost[i]
+        ? F.type !== 'self' && dx * dx + dz * dz < NEAR2 && dy > -.4 && dy < 1.3 && rnd() < dt * 5 * linger
+        : s === 2
+          // dust on the floor gives way under the light along a ragged edge, so it leaves a swept track, not a ring
+          ? d2 < .16 * (.72 + .56 * ((i * .6180339) % 1))
+          : pairedSnow && era[i] === curEra - 1
+            ? everTouched && !orbSeconds && linger > .15 && d2 < .36 * .36 && rnd() < dt * (linger > .55 ? 4 * linger : .8)
+            : d2 < .4 * .4;   // an older shell crumbles wherever the light comes near it, high or low
       if(undo){
         const r = Math.sqrt(d2) + 1e-4;
         st[i] = 0; freeCount++; vx[i] = dx / r * 1.1 + lvx * .4; vy[i] = dy / r * 1.1 + .35 + lvy * .4; vz[i] = dz / r * 1.1 + lvz * .4;
         kick[i] = 1; e += 1; paint(i);
-      } else if(s === 1 && era[i] < curEra && rnd() < dt * .0012 * (curEra - era[i]) ** 1.6){
+      } else if(s === 1 && era[i] < curEra && rnd() < dt * .0012 * WX.erode * erosionRate(era[i]) * (curEra - era[i]) ** 1.6){
         st[i] = 0; freeCount++; vx[i] = vy[i] = vz[i] = 0; paint(i);
       } else if(s === 2) age[i] += dt;
     }
@@ -904,8 +2809,15 @@ function step(dt){
       // the air: slow curling drift and a steady fall
       const ax = Math.sin(y * 1.9 + time * .23 + ph[i]) * .07 + Math.sin(z * 1.3 - time * .17) * .05;
       const az = Math.cos(y * 1.7 - time * .19 + ph[i] * 1.3) * .07 + Math.cos(x * 1.4 + time * .13) * .05;
-      vx[i] += (ax - vx[i]) * drag; vy[i] += (-.16 * (.6 + .4 / m) - vy[i]) * drag; vz[i] += (az - vz[i]) * drag;
-      if(d2 < RANGE2){
+      if(carry[i]){
+        // a loose ring round the small light, each grain at its own radius and height, going with it
+        const r = Math.sqrt(d2) + 1e-4, ux = dx / r, uz = dz / r, rr = .2 + .1 * ((i * .618) % 1), pull = (rr - r) * 5;
+        vx[i] = lvx + ux * pull - uz * 1.1; vz[i] = lvz + uz * pull + ux * 1.1;
+        vy[i] = (ly + .07 * Math.sin(time * 1.7 + ph[i] * 6) - y) * 3;
+        warmT[i] = time;
+      } else {
+      vx[i] += (ax * WX.flutter + WX.wind - vx[i]) * drag; vy[i] += (-.16 * WX.fall * (.6 + .4 / m) - vy[i]) * drag; vz[i] += (az * WX.flutter + WX.wind * .4 - vz[i]) * drag;
+      if(d2 < RANGE2 && !resting){
         warmT[i] = time;
         const r = Math.sqrt(d2) + 1e-4, ux = dx / r, uy = dy / r, uz = dz / r;
         if(r < R){
@@ -918,6 +2830,7 @@ function step(dt){
           vx[i] += (-ux * g - uz * g * 1.4) * dt; vy[i] += (-uy * g * .4 + (1 - r / RANGE) * LIFT) * dt; vz[i] += (-uz * g + ux * g * 1.4) * dt;
         }
       }
+      }
       x += vx[i] * dt; y += vy[i] * dt; z += vz[i] * dt;
       // touching the thing in the room
       if(formOn){
@@ -928,12 +2841,17 @@ function step(dt){
             grad(x, y, z);
             const pull = (.12 - d) * 1.2;
             vx[i] -= GRAD[0] * pull * dt; vy[i] -= GRAD[1] * pull * dt; vz[i] -= GRAD[2] * pull * dt;
+            // one chance to hold, at the moment of striking it: dust already lying and sliding on it does not get
+            // to try again every frame
+            const vin = vx[i] * GRAD[0] + vy[i] * GRAD[1] + vz[i] * GRAD[2];
             if(d < .012){
-              // dust brought by the light holds; dust that only fell seldom does
-              if(rnd() < STICK * (time - warmT[i] < 4 ? 1 : .2) && ((x - lx) ** 2 + (z - lz) ** 2 > NEAR2 * 2 || rnd() > linger)){   // nothing holds in the air right over the light
+              // dust brought by the light holds, best beside dust already holding, so a line grows from its end;
+              // dust that only fell almost never does, so what changes on a thing is the visitor's doing
+              if(vin < -.04 && rnd() < STICK * facing(GRAD[1]) * (rnd() < .5 ? edgeAt(x, y, z) : 1) * (time - warmT[i] < 4 ? (coatNear(x, y, z) ? 1.7 : .75) * handStick : .05) * (F.type === 'self' ? 1 + 2 * linger : 1) && (F.type === 'self' || (x - lx) ** 2 + (z - lz) ** 2 > NEAR2 * 2 || rnd() > linger)){   // nothing holds in the air right over the light
                 const sink = d - rnd() * .012;
                 x -= GRAD[0] * sink; y -= GRAD[1] * sink; z -= GRAD[2] * sink;
-                st[i] = 1; era[i] = curEra; freeCount--; lay(i, GRAD[0], GRAD[1], GRAD[2]); paint(i); kick[i] = .8;
+                if(time - lastSweep < 2 && warmT[i] >= lastSweep - .35 && d2 < RANGE2) markDust(x,y,z);
+                st[i] = 1; era[i] = curEra; ghost[i] = 0; carry[i] = 0; freeCount--; lay(i, GRAD[0], GRAD[1], GRAD[2]); paint(i); kick[i] = .8;
               } else {
                 // most of it does not hold: it slides off and falls on
                 const out = .012 - d; x += GRAD[0] * out; y += GRAD[1] * out; z += GRAD[2] * out;
@@ -945,8 +2863,8 @@ function step(dt){
         }
       }
       if(st[i] === 0){
-        if(y < .004){ y = .002 + rnd() * .004; st[i] = 2; age[i] = 0; freeCount--; qPush(i); lay(i, 0, 1, 0); paint(i); }
-        if(x * x + z * z > BX * BX){ x *= -.97; z *= -.97; }
+        if(y < .004){ y = .002 + rnd() * .004; carry[i] = 0; st[i] = 2; age[i] = 0; freeCount--; qPush(i); lay(i, 0, 1, 0); paint(i); }
+        if(!carry[i] && x * x + z * z > BX * BX){ x *= -.97; z *= -.97; }
         if(y > TOP + .6) y = TOP + .6;
       }
       px[i] = x; py[i] = y; pz[i] = z;
@@ -955,6 +2873,8 @@ function step(dt){
     if(i < NM){ const o = i * 3; posM[o] = x; posM[o + 1] = y; posM[o + 2] = z; kM[i] = kick[i]; }
     else { const j = i - NM, o = j * 3; posG[o] = x; posG[o + 1] = y; posG[o + 2] = z; kG[j] = kick[i]; }
   }
+  carryAge += dt;
+  if(carryAge > 90 && carryAge - dt <= 90) for(let i = 0; i < N; i++) if(carry[i]){ carry[i] = 0; paint(i); }   // what it brought and did not leave on anything, it lets fall
   respawn(dt);
   for(const g of [gM, gG]){ g.attributes.position.needsUpdate = true; g.attributes.aKick.needsUpdate = true; if(tintDirty) g.attributes.aTint.needsUpdate = true; if(normDirty) g.attributes.aNorm.needsUpdate = true; }
   tintDirty = normDirty = false;
@@ -963,29 +2883,85 @@ function step(dt){
 
   // how much of the thing is coated
   sinceMeasure += dt;
-  if(leaving > 0){
+  if(ready > 0){
+    ready -= dt; U.uFlash.value = Math.max(0, U.uFlash.value - dt * .3);
+    if(ready <= 0){ ready = 0; leave(); }
+  } else if(leaving > 0){
     leaving -= dt;
     U.uFlash.value = Math.max(0, U.uFlash.value - dt * .6);
     U.uFormOn.value = Math.max(0, leaving - 5) / 2;
     if(U.uFormOn.value <= 0) occ.visible = false;
-    if(leaving <= 0){ leaving = 0; nextEra(); }
+    if(leaving <= 0){ leaving = 0; if(TR.pending && !TR.on){ TR.look = 0; TR.lookK = TR.pending; } else nextEra(); TR.pending = 0; }
+  } else if(TR.look >= 0){
+    lookBack(dt);
   } else if(sinceMeasure > .5){
     sinceMeasure = 0; measure();
-    U.uCoat.value = Math.min(1, coverage / GOAL);
+    if(orbSeconds > 3) tendSurface();
+    else if(F.type === 'self'){
+      if(selfT > .8 && !TR.on && Lt.p.y < .56 && Math.hypot(Lt.p.x-F.x,Lt.p.z-F.z) < .3) tendSurface(.55, 3);
+    } else if(brushing && brushTime > 24 && coverage < GOAL && F.type !== 'frag'){
+      tendSurface(.95, brushTime > 45 ? 7 : 4);
+    }
+    const goal = F.type === 'frag' ? GOAL * .6 : GOAL;
+    U.uCoat.value = Math.min(1, coverage / goal);
     if(!toldGather && coverage > .14 && !S.left.length){ toldGather = true; say(T.gather, 8); }
-    if(coverage >= GOAL) leave();
+    // A watched room can tell its own story; a hand taking over restores the normal coat goal.
+    // ...but only once the thing has shown itself well enough to be seen
+    const unattended = orbSeconds >= 90 && coverage >= goal * .7;
+    if(coverage > peakCov + .01){ peakCov = coverage; peakAt = now; }
+    const settled = brushTime >= 18 && !orbSeconds && coverage >= goal * .74 && now - peakAt > 12;
+    if(F.type === 'frag'){
+      if(!orbSeconds && everTouched && !S.arcHint && !cueKind && $('logp').hidden && $('pickp').hidden && openArc()){
+        S.arcHint = true;
+        showCue('arc', KO ? '두 조각이 이어졌습니다. 이 구도를 남길 수 있어요.' : 'Two edges meet. You can keep this view.', $('keep'));
+      }
+      if(!orbSeconds && coverage >= goal && align < .86 && !S.circleHint && !document.hidden && $('pickp').hidden && $('logp').hidden){
+        S.circleHint = true; showCue('circle', turnHint()); save();
+      }
+      // shown enough, and seen from its one place for a moment: then it is complete
+      if((coverage >= goal || unattended || settled) && align > .86){ alignHold += .5; if(alignHold >= 1.5) announce(); } else alignHold = 0;
+    } else if(F.type === 'lantern'){
+      if(coverage >= GOAL || unattended || settled){
+        if(U.uReveal.value > .8) announce();
+        else if(!S.lanternHint && everTouched){
+          S.lanternHint = true;
+          say(KO ? '빛을 등불에서 조금 멀리 옮겨보세요.' : 'Move the light away from the lantern.');
+        }
+      }
+    } else if((coverage >= GOAL || unattended || settled) && (!F.moving || F.mt > 20)) announce();   // a moving thing is seen to move at least once
   }
   stepMs = stepMs * .9 + (performance.now() - t0) * .1;
 }
 let raf = 0, saveT = 0;
-const QL = { level:0, scale:1, avg:1 / 60, t:0 };
+const QL = { level:0, scale:1, avg:1 / 60, t:0, good:0, tried:null, capped:false, noClimb:0, clock:0, climbAt:-1e9 };
 const LEVELS = [[1, 64], [.8, 64], [.66, 40], [.66, 26], [.55, 18]];
+function applyLevel(){
+  [QL.scale, U.uMaxPt.value] = LEVELS[QL.level];
+  U.uAirSh.value = QL.level >= 2 ? 0 : 1;
+  air.visible = true;   // the air stays at every level: it is what gives the room its depth
+  U.uLampSteps.value = QL.level >= 4 ? 3 : QL.level >= 2 ? Math.min(CONE_STEPS, 5) : CONE_STEPS;
+  U.uShSteps.value = QL.level >= 3 ? Math.min(6, Q.shadowSteps) : Q.shadowSteps;
+  U.uFarAir.value = [6, 6, 4, 3, 2][QL.level];
+  resize();
+}
 function adapt(real){
-  QL.avg += (real - QL.avg) * .05; QL.t += real;
+  QL.avg += (real - QL.avg) * .05; QL.t += real; QL.clock += real; QL.noClimb = Math.max(0, QL.noClimb - real);
   if(QL.t < 4 || document.hidden) return;
-  if(QL.t > 6 && QL.avg > 1 / 38 && QL.level < LEVELS.length - 1){
-    QL.level++; QL.t = 3; [QL.scale, U.uMaxPt.value] = LEVELS[QL.level]; resize();
+  // a step down that bought nothing, from a steady 28–36 fps, means the screen holds the rate (30 Hz, low power
+  // mode): undo it and stay. Slower than that the device is simply short, and the step is kept
+  if(QL.tried){
+    const was30 = QL.tried.avg > 1 / 36 && QL.tried.avg < 1 / 27.5;
+    if(QL.tried.avg / QL.avg < 1.1 && was30){ QL.level--; QL.capped = true; applyLevel(); }
+    QL.tried = null; QL.t = 0; return;
   }
+  // held at 30 Hz, it still steps down below 24 fps
+  if(QL.t > 6 && QL.avg > (QL.capped ? 1 / 24 : 1 / 38) && QL.level < LEVELS.length - 1){
+    // a drop soon after climbing back means the climb was too hopeful: wait much longer before the next one
+    QL.tried = { avg:QL.avg }; QL.level++; QL.t = 0; QL.noClimb = QL.clock - QL.climbAt < 30 ? 180 : 60; applyLevel(); return;
+  }
+  // comfortably fast for a while: one step back up
+  if(QL.avg < 1 / 52 && QL.level > 0 && !QL.noClimb){ QL.good += real; if(QL.good > 12){ QL.good = 0; QL.level--; QL.t = 0; QL.climbAt = QL.clock; applyLevel(); } }
+  else QL.good = 0;
 }
 let boxT = 0;
 function frame(){
@@ -993,15 +2969,105 @@ function frame(){
   if(now - boxT > .5){ boxT = now; const [w, h] = boxSize(); if(w !== V.w || h !== V.h) resize(); if(DEBUG) showDebug(); }
   const real = Math.max(0, now - last);
   const dt = Math.min(1 / 30, real); last = now;
+  if(shadowRun){
+    tickShadowRun(now);
+    renderer.render(scene, camera);
+    raf = requestAnimationFrame(frame);
+    return;
+  }
   if(real < .25) adapt(real);
   step(dt);
   renderer.render(scene, camera);
+  updateRoutes();
+  sampleExposure();
   saveT += dt; if(saveT > 12){ saveT = 0; save(); }
   raf = requestAnimationFrame(frame);
 }
 
 const DEBUG = new URLSearchParams(location.search).has('debug');
-let dbg = null;
+let dbg = null, shadowRun = null;
+const shadowPanel = $('shadow-test'), shadowButton = $('shadow-start'), shadowResult = $('shadow-result');
+const coneButton = $('cone-start'), farButton = $('far-start');
+const compareLabel = KO ? '공기 그림자 FPS 비교' : 'Compare air shadow FPS';
+const coneLabel = KO ? '가로등 원뿔 0/5/10 비교' : 'Compare lamp cone 0/5/10';
+const farLabel = KO ? '먼 가로등 ON/OFF 비교' : 'Compare far lamps ON/OFF';
+const cancelledLabel = KO ? '측정을 취소했습니다.' : 'Test cancelled.';
+// a run holds the scene and the resolution, and measures each variant for five seconds after one to settle
+const TESTS = {
+  shadow:{ button:shadowButton, label:compareLabel, variants:[
+    { name:'ON', set:() => { air.visible = true; U.uAirSh.value = 1; } },
+    { name:'OFF', set:() => { air.visible = true; U.uAirSh.value = 0; } }] },
+  cone:{ button:coneButton, label:coneLabel, variants:[
+    { name:'0', set:() => { air.visible = true; U.uLampSteps.value = 0; } },
+    { name:'5', set:() => { air.visible = true; U.uLampSteps.value = 5; } },
+    { name:'10', set:() => { air.visible = true; U.uLampSteps.value = 10; } }] },
+  far:{ button:null, label:'', variants:[
+    { name:'Far ON', set:() => { U.uFarPow.value = shadowRun ? shadowRun.farPow : U.uFarPow.value; } },
+    { name:'Far OFF', set:() => { U.uFarPow.value = 0; } }] }
+};
+TESTS.far.button = farButton; TESTS.far.label = farLabel;
+function endShadowRun(message){
+  const run = shadowRun;
+  if(!run) return;
+  U.uAirSh.value = run.shadow; air.visible = run.airVisible; U.uLampSteps.value = run.steps; U.uFarPow.value = run.farPow;
+  shadowRun = null; shadowButton.textContent = compareLabel; coneButton.textContent = coneLabel; farButton.textContent = farLabel;
+  shadowResult.textContent = message;
+  last = performance.now() / 1000;
+}
+function tickShadowRun(t){
+  const run = shadowRun;
+  if(!run) return;
+  if(V.w !== run.width || V.h !== run.height || renderer.getPixelRatio() !== run.dpr || document.hidden){
+    endShadowRun(cancelledLabel); return;
+  }
+  if(run.sampleStart === null){
+    if(t - run.start >= 1) run.sampleStart = t;
+    return;
+  }
+  run.frames++;
+  const elapsed = t - run.sampleStart;
+  if(elapsed < 5) return;
+  run.fps.push(run.frames / elapsed);
+  const vs = TESTS[run.kind].variants;
+  if(run.fps.length < vs.length){
+    vs[run.fps.length].set();
+    run.start = t; run.sampleStart = null; run.frames = 0;
+    shadowResult.textContent = (KO ? '측정 중 · ' : 'Measuring · ') + vs[run.fps.length].name + '…';
+  } else {
+    const lines = vs.map((v, i) => `${v.name}  ${run.fps[i].toFixed(1)} FPS  ${(1000 / run.fps[i]).toFixed(1)} ms`);
+    if(run.kind === 'shadow' || run.kind === 'far'){ const g = run.fps[1] - run.fps[0]; lines.push(`OFF − ON  ${g >= 0 ? '+' : ''}${g.toFixed(1)} FPS`); }
+    endShadowRun(lines.join('\n'));
+  }
+}
+function startTest(kind){
+  if(exposure) return;
+  if(shadowRun){ endShadowRun(cancelledLabel); return; }
+  if(U.uFormOn.value < .99 || leaving > 0){
+    shadowResult.textContent = KO ? '다음 사물이 들어온 후 측정해 주세요.' : 'Wait for the next object.';
+    return;
+  }
+  if((kind === 'cone' || kind === 'far') && !U.uLampPow.value){ shadowResult.textContent = KO ? '가로등을 켠 뒤 측정해 주세요.' : 'Turn the lamp on first.'; return; }
+  shadowRun = { kind, start:performance.now()/1000, sampleStart:null, frames:0, fps:[],
+    shadow:U.uAirSh.value, airVisible:air.visible, steps:U.uLampSteps.value, farPow:U.uFarPow.value, width:V.w, height:V.h, dpr:renderer.getPixelRatio() };
+  TESTS[kind].variants[0].set();
+  TESTS[kind].button.textContent = KO ? '측정 취소' : 'Cancel test';
+  shadowResult.textContent = (KO ? '장면 고정 · 측정 중 · ' : 'Scene held · Measuring · ') + TESTS[kind].variants[0].name + '…';
+}
+if(DEBUG){
+  shadowPanel.hidden = false; shadowButton.textContent = compareLabel; coneButton.textContent = coneLabel;
+  shadowButton.addEventListener('click', () => startTest('shadow'));
+  coneButton.addEventListener('click', () => startTest('cone'));
+  farButton.textContent = farLabel; farButton.addEventListener('click', () => startTest('far'));
+  document.addEventListener('visibilitychange', () => { if(document.hidden) endShadowRun(cancelledLabel); });
+  addEventListener('resize', () => endShadowRun(cancelledLabel));
+  // Return control immediately if someone resumes play during a test.
+  document.addEventListener('pointerdown', e => {
+    if(shadowRun && !shadowPanel.contains(e.target)) endShadowRun(cancelledLabel);
+  }, true);
+  document.addEventListener('keydown', e => {
+    if(shadowRun && e.target !== shadowButton && e.target !== coneButton && e.target !== farButton) endShadowRun(cancelledLabel);
+  }, true);
+}
 function showDebug(){
   if(!dbg){ dbg = document.createElement('pre'); dbg.style.cssText = 'position:fixed;left:16px;top:56px;margin:0;font:11px/1.4 ui-monospace,monospace;color:#9f9;background:rgba(0,0,0,.6);padding:6px 8px;pointer-events:none;z-index:9'; document.body.append(dbg); }
   const c = renderer.domElement, gl = renderer.getContext(), r = c.getBoundingClientRect();
@@ -1009,31 +3075,70 @@ function showDebug(){
     `box ${V.w}x${V.h}  inner ${innerWidth}x${innerHeight}  vv ${visualViewport ? Math.round(visualViewport.width) + 'x' + Math.round(visualViewport.height) : '-'}`,
     `canvas ${c.width}x${c.height}  css ${Math.round(r.width)}x${Math.round(r.height)}  buffer ${gl.drawingBufferWidth}x${gl.drawingBufferHeight}`,
     `dpr ${devicePixelRatio} -> ${renderer.getPixelRatio().toFixed(2)}  level ${QL.level}  aspect ${camera.aspect.toFixed(3)}`,
-    `frame ${(QL.avg * 1000).toFixed(1)}ms  step ${stepMs.toFixed(1)}ms  n ${N}`
+    `geometries ${renderer.info.memory.geometries}  lamp ${S.lamp}  cone ${U.uLampSteps.value}  shadow ${U.uLampShK.value.toFixed(2)}  lamp map ${lampPasses}/s`,
+    `frame ${(QL.avg * 1000).toFixed(1)}ms  step ${stepMs.toFixed(1)}ms  n ${N}`,
+    `stratum ${curEra + 1} ${F.type}${F.moving ? ' moving' : ''}  coverage ${coverage.toFixed(2)} / ${(F.type === 'frag' ? GOAL * .6 : GOAL).toFixed(2)}${F.type === 'frag' ? '  view ' + align.toFixed(2) : ''}`,
+    `height ${Lt.p.y.toFixed(2)} → ${(Lt.h ?? GLIDE).toFixed(2)}  ${steering || 'auto'}  hold ${TR.reach.toFixed(2)}s`,
+    `orb ${orbSeconds ? 'wandering ' + orbSeconds.toFixed(1) + 's' : 'waiting'}`,
+    `hand ${everTouched ? Math.round(now - firstHand) + 's since first' : 'not yet'}  leaving ${ready > 0 ? 'announced, ' + ready.toFixed(1) + 's' : leaving > 0 ? 'now' : 'no'}`
   ].join('\n');
 }
 
 /* ---------- grain ---------- */
-(() => {
+const grainTile = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 160;
   const x = c.getContext('2d'), im = x.createImageData(160, 160);
   for(let i = 0; i < im.data.length; i += 4){ const v = Math.random() * 255; im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 255; }
   x.putImageData(im, 0, 0);
   $('grain').style.backgroundImage = `url(${c.toDataURL()})`;
+  return c;
 })();
 
+/* ---------- the street: a place under each lamp ---------- */
+function enterPlace(){
+  lastStroke = null;
+  ink.clearRect(0,0,128,128);
+  trackMap.needsUpdate = true;
+  U.uStone.value = placeTint(S.at) / 5;
+  for(let i = 0; i < N; i++){ ghost[i] = 0; kick[i] = 0; warmT[i] = -99; vx[i] = vy[i] = vz[i] = 0; era[i] = 0; carry[i] = 0; from[i] = 0; }
+  qHead = qTail = 0; leaving = 0; ready = 0; U.uFlash.value = 0; occ.visible = true;
+  startEra();
+  // a moving thing is put back where it was in its own time, so its coat and the dust it shed still fit it
+  PH = S.phase && S.phase.era === curEra ? S.phase : null;
+  if(PH && F.moving && PH.mt) setPose(PH.mt);
+  restore();
+  placeCamera();
+  { let held = 0; for(let i = 0; i < N; i++) if(st[i] === 1 && era[i] === curEra) held++; if(held < 40) seedEdge(); }
+  if(PH?.dustMark && [PH.dustMark.x, PH.dustMark.y, PH.dustMark.z].every(Number.isFinite)){
+    dustMark = { ...PH.dustMark };
+  } else if(!dustMark){
+    // Older saves have the coat but no contact point. Recover one from this stratum.
+    for(let i = 0; i < N; i++){
+      if(st[i] === 1 && era[i] === curEra && !ghost[i]){ markDust(px[i],py[i],pz[i]); break; }
+    }
+  }
+  freeCount = 0;
+  for(let i = 0; i < N; i++){ if(st[i] === 0) freeCount++; else if(st[i] === 2){ age[i] = 10; qPush(i); } paint(i); }
+  measure();
+  placeCamera();
+  // taken up where it was left: an announced thing still leaves, with the time it had left; one already leaving has gone
+  if(PH && (PH.leaving || S.left.length > curEra)){ U.uFormOn.value = 0; occ.visible = false; nextEra(); }
+  else if(PH && PH.ready > 0){ ready = Math.max(1.5, PH.ready); U.uFlash.value = .2; }
+  renderLog();
+  buildClouds();
+}
+let PH = null;
 /* ---------- start ---------- */
+setLamp(S.lamp || 'led');
+placeLamps();
+U.uStreet.value.set(STEP.x * S.at, STEP.z * S.at);
+if(!S.nightDone && S.night >= 0) NIGHT.t = S.night;
 resize();
-startEra();
-restore();
-placeCamera();
-{ let held = 0; for(let i = 0; i < N; i++) if(st[i] === 1 && era[i] === curEra) held++; if(held < 40) seedEdge(); }
-freeCount = 0;
-for(let i = 0; i < N; i++){ if(st[i] === 0) freeCount++; else if(st[i] === 2){ age[i] = 10; qPush(i); } paint(i); }
-measure();
-placeCamera();
+enterPlace();
+checkNight();
+if(S.carry && Array.isArray(S.carry.g)){ takeCargo(S.carry.g); carryAge = Math.min(89, S.carry.age || 0); }
 renderLog();
-if(memoryOnly) say(T.noSave);
+if(memoryOnly){ storageStatus(true); say(T.noSave); }
 else if(fresh) say(coarse ? T.firstTouch : T.first, 12);
 else say(Date.now() - (S.t || 0) > 3600e3 ? T.back : T.enter, 6);
 addEventListener('resize', resize);
@@ -1042,11 +3147,19 @@ document.addEventListener('visibilitychange', () => { if(!document.hidden) resiz
 if('ResizeObserver' in window) new ResizeObserver(() => resize()).observe(stage);
 addEventListener('pagehide', save);
 document.addEventListener('visibilitychange', () => { if(document.hidden) save(); });
+if(fresh) setTimeout(() => {
+  if(!everTouched && curEra === 0 && !leaving && !ready && !document.hidden && $('pickp').hidden && $('logp').hidden)
+    showCue('light', KO ? '빛을 옆으로 쓸어보세요.' : 'Sweep the light sideways.');
+}, 3500);
 last = performance.now() / 1000;
 raf = requestAnimationFrame(frame);
 
 // for checking the piece from outside
 window.__strata = {
+  lamp:k => { setLamp(k); },
+  lampPass:() => { lampDirty = true; lampShadowPass(); },
+  adaptSim:(msAt, secs) => { const f = new Function('level', 'return ' + msAt); for(let t = 0; t < secs; t += f(QL.level) / 1000) adapt(f(QL.level) / 1000); return { level:QL.level, capped:QL.capped, steps:U.uShSteps.value, cone:U.uLampSteps.value, air:air.visible }; },
+  lampInfo:() => ({ k:+U.uLampShK.value.toFixed(3), steps:U.uLampSteps.value, passes:lampPasses, moving:movingNow }),
   quality:() => ({ ...QL, maxPt:U.uMaxPt.value, dpr:renderer.getPixelRatio() }),
   saved:() => (localStorage.getItem(KEY) || '').length,
   state:() => { let rest = 0, flo = 0, held = 0; for(let i = 0; i < N; i++){ if(st[i] === 1){ rest++; if(era[i] === curEra) held++; } else if(st[i] === 2) flo++; }
@@ -1066,8 +3179,45 @@ window.__strata = {
   orbit:(az, el) => { ORB.az = az; if(el != null) ORB.el = el; },
   form:() => ({ x:F.x, z:F.z, type:F.type }),
   height:() => +Lt.p.y.toFixed(3),
+  align:() => ({ ready:+ready.toFixed(2), align:+align.toFixed(3), hold:alignHold, view:S.eras[curEra].view || null, moving:!!F.moving, movingNow, pose:[+F.x.toFixed(2), +F.z.toFixed(2), +F.rot.toFixed(2)] }),
+  zoom:z => { ORB.zoom = z; },
+  airSh:v => { U.uAirSh.value = v; },
+  airOff:() => { air.visible = false; },
+  zoomRange:() => zoomRange().map(v => +v.toFixed(3)),
+  announce:() => announce(),
+  phase:() => ({ era:curEra, ready:+ready.toFixed(2), leaving:+leaving.toFixed(2), left:S.left.length, mt:F.mt || 0 }),
+  ghosts:() => { let n = 0, x = 0, z = 0; for(let i = 0; i < N; i++) if(st[i] === 1 && ghost[i]){ n++; x += px[i]; z += pz[i]; } return n ? [n, +(x / n).toFixed(3), +(z / n).toFixed(3)] : [0]; },
+  next:() => { leave(); leaving = 0; U.uFlash.value = 0; nextEra(); },
+  choose:t => { pickTheme = Object.keys(THEMES).find(th => THEMES[th].includes(t)) || pickTheme; choose(t); },
+  travel:k => startTravel(k),
+  night:() => { NIGHT.t = 0; },
+  nightAt:t => { NIGHT.t = t; },
+  world:() => { let carried = 0, foreign = 0; for(let i = 0; i < N; i++){ if(carry[i]) carried++; if(st[i] === 1 && from[i]) foreign++; } return { carried, foreign, clock:CLOCK.name, weather:WX.name, night:+NIGHT.t.toFixed(1), glow:+NIGHT.glow.value.toFixed(2), self:F.type === 'self' ? [+F.x.toFixed(2), +F.z.toFixed(2)] : null, selfSeen:!!S.selfSeen }; },
+  spreadTest:(wait) => {   // wait without pressing, then press once at the first coated point: how far dust moved, how deep it lies
+    const idx = []; for(let i = 0; i < N && idx.length < 4000; i++) if(st[i] === 1 && era[i] === curEra && !ghost[i]) idx.push(i);
+    if(!idx.length) return null;
+    const i0 = idx[0]; grad(px[i0], py[i0], pz[i0]);
+    Lt.p.set(px[i0] + GRAD[0] * .05, py[i0] + GRAD[1] * .05, pz[i0] + GRAD[2] * .05);
+    const before = idx.map(i => [px[i], py[i], pz[i]]);
+    for(let t = 0; t < wait; t += .1) spreadAtContact(.1, false);
+    spreadAtContact(.12, true);
+    let moved = 0, minD = 1, n = 0;
+    idx.forEach((i, j) => { const d = Math.hypot(px[i] - before[j][0], py[i] - before[j][1], pz[i] - before[j][2]); if(d > 1e-5){ n++; moved = Math.max(moved, d); minD = Math.min(minD, sdf(px[i], py[i], pz[i])); } });
+    let base = 1; for(let i = 0; i < N; i++) if(st[i] === 1 && era[i] === curEra && !ghost[i]) base = Math.min(base, sdf(px[i], py[i], pz[i]));
+    return { n, moved:+moved.toFixed(4), minD:+minD.toFixed(4), allMin:+base.toFixed(4) };
+  },
+  screenOf:(x, y, z) => { const v = new THREE.Vector3(x, y, z).project(camera), r = stage.getBoundingClientRect(); return [Math.round(r.left + (v.x + 1) / 2 * r.width), Math.round(r.top + (1 - v.y) / 2 * r.height)]; },
+  lift:h => { Lt.p.y = h; Lt.t.y = h; Lt.h = h; },
+  edge:() => { const q1 = poolOf(1).clone(), q2 = poolOf(-1).clone(); return { k:EDGE.k, near:EDGE.near.map(v => +v.toFixed(2)), t:[+Lt.t.x.toFixed(2), +Lt.t.z.toFixed(2)], r:+Math.hypot(Lt.t.x, Lt.t.z).toFixed(2), pool1:[+q1.x.toFixed(2), +q1.z.toFixed(2)], poolm1:[+q2.x.toFixed(2), +q2.z.toFixed(2)] }; },
+  liftState:() => ({ steering, hold:+(liftHold - now).toFixed(1), h:+Lt.h.toFixed(3), y:+Lt.p.y.toFixed(3), pts:pts.size }),
+  pend:k => { TR.pending = k; },
+  restLens:() => Object.fromEntries(Object.entries(S.places).map(([k, P]) => [k, (P.rest || '').length])),
+  lt:() => ({ p:Lt.p.toArray().map(v => +v.toFixed(2)), f:[+F.x.toFixed(2), +F.z.toFixed(2)], look:+TR.look.toFixed(2), on:TR.on, at:S.at, ready:+ready.toFixed(1), leaving:+leaving.toFixed(1), orb:+orbSeconds.toFixed(1), target:ORB.target.toArray().map(v => +v.toFixed(2)), type:F.type }),
+  pools:() => { const r = stage.getBoundingClientRect(); return [1, -1].map(k => { const v = poolOf(k).project(camera); return { k, on:v.z > -1 && v.z < 1, x:Math.round(r.left + (v.x + 1) / 2 * r.width), y:Math.round(r.top + (1 - v.y) / 2 * r.height) }; }); },
+  streetStep:sec => { for(let t = 0; t < sec; t += 1 / 30) stepStreet(1 / 30); return { at:S.at, on:TR.on, reachK:TR.reachK, reach:+TR.reach.toFixed(2), night:+NIGHT.t.toFixed(1), nightDone:S.nightDone || 0, street:U.uStreet.value.toArray().map(v => +v.toFixed(2)), memoryOnly }; },
+  street:() => ({ why:TR.why, pending:TR.pending, at:S.at, order:{ ...S.order }, places:Object.keys(S.places).map(Number).sort((a, b) => a - b), on:TR.on, reach:+TR.reach.toFixed(2), reachK:TR.reachK, clouds:[...clouds.keys()], cloudN:[...clouds.values()].map(c => c.geometry.attributes.position.count), era:curEra, type:F.type }),
   lightScreen:() => { const v = Lt.p.clone().project(camera), r = stage.getBoundingClientRect(); return [Math.round(r.left + (v.x + 1) / 2 * r.width), Math.round(r.top + (1 - v.y) / 2 * r.height)]; },
-  heldAt:() => { let x = 0, y = 0, z = 0, n = 0; for(let i = 0; i < N; i++) if(st[i] === 1 && era[i] === curEra){ x += px[i]; y += py[i]; z += pz[i]; n++; } return n ? [x / n, y / n, z / n, n] : null; },
+  heldAt:() => { let x = 0, y = 0, z = 0, n = 0; for(let i = 0; i < N; i++) if(st[i] === 1 && era[i] === curEra && !ghost[i]){ x += px[i]; y += py[i]; z += pz[i]; n++; } return n ? [x / n, y / n, z / n, n] : null; },
   quiet:() => ({ now, input:Lt.input, touched:everTouched }),
   untouch:() => { everTouched = false; },
   clearance:() => leaving ? null : +sdf(Lt.p.x, Lt.p.y, Lt.p.z).toFixed(3),
