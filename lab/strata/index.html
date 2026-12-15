@@ -428,7 +428,7 @@ const BX = 1.75, TOP = 2.6, LCOL = new THREE.Color(1.0, 0.93, 0.84);
 // a street lamp somewhere above and behind, never in view: only its light. It changes how everything looks, never what happens
 const LAMP = { head:new THREE.Vector3(-1.3, 4.2, -1.0), dir:new THREE.Vector3(.26, -1, .2).normalize() };
 const LAMP_COL = { sodium:[1, .52, .2], led:[.8, .87, 1] };   // the white one is the lamp; sodium is the old street
-const LAMP_POW = { sodium:3, led:2.6 };
+const LAMP_POW = { sodium:1.55, led:1.35 };   // a lamp you notice, not one that lights the room: the light in hand stays the brightest thing
 const SHW = 6.4;
 // further lamps down the street, receding into the dark: only their pools and the glow in the air
 // a street: each lamp is a place of its own, one STEP apart. Ahead they recede into the dark; the ones behind are
@@ -436,11 +436,12 @@ const SHW = 6.4;
 const STEP = new THREE.Vector3(-2.1, 0, -3.7);
 // the hour of the visitor's clock tints the night a little; the date brings its own weather (the same all day)
 function clockAt(h){
-  return h >= 4 && h < 7 ? { name:'dawn', sky:[.02, .028, .046], lamp:.8, warm:0 }
-    : h >= 7 && h < 12 ? { name:'morning', sky:[.022, .025, .031], lamp:.9, warm:0 }
-    : h >= 12 && h < 17 ? { name:'afternoon', sky:[.03, .027, .021], lamp:.9, warm:.1 }
-    : h >= 17 && h < 21 ? { name:'evening', sky:[.032, .022, .016], lamp:1, warm:.3 }
-    : { name:'night', sky:[.012, .016, .028], lamp:1, warm:0 };
+  // the tint is kept near black: it should be felt across a long look, not seen at once
+  return h >= 4 && h < 7 ? { name:'dawn', sky:[.008, .01, .015], lamp:.8, warm:0 }
+    : h >= 7 && h < 12 ? { name:'morning', sky:[.008, .009, .01], lamp:.9, warm:0 }
+    : h >= 12 && h < 17 ? { name:'afternoon', sky:[.01, .009, .007], lamp:.9, warm:.1 }
+    : h >= 17 && h < 21 ? { name:'evening', sky:[.011, .008, .006], lamp:1, warm:.3 }
+    : { name:'night', sky:[.005, .006, .008], lamp:1, warm:0 };
 }
 const CLOCK = clockAt(new Date().getHours());
 const WX_Q = new URLSearchParams(location.search).get('weather');
@@ -605,7 +606,7 @@ const floorMat = new THREE.ShaderMaterial({
       float sh = 1.;
       if(uFormOn > .01 && fall * lam > .01) sh = mix(1., shadow(vW + vec3(0., .002, 0.), L / dl, max(dl - .22, .01)), uFormOn * uLampShK);   // stops short of the light: over nothing the thing is round the light
       vec2 kq = vW.xz - uView.xz - vec2(.3, -.2); float ks = 1. / (1. + dot(kq, kq) * .25);
-      vec3 c = albedo * vec3(.94, .975, 1.04) * (uLCol * fall * lam * sh * 2.2 + mix(vec3(.05, .048, .045), vec3(.03, .04, .065), uNight) * ks * uKeyPow);
+      vec3 c = albedo * vec3(.94, .975, 1.04) * (uLCol * fall * lam * sh * 2.2 + mix(vec3(.05, .048, .045), vec3(.034, .035, .04), uNight) * ks * uKeyPow);
       // The orb leaves a broken reflection on damp patches, even with the streetlights out.
       vec3 toC = normalize(cameraPosition - vW);
       float wet = clamp(G.a + trail * .6 + uWet * (.4 + .6 * stain), 0., 1.);
@@ -619,7 +620,7 @@ const floorMat = new THREE.ShaderMaterial({
         float gx = texture2D(uGround, guv + vec2(.0012, 0.)).r - mott, gz = texture2D(uGround, guv + vec2(0., .0012)).r - mott;
         vec3 nn = normalize(vec3(-gx * 6., 1., -gz * 6.));
         float gl = pow(max(dot(reflect(-lL, nn), toC), 0.), 14. + wet * 50.) * (.04 + wet * .5);
-        c += uLampCol * lf * (albedo * (.55 + .9 * stain) * max(lL.y, 0.) * 1.05 + gl * .8);
+        c += uLampCol * lf * (albedo * (.55 + .9 * stain) * max(lL.y, 0.) * .72 + gl * .7);   // the ground under the lamp stays dim: the dust is what catches it
       }
       // Soft contact shadow under the orb, spreading and fading as it rises.
       float lift = max(0., uLight.y - .3);
@@ -631,7 +632,7 @@ const floorMat = new THREE.ShaderMaterial({
         for(int k = 0; k < 6; k++){
           vec2 fh = uFar[k].xz - vW.xz; if(dot(fh, fh) > 9.93 || uFarG[k] < .01) continue;   // outside its cone nothing reaches the floor
           vec3 FL = uFar[k] - vW; float fd2 = dot(FL, FL); vec3 fl = FL * inversesqrt(fd2);
-          float pool = smoothstep(.8, .97, fl.y) * 3.2 / (1. + fd2 * .2);
+          float pool = smoothstep(.8, .97, fl.y) * 2.7 / (1. + fd2 * .2);
           // As the hand settles, the pool gathers towards the point of travel.
           if(float(k) == uReach.x){
             float focus = 1. - smoothstep(0., mix(4., .56, uReach.y), dot(fh, fh));
@@ -934,7 +935,7 @@ const haloMat = new THREE.ShaderMaterial({
       float core = exp(-dot(nucleus, nucleus) * 860.) * 2.55;
       float mantle = exp(-r2 * 145.) * .54;
       // Let the softer outer light show around a fingertip without offsetting the grab.
-      float halo = (.16 + .1 * uGrip) / (1. + tail * (34. - 24. * uGrip)) * (1. - smoothstep(.4, 1., r2));
+      float halo = (.11 + .1 * uGrip) / (1. + tail * (34. - 24. * uGrip)) * (1. - smoothstep(.4, 1., r2));
       vec3 edge = uLCol * uLCol;
       gl_FragColor = vec4((mix(uLCol, vec3(1.), .38) * core + edge * mantle + edge * edge * halo) * uLPow, 1.);
     }`
@@ -1016,11 +1017,11 @@ const airMat = new THREE.ShaderMaterial({
           float c = lampCone(tl); if(c < .001) continue;
           la += c / (1. + ld2 * .9) * (uAirSh > .5 ? lampShade(q) : 1.) * (.35 + .65 * pow(max(-dot(tl, d), 0.), 3.));
         }
-        col += uLampCol * uLampPow * uAir * la * dt * (.034 + .016 * uFog);
+        col += uLampCol * uLampPow * uAir * la * dt * (.026 + .016 * uFog);
         // A low band of haze separates the far pools without washing out the foreground.
         float horizon = 1. - smoothstep(.0, .22, abs(d.y));
         col += uSky * (1. + uFog * 1.35) * uNight * uAir *
-               (.24 + .46 * smoothstep(-.28, .18, d.y) + horizon * .94);
+               (.24 + .46 * smoothstep(-.28, .18, d.y) + horizon * .32);
         float invXZ = 1. / max(.04, dot(d.xz, d.xz));
         if(uFarPow > .001) for(int k = 0; k < 6; k++){
           if(k >= uFarAir) break;   // fewer far glows on a struggling device: the nearest ones are first
@@ -1096,7 +1097,7 @@ function setLamp(kind){
   if(!on){ setReach(0); for(const r of routes) r.el.hidden = true; }
   if(on) U.uLampCol.value.setRGB(...LAMP_COL[kind]);
   U.uNight.value = on ? 1 : 0;
-  renderer.setClearColor(on ? 0x04060a : 0x030303, 1);
+  renderer.setClearColor(on ? 0x030304 : 0x030303, 1);
   lampDirty = true;
 }
 function stepLamp(dt){
@@ -1115,7 +1116,7 @@ function stepLamp(dt){
   flick.v = v;
   const here = lampOf(S.at);
   U.uLampPow.value = (LAMP_POW[S.lamp] || 1) * v * TR.gain * here.gain * (here.dead ? .45 : 1) * CLOCK.lamp * NIGHT.lamp(0);
-  U.uFarPow.value = (LAMP_POW[S.lamp] || 1) * .9 * TR.gain * CLOCK.lamp;
+  U.uFarPow.value = (LAMP_POW[S.lamp] || 1) * 1.05 * TR.gain * CLOCK.lamp;
   lampShadowPass();
 }
 // passing from one lamp to the next: the view and the light go down the street together; on arrival the lamps
