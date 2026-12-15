@@ -61,6 +61,8 @@ body.quiet .bar{opacity:0}
 body.quiet .bar button{pointer-events:none}
 @media (hover:none){.bar:hover{opacity:.32}}
 .bar .sp{flex:1}
+.bar > *{white-space:nowrap}
+@media (max-width:400px){.bar{gap:9px; letter-spacing:.04em}}
 .bar button{pointer-events:auto; font:inherit; letter-spacing:inherit; text-transform:inherit; color:var(--ink-2); background:none; border:0; padding:8px 0; cursor:pointer}
 #keep{touch-action:none;-webkit-touch-callout:none;user-select:none}
 #keep.exposing{opacity:1;color:var(--ink);box-shadow:0 1px currentColor}
@@ -76,6 +78,7 @@ body.quiet .bar button{pointer-events:none}
 
 #logp,#pickp{position:fixed; right:max(16px, env(safe-area-inset-right)); top:calc(max(14px, env(safe-area-inset-top)) + 34px); width:min(360px, calc(100vw - 32px)); max-height:min(60vh, 520px); overflow:auto;
   background:rgba(8,8,8,.86); -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); border:1px solid var(--line-soft); padding:16px 18px; box-sizing:border-box}
+#logp.more,#pickp.more{-webkit-mask-image:linear-gradient(#000 calc(100% - 46px), transparent); mask-image:linear-gradient(#000 calc(100% - 46px), transparent)}
 #logp h2,#pickp h2{margin:0 0 12px; font-family:var(--mono); font-weight:400; font-size:var(--t-label); letter-spacing:.08em; text-transform:uppercase; color:var(--ink-3)}
 #logp ol{margin:0; padding:0; list-style:none; font-family:var(--serif); font-size:15px; line-height:1.7; color:var(--ink-2)}
 #logp li{display:flex; gap:12px}
@@ -419,7 +422,8 @@ const CONE_STEPS = coarse ? 5 : 10;   // steps through the lamp's cone in the ai
 const scene = new THREE.Scene();
 const FOV = 34;
 const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 40);
-const ORB = { az:0.6, el:0.5, r:5.4, zoom:1, target:new THREE.Vector3(0, .55, 0), azV:0 };   // the first look is from a little above and back: the whole round of dust, the thing small in it
+const ORB = { az:0.6, el:0.5, r:5.4, zoom:1, target:new THREE.Vector3(0, .55, 0), azV:0 };
+const STREET_CENTER = ORB.target.clone();   // the first look is from a little above and back: the whole round of dust, the thing small in it
 const GLIDE = .3;          // the light's resting height over the floor: low enough for its edge to sweep the dust
 const HMAX = 1.75;         // as high as it can climb or float
 const CLEAR = .2;          // how close the light may come to a thing: it goes round, never through
@@ -1124,7 +1128,7 @@ function stepLamp(dt){
 // dip for a breath, and in that dark the place left behind is put away and the next one taken up
 // once, far down the street, the lamps go out one by one, and for a while only what was left under them glows,
 // brighter where the small light comes near. Then they come back, last out first on
-const NIGHT = { t:-1, OFF:{ 1:3, '-1':7, '-2':10, 2:12, 3:13.5, 4:15, 0:18 }, END:160, glow:{ value:0 }, orb:{ value:new THREE.Vector3() },
+const NIGHT = { t:-1, OFF:{ 1:3.5, 2:5.2, 3:6.8, 4:8.3, '-1':10.5, '-2':12.5, 0:18 }, END:160, glow:{ value:0 }, orb:{ value:new THREE.Vector3() },
   lamp(k){
     if(this.t < 0) return 1;
     const off = this.OFF[k] ?? 15, on = 135 + (18 - off) * .9;
@@ -1132,7 +1136,6 @@ const NIGHT = { t:-1, OFF:{ 1:3, '-1':7, '-2':10, 2:12, 3:13.5, 4:15, 0:18 }, EN
   } };
 const TR = { look:-1, lookK:0, on:false, k:0, t:0, dur:3.8, snapped:false, gain:1, reach:0, reachK:0, call:0, pending:0, lt0:new THREE.Vector3(), tg0:new THREE.Vector3(0, .55, 0) };
 const _sv = new THREE.Vector3();
-const STREET_CENTER = ORB.target.clone();
 const _pool = new THREE.Vector3();
 function poolOf(k){ return _pool.copy(LAMP.head).addScaledVector(STEP, k).addScaledVector(STEP_N, lampOf(S.at + k).shift).setY(0); }
 // Use the same screen point for the glow, the press and the drag target.
@@ -1348,6 +1351,60 @@ function stepStreet(dt){
   placeCamera();
 }
 function smooth01(x){ x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); }
+// The view turns a little by itself at three moments: while the light crosses to another lamp it faces the way it
+// goes; when a lamp calls, it leans that way; in the long night it looks down the street while the lamps go out.
+// The turn is added to the hand's own view and taken back the same way, so it never undoes what the hand did.
+// Once a hand takes the view during the night or a call, the turn so far simply becomes the hand's.
+const VD = { az:0, el:0, z:1, own:false };
+function nightSide(t){
+  if(t < .4) return 0;
+  if(t < 13.5) return 1;       // the lamps on the far side go out one by one, receding
+  if(t < 139) return 0;        // back home for this lamp, and the walk
+  if(t < 153) return 1;        // and they come back on
+  return 0;
+}
+function driftView(dt){
+  let az = 0, el = 0, z = 1, rate = 2;
+  const handNow = pts.size > 0 || now - Lt.input < 4;
+  if(TR.on){
+    az = -TR.k * .36 * Math.sin(Math.PI * Math.min(1, TR.t / TR.dur));
+    rate = 9;
+  }else if(NIGHT.t >= 0 && !reduced){
+    if(handNow) VD.own = true;
+    if(!VD.own){
+      const side = nightSide(NIGHT.t), wide = camera.aspect < 1 ? 1.25 : .95;
+      az = -side * wide; el = -side * .16; z = 1 + side * .1;
+    }
+    rate = .55;
+  }else{
+    VD.own = false;
+    if(TR.call > 0 && !handNow && !reduced && leaving >= 0){
+      const k = TR.pending || 1, u = 1 - TR.call / 7;
+      az = -k * .2 * Math.sin(Math.PI * clamp(u * 1.25, 0, 1));
+      rate = 1.2;
+    }
+  }
+  if(handNow && !TR.on){ VD.az = VD.el = 0; VD.z = 1; return; }   // what has turned so far is the hand's now
+  const a = 1 - Math.exp(-dt * rate);
+  const naz = VD.az + (az - VD.az) * a, nel = VD.el + (el - VD.el) * a, nz = VD.z + (z - VD.z) * a;
+  ORB.az += naz - VD.az; ORB.el = clamp(ORB.el + nel - VD.el, .12, 1.35);
+  if(Math.abs(nz - VD.z) > 1e-5) setZoom(ORB.zoom * nz / VD.z);
+  VD.az = naz; VD.el = nel; VD.z = nz;
+}
+// when a lamp down the street calls, the light left to itself turns toward it for a few seconds, then comes back
+const _cg = new THREE.Vector3(), CG = { home:null };
+function callGlance(dt){
+  if(!(TR.call > 0) || TR.on || TR.look >= 0 || !F || reduced || pts.size || now - Lt.input < 3){ CG.home = null; return; }
+  const k = TR.pending || 1, u = 1 - TR.call / 7;
+  if(u < .08) return;
+  if(!CG.home) CG.home = [Lt.t.x - F.x, Lt.t.z - F.z];   // where it was, to come back to
+  const bump = Math.sin(Math.PI * clamp((u - .08) / .84, 0, 1));
+  _cg.copy(STEP).multiplyScalar(k).setY(0).normalize();
+  const tx = F.x + CG.home[0] * (1 - bump) + _cg.x * 1.35 * bump, tz = F.z + CG.home[1] * (1 - bump) + _cg.z * 1.35 * bump;
+  const a = 1 - Math.exp(-dt * 2.2);
+  Lt.t.x += (tx - Lt.t.x) * a; Lt.t.z += (tz - Lt.t.z) * a;
+  clampLight(Lt.t);
+}
 
 /* the other places: only what rests there, drawn still, lit by their own lamp */
 // Photographed layers weather at half speed, both here and while the player is away.
@@ -1715,7 +1772,7 @@ function leave(){
   say(T.left, 9);
   renderLog(); chime();
   TR.call = 7;   // the next lamp down the street falters, as if something were there
-  if(!S.pick && (!everTouched || now - Lt.input > 150) && S.left.length >= 2 && Math.random() < .7)
+  if(!S.pick && (!everTouched || now - Lt.input > 150) && S.left.length >= 2 && (!everTouched || Math.random() < .7))
     TR.pending = S.places[S.at - 1] && Math.random() < .25 ? -1 : 1;
   $('logb').classList.add('new');   // what it was is told only in the record
 }
@@ -1776,6 +1833,9 @@ function resize(){
   camera.aspect = w / h; camera.updateProjectionMatrix();
   const tan = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
   ORB.r = Math.max(5.2, 2.05 / (tan * camera.aspect));   // on a tall screen the whole round of dust still fits the width
+  // a short, wide screen (a phone on its side) looks a little lower, so the light near the front is not at the bottom edge;
+  // only the height moves, so no more of the street comes in at the sides
+  ORB.target.y = STREET_CENTER.y = .55 - .34 * clamp((560 - h) / 220, 0, 1);
   U.uProj.value = (h * dpr) / (2 * tan);
   if(F) setZoom(ORB.zoom);
 }
@@ -1935,7 +1995,8 @@ function steerIdleOrb(dt){
   // the long night's walk is not held up by a new thing arriving: a few seconds without a hand is enough
   if(now - Lt.input > 8 && nightWalk(dt)){ releaseHeight(); return; }
   // Give a hand-composed view a longer hold than a newly opened room.
-  if(idleSeconds < (everTouched ? 45 : 12)) return;
+  const meeting = F.type === 'self' && (ready > 0 || leaving > 0);
+  if(idleSeconds < (meeting ? 6 : everTouched ? 45 : 12)) return;
   if(!orbSeconds) releaseHeight();
   orbSeconds += dt;
   if(F.type === 'self'){
@@ -2669,6 +2730,7 @@ function step(dt){
   followHand();
   holdLift(dt);
   steerIdleOrb(dt);
+  callGlance(dt);
   restLight(dt);
   const brushing = !TR.on && !orbSeconds && !ready && !leaving && time - lastSweep < .55 &&
     Math.hypot(Lt.p.x - F.x, Lt.p.z - F.z) < fBound + .65;
@@ -2720,6 +2782,7 @@ function step(dt){
   // as a thing leaves the small light dims for a while, then slowly finds itself again
   { const target = leaving > 2.5 ? .4 : 1; Lt.pow += clamp(target - Lt.pow, -dt * .9, dt * (leaving > 0 ? .25 : .5)); }
   leanView(dt);
+  driftView(dt);
   placeFoot();
   placeCamera();
   // The lantern can be dusted up close, but comes into focus only when given space.
@@ -2960,9 +3023,14 @@ function adapt(real){
   else QL.good = 0;
 }
 let boxT = 0;
+// a panel taller than the screen fades out at its foot while there is more below
+function fadeMore(){
+  for(const id of ['logp', 'pickp']){ const p = $(id); if(!p.hidden) p.classList.toggle('more', p.scrollHeight - p.scrollTop - p.clientHeight > 6); }
+}
+for(const id of ['logp', 'pickp']) $(id).addEventListener('scroll', fadeMore, { passive:true });
 function frame(){
   now = performance.now() / 1000;
-  if(now - boxT > .5){ boxT = now; const [w, h] = boxSize(); if(w !== V.w || h !== V.h) resize(); if(DEBUG) showDebug(); }
+  if(now - boxT > .5){ boxT = now; const [w, h] = boxSize(); if(w !== V.w || h !== V.h) resize(); if(DEBUG) showDebug(); fadeMore(); }
   const real = Math.max(0, now - last);
   const dt = Math.min(1 / 30, real); last = now;
   if(shadowRun){
