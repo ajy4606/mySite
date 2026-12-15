@@ -37,6 +37,9 @@
 }
 html,body{height:100%; margin:0}
 body{background:var(--ground); color:var(--ink); font-family:var(--sans); overflow:hidden; -webkit-tap-highlight-color:transparent}
+/* a long press is play here (holding a lamp, holding Keep): never a text selection or the phone's callout menu */
+html,body{-webkit-user-select:none; user-select:none; -webkit-touch-callout:none}
+select,input,textarea{-webkit-user-select:auto; user-select:auto}
 #stage{position:fixed; inset:0; touch-action:none; cursor:crosshair; outline:none}
 #logb.unsaved::after{content:" !";color:#ffc993}
 #logp #storageNotice{color:#ffc993;margin-bottom:12px}
@@ -2019,6 +2022,9 @@ function followHand(){
     if(p.mode === 'floor') sweepAt(p.x,p.y);
   }
 }
+// a held finger must not start a selection or open the phone's long-press menu
+document.addEventListener('selectstart', e => { if(!e.target.closest?.('select,input,textarea')) e.preventDefault(); });
+stage.addEventListener('contextmenu', e => e.preventDefault());
 stage.addEventListener('pointerdown', e => {
   if(TR.on || (e.pointerType === 'mouse' && e.button > 0)) return;
   updateRoutes();
