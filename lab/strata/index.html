@@ -86,8 +86,6 @@ body.quiet .bar button{pointer-events:none}
 #logp p,#pickp p{margin:0; font-size:13px; color:var(--ink-3)}
 #pickp .tabs.routes{justify-content:space-between;gap:8px;border-bottom:1px solid var(--line-soft);margin-bottom:16px}
 #pickp .tabs.routes button{min-height:44px;color:var(--ink-2)}
-.edgeLamp{position:fixed;left:0;top:0;width:80px;height:38px;pointer-events:none;
-  background:radial-gradient(ellipse,rgba(244,233,208,.8),rgba(220,223,235,.25) 17%,transparent 70%)}
 #pickp #lamph{margin-top:18px}
 #pickp .tabs{display:flex; gap:16px; margin:0 0 10px; font-family:var(--mono); font-size:var(--t-label); letter-spacing:.08em; text-transform:uppercase}
 #pickp .tabs button,#pickp ul button{font:inherit; color:var(--ink-3); background:none; border:0; padding:6px 0; cursor:pointer; text-align:left}
@@ -108,8 +106,6 @@ body.quiet .bar button{pointer-events:none}
 </head>
 <body>
 <div id="stage" tabindex="0" role="img"></div>
-<i id="edgeNext" class="edgeLamp" hidden aria-hidden="true"></i>
-<i id="edgePrev" class="edgeLamp" hidden aria-hidden="true"></i>
 <div class="lens" aria-hidden="true"></div>
 <div class="grain" id="grain" aria-hidden="true"></div>
 <div id="cue" hidden aria-hidden="true"></div>
@@ -1096,7 +1092,7 @@ const flick = { next:0, t:-1, v:1 };
 function setLamp(kind){
   S.lamp = kind;
   const on = kind !== 'off';
-  if(!on){ setReach(0); for(const r of routes) r.el.hidden = true; }
+  if(!on) setReach(0);
   if(on) U.uLampCol.value.setRGB(...LAMP_COL[kind]);
   U.uNight.value = on ? 1 : 0;
   renderer.setClearColor(on ? 0x030304 : 0x030303, 1);
@@ -1137,37 +1133,22 @@ const STREET_CENTER = ORB.target.clone();
 const _pool = new THREE.Vector3();
 function poolOf(k){ return _pool.copy(LAMP.head).addScaledVector(STEP, k).addScaledVector(STEP_N, lampOf(S.at + k).shift).setY(0); }
 // Use the same screen point for the glow, the press and the drag target.
-const routes = [ {k:1, el:$('edgeNext')}, {k:-1, el:$('edgePrev')} ];
+const routes = [ {k:1}, {k:-1} ];
 function litRoute(k){ return S.lamp !== 'off' && NIGHT.lamp(k) > .15 && !TR.on; }
-// a lamp out of frame is marked at the screen's edge only once the visitor has found the street: by turning the room
-// until a lamp came into sight, or by having gone along it. Until then nothing shows that there is anywhere else
-let streetFound = false;
-function aimable(r){ return litRoute(r.k) && (!r.edge || streetFound); }
+// nothing marks a lamp that is out of sight: the street is found by turning the room until one comes into view,
+// and only a lamp in view can be gone to by hand (the Things menu and the light's own walk need no sight of it)
+function aimable(r){ return litRoute(r.k) && !r.edge; }
 function updateRoutes(){
   const w = V.w, h = V.h;
   for(const route of routes){
-    const {k,el} = route;
-    if(!litRoute(k)){ el.hidden = true; continue; }
+    const {k} = route;
+    if(!litRoute(k)) continue;
     const v = projected.copy(poolOf(k)).project(camera);
     const behind = v.z > 1 || v.z < -1 || !Number.isFinite(v.x + v.y);
     const x = behind ? w * (k > 0 ? .75 : .25) : (v.x + 1) * w / 2;
     const y = behind ? h : (1 - v.y) * h / 2;
     route.x = clamp(x, 32, w-32); route.y = clamp(y, 76, h-52);
-    route.edge = route.x !== x || route.y !== y;
-    if(!route.edge && !TR.on) streetFound = true;
-  }
-  const [a,b] = routes;
-  if(litRoute(1) && litRoute(-1) && (a.edge || b.edge) && Math.hypot(a.x-b.x,a.y-b.y) < 86){
-    const r = a.edge ? a : b, other = r === a ? b : a;
-    if(h >= 310) r.y = other.y + (other.y > h/2 ? -88 : 88);
-    else r.x = other.x + (other.x > w/2 ? -88 : 88);
-  }
-  for(const {k,el,x,y,edge} of routes){
-    if(!litRoute(k)) continue;
-    el.hidden = !edge || !streetFound;
-    if(el.hidden) continue;
-    el.style.transform = 'translate(' + Math.round(x-40) + 'px,' + Math.round(y-19) + 'px)';
-    el.style.opacity = String(.46 + (TR.reachK === k ? .54 * Math.min(1, TR.reach / 1.2) : 0));
+    route.edge = behind || route.x !== x || route.y !== y;
   }
 }
 function poolAt(x, y, radius){
@@ -1228,7 +1209,6 @@ function lookBack(dt){
 }
 function startTravel(k){
   if(TR.on || !F) return;
-  streetFound = true;   // gone along it, by whatever means: the street is known
   if(TR.look >= 0){ TR.look = -1; nextEra(); }
   save();
   clearCue();
