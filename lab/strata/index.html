@@ -207,6 +207,8 @@ const box = (cx, cy, cz, hx, hy, hz) => [0, cx, cy, cz, hx, hy, hz, 0];
 const cap = (ax, ay, az, bx, by, bz, r) => [1, ax, ay, az, bx, by, bz, r];
 const cone = (cx, y0, cz, h, r1, r2) => [5, cx, y0, cz, h, r1, r2, 0];
 const ball = (cx, cy, cz, r) => [2, cx, cy, cz, 0, 0, 0, r];
+// type 6: a tier of a fir, a cone whose edge splits into boughs (n lobes, turned by the last value)
+const bough = (y0, h, r1, r2, turn) => [6, 0, y0, 0, h, r1, r2, turn];
 const SHAPES = {
   bench:() => [
     box(0,.44,0,.69,.045,.23), box(0,.8,-.2,.69,.12,.04),
@@ -237,8 +239,9 @@ const SHAPES = {
   ball:() => [[2, 0, .32, 0, 0, 0, 0, .32]],
   ring:() => [[3, 0, .5, 0, .4, 0, 0, .075]],
   // winter
-  tree:() => [cone(0, 0, 0, .2, .07, .07), cone(0, .14, 0, .5, .54, .14), cone(0, .5, 0, .46, .43, .09), cone(0, .86, 0, .44, .31, .02),
-    ball(0, 1.33, 0, .06), ball(.3, .42, .2, .045), ball(-.22, .78, .22, .04)],
+  tree:() => [cone(0, 0, 0, .22, .075, .06),
+    bough(.14, .32, .56, .2, 0), bough(.36, .3, .46, .15, .4), bough(.57, .28, .36, .1, .8), bough(.77, .27, .26, .06, 1.2), bough(.96, .28, .16, .012, 1.6),
+    ball(0, 1.28, 0, .055), ball(.36, .3, .18, .045), ball(-.25, .6, .2, .04), ball(.12, .86, -.2, .035)],
   snowman:() => [ball(0, .3, 0, .3), ball(0, .76, 0, .21), ball(0, 1.08, 0, .14), cone(0, 1.17, 0, .025, .17, .17), cone(0, 1.17, 0, .2, .1, .1),
     cap(0, 1.08, .12, 0, 1.06, .27, .025), cap(.17, .8, 0, .44, .98, .04, .018), cap(-.17, .8, 0, -.42, .95, -.06, .018)],
   gifts:() => [box(0, .24, 0, .28, .24, .28), box(0, .245, 0, .29, .245, .05), box(0, .245, 0, .05, .245, .29),
@@ -302,27 +305,37 @@ function makeForm(E){
   return f;
 }
 // world → local: undo the turn about y (three's rotation.y), then the scale
+const SMK = .05;
 function sdfLocal(prims, x, y, z){
   let d = 1e3;
   for(let i = 0; i < prims.length; i++){
     const P = prims[i]; let e;
     switch(P[0]){
-      case 0: { const qx = Math.abs(x - P[1]) - P[4], qy = Math.abs(y - P[2]) - P[5], qz = Math.abs(z - P[3]) - P[6];
+      case 0: { const rr = Math.min(.014, P[4] * .45, P[5] * .45, P[6] * .45);
+        const qx = Math.abs(x - P[1]) - P[4] + rr, qy = Math.abs(y - P[2]) - P[5] + rr, qz = Math.abs(z - P[3]) - P[6] + rr;
         const mx = Math.max(qx, 0), my = Math.max(qy, 0), mz = Math.max(qz, 0);
-        e = Math.sqrt(mx * mx + my * my + mz * mz) + Math.min(Math.max(qx, Math.max(qy, qz)), 0); break; }
+        e = Math.sqrt(mx * mx + my * my + mz * mz) + Math.min(Math.max(qx, Math.max(qy, qz)), 0) - rr; break; }
       case 1: { const pax = x - P[1], pay = y - P[2], paz = z - P[3], bax = P[4] - P[1], bay = P[5] - P[2], baz = P[6] - P[3];
         const h = clamp((pax * bax + pay * bay + paz * baz) / (bax * bax + bay * bay + baz * baz), 0, 1);
         const dx = pax - bax * h, dy = pay - bay * h, dz = paz - baz * h; e = Math.sqrt(dx * dx + dy * dy + dz * dz) - P[7]; break; }
       case 2: { const dx = x - P[1], dy = y - P[2], dz = z - P[3]; e = Math.sqrt(dx * dx + dy * dy + dz * dz) - P[7]; break; }
       case 3: { const qx = x - P[1], qy = y - P[2], qz = z - P[3]; const a = Math.sqrt(qx * qx + qy * qy) - P[4]; e = Math.sqrt(a * a + qz * qz) - P[7]; break; }
-      case 5: { const hh = P[4] / 2, qx = Math.hypot(x - P[1], z - P[3]), qy = y - P[2] - hh, r1 = P[5], r2 = P[6];
+      case 6:
+      case 5: { const hh = P[4] / 2, r1 = P[5], r2 = P[6];
+        let qx = Math.hypot(x - P[1], z - P[3]), qy = y - P[2] - hh, warp = 1;
+        if(P[0] === 6){
+          const lobe = .5 + .5 * Math.cos(Math.atan2(z - P[3], x - P[1]) * 9 + P[7]);
+          warp = 1 - .16 * (1 - lobe) * clamp(1 - (y - P[2]) / P[4], 0, 1);
+          qx /= warp; qy += .05 * lobe * clamp(qx / r1, 0, 1);
+        }
         const cax = qx - Math.min(qx, qy < 0 ? r1 : r2), cay = Math.abs(qy) - hh;
         const k2x = r2 - r1, k2y = 2 * hh, t = clamp(((r2 - qx) * k2x + (hh - qy) * k2y) / (k2x * k2x + k2y * k2y), 0, 1);
         const cbx = qx - r2 + k2x * t, cby = qy - hh + k2y * t;
-        e = (cbx < 0 && cay < 0 ? -1 : 1) * Math.sqrt(Math.min(cax * cax + cay * cay, cbx * cbx + cby * cby)); break; }
+        e = (cbx < 0 && cay < 0 ? -1 : 1) * Math.sqrt(Math.min(cax * cax + cay * cay, cbx * cbx + cby * cby)) * (P[0] === 6 ? .72 : 1); break; }
       default: { const qy = y - P[2]; e = Math.max((Math.hypot(x - P[1], z - P[3]) - vaseR(qy)) * .7, Math.max(-qy, qy - P[4])); }
     }
-    if(e < d) d = e;
+    // parts melt into one another a little at their joins, so a thing reads as made, not stacked
+    const h = Math.max(SMK - Math.abs(d - e), 0) / SMK; d = Math.min(d, e) - h * h * SMK * .25;
   }
   return d;
 }
@@ -490,7 +503,7 @@ const ERA_TINT = [[1, .96, .9], [.86, .88, .9], [.98, .84, .72], [.8, .84, .93],
 
 const U = {
   uReveal:{ value:1 }, uTime:{ value:0 }, uLight:{ value:new THREE.Vector3(0, 1.2, .8) }, uLCol:{ value:LCOL }, uLPow:{ value:0 }, uFallK:{ value:2.2 },
-  uProj:{ value:1 }, uAper:{ value:.016 }, uFocusD:{ value:5 }, uMaxPt:{ value:64 }, uCoat:{ value:0 }, uFlash:{ value:0 }, uAlign:{ value:0 }, uFade:{ value:1 }, uFilm:{ value:1 },
+  uProj:{ value:1 }, uAper:{ value:.016 }, uFocusD:{ value:5 }, uMaxPt:{ value:64 }, uStorm:{ value:0 }, uCoat:{ value:0 }, uFlash:{ value:0 }, uAlign:{ value:0 }, uFade:{ value:1 }, uFilm:{ value:1 },
   uKey:{ value:new THREE.Vector3(.35, 1, .25).normalize() }, uKeyPow:{ value:0 },
   uPA:{ value:Array.from({ length:12 }, () => new THREE.Vector4()) }, uPB:{ value:Array.from({ length:12 }, () => new THREE.Vector4()) },
   uPN:{ value:0 }, uForm:{ value:new THREE.Vector4() }, uFormS:{ value:1 }, uFormOn:{ value:0 },
@@ -519,7 +532,7 @@ const LAMP_GLSL = `
 /* ---------- floor, with the shadow of what is not there ---------- */
 const SDF_GLSL = `
   uniform vec4 uPA[12]; uniform vec4 uPB[12]; uniform int uPN; uniform vec4 uForm; uniform float uFormS, uFormOn;
-  float sdBox(vec3 p, vec3 c, vec3 h){ vec3 q = abs(p - c) - h; return length(max(q, 0.)) + min(max(q.x, max(q.y, q.z)), 0.); }
+  float sdBox(vec3 p, vec3 c, vec3 h){ float rr = min(.014, min(h.x, min(h.y, h.z)) * .45); vec3 q = abs(p - c) - h + rr; return length(max(q, 0.)) + min(max(q.x, max(q.y, q.z)), 0.) - rr; }
   float sdCap(vec3 p, vec3 a, vec3 b, float r){ vec3 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / dot(ba, ba), 0., 1.); return length(pa - ba * h) - r; }
   float sdf(vec3 w){
     vec3 d = w - vec3(uForm.x, 0., uForm.y); float c = cos(uForm.w), s = sin(uForm.w);
@@ -534,13 +547,20 @@ const SDF_GLSL = `
       else if(t < 3.5){ vec3 q = p - A.xyz; e = length(vec2(length(q.xy) - B.x, q.z)) - B.w; }
       else if(t > 4.5){
         float hh = B.x * .5; vec2 q = vec2(length(p.xz - A.xz), p.y - A.y - hh);
+        float lip = 1.;
+        if(t > 5.5){
+          float lobe = .5 + .5 * cos(atan(p.z - A.z, p.x - A.x) * 9. + B.w);
+          q.x /= 1. - .16 * (1. - lobe) * clamp(1. - (p.y - A.y) / B.x, 0., 1.);
+          q.y += .05 * lobe * clamp(q.x / B.y, 0., 1.);
+          lip = .72;
+        }
         vec2 ca = vec2(q.x - min(q.x, q.y < 0. ? B.y : B.z), abs(q.y) - hh);
         vec2 k2 = vec2(B.z - B.y, 2. * hh);
         vec2 cb = q - vec2(B.z, hh) + k2 * clamp(dot(vec2(B.z, hh) - q, k2) / dot(k2, k2), 0., 1.);
-        e = (cb.x < 0. && ca.y < 0. ? -1. : 1.) * sqrt(min(dot(ca, ca), dot(cb, cb)));
+        e = (cb.x < 0. && ca.y < 0. ? -1. : 1.) * sqrt(min(dot(ca, ca), dot(cb, cb))) * lip;
       }
       else { vec3 q = p - A.xyz; e = max((length(q.xz) - (.13 + .1 * sin(q.y * 3.4 + .4))) * .7, max(-q.y, q.y - B.x)); }
-      r = min(r, e);
+      float hk = max(.05 - abs(r - e), 0.) / .05; r = min(r, e) - hk * hk * .0125;
     }
     return r * uFormS;
   }`;
@@ -709,11 +729,96 @@ const occMat = new THREE.ShaderMaterial({ uniforms:U, transparent:true, depthWri
     }`
 });
 const occ = new THREE.Group(); scene.add(occ);   // the group keeps order 0: three sorts by a group's order first, so 1 here drew the thing's depth after all the dust
+// the bounds of a thing in its own frame
+function primBounds(prims){
+  const lo = [1e3, 1e3, 1e3], hi = [-1e3, -1e3, -1e3];
+  const grow = (x, y, z, r) => { lo[0] = Math.min(lo[0], x - r); lo[1] = Math.min(lo[1], y - r); lo[2] = Math.min(lo[2], z - r); hi[0] = Math.max(hi[0], x + r); hi[1] = Math.max(hi[1], y + r); hi[2] = Math.max(hi[2], z + r); };
+  for(const P of prims){
+    if(P[0] === 0){ grow(P[1] - P[4], P[2] - P[5], P[3] - P[6], 0); grow(P[1] + P[4], P[2] + P[5], P[3] + P[6], 0); }
+    else if(P[0] === 1){ grow(P[1], P[2], P[3], P[7]); grow(P[4], P[5], P[6], P[7]); }
+    else if(P[0] === 2) grow(P[1], P[2], P[3], P[7]);
+    else if(P[0] === 3){ grow(P[1], P[2], P[3], P[4] + P[7]); }
+    else if(P[0] === 5 || P[0] === 6){ const r = Math.max(P[5], P[6]); grow(P[1], P[2], P[3], r); grow(P[1], P[2] + P[4], P[3], r); }
+    else { grow(P[1], P[2], P[3], .25); grow(P[1], P[2] + P[4], P[3], .25); }
+  }
+  return [lo, hi];
+}
+// surface nets: one vertex in each cell the surface passes through, one quad across each edge it crosses
+function meshThing(prims){
+  const [lo, hi] = primBounds(prims), pad = .06;
+  for(let a = 0; a < 3; a++){ lo[a] -= pad; hi[a] += pad; }
+  lo[1] = Math.max(lo[1], -.02);
+  const size = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]), h = Math.max(.016, size / 64);
+  const nx = Math.ceil((hi[0] - lo[0]) / h) + 1, ny = Math.ceil((hi[1] - lo[1]) / h) + 1, nz = Math.ceil((hi[2] - lo[2]) / h) + 1;
+  const D = new Float32Array(nx * ny * nz), at = (i, j, k) => (k * ny + j) * nx + i;
+  // a coarse pass first: far from the surface the coarse value already has the right sign, so only the band
+  // near the surface is worked out finely
+  const cx = Math.ceil((nx - 1) / 4) + 1, cy = Math.ceil((ny - 1) / 4) + 1, cz = Math.ceil((nz - 1) / 4) + 1, C = new Float32Array(cx * cy * cz);
+  for(let k = 0; k < cz; k++) for(let j = 0; j < cy; j++) for(let i = 0; i < cx; i++) C[(k * cy + j) * cx + i] = sdfLocal(prims, lo[0] + i * 4 * h, lo[1] + j * 4 * h, lo[2] + k * 4 * h);
+  const band = 3.7 * h;
+  for(let k = 0; k < nz; k++) for(let j = 0; j < ny; j++) for(let i = 0; i < nx; i++){
+    const c0 = C[(Math.round(k / 4) * cy + Math.round(j / 4)) * cx + Math.round(i / 4)];
+    let d = Math.abs(c0) > band ? c0 : sdfLocal(prims, lo[0] + i * h, lo[1] + j * h, lo[2] + k * h);
+    if(j === 0) d = Math.max(.002, d);   // closed at the floor
+    D[at(i, j, k)] = d;
+  }
+  const cell = new Int32Array((nx - 1) * (ny - 1) * (nz - 1)).fill(-1), cat = (i, j, k) => (k * (ny - 1) + j) * (nx - 1) + i;
+  const V = [];
+  const E = [[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]];
+  const c = new Float32Array(8);
+  for(let k = 0; k < nz - 1; k++) for(let j = 0; j < ny - 1; j++) for(let i = 0; i < nx - 1; i++){
+    let inside = 0;
+    for(let q = 0; q < 8; q++){ c[q] = D[at(i + (q & 1), j + ((q >> 1) & 1), k + (q >> 2))]; if(c[q] < 0) inside++; }
+    if(inside === 0 || inside === 8) continue;
+    let sx = 0, sy = 0, sz = 0, n = 0;
+    for(const [a, b] of E){
+      if((c[a] < 0) === (c[b] < 0)) continue;
+      const t = c[a] / (c[a] - c[b]);
+      sx += (a & 1) + (((b & 1) - (a & 1)) * t); sy += ((a >> 1) & 1) + ((((b >> 1) & 1) - ((a >> 1) & 1)) * t); sz += (a >> 2) + (((b >> 2) - (a >> 2)) * t); n++;
+    }
+    cell[cat(i, j, k)] = V.length / 3;
+    V.push(lo[0] + (i + sx / n) * h, lo[1] + (j + sy / n) * h, lo[2] + (k + sz / n) * h);
+  }
+  const I = [];
+  const quad = (a, b, c2, d) => { if(a < 0 || b < 0 || c2 < 0 || d < 0) return; I.push(a, b, c2, a, c2, d); };
+  for(let k = 1; k < nz - 1; k++) for(let j = 1; j < ny - 1; j++) for(let i = 1; i < nx - 1; i++){
+    const d0 = D[at(i, j, k)] < 0;
+    if(d0 !== (D[at(i + 1, j, k)] < 0)) quad(cell[cat(i, j - 1, k - 1)], cell[cat(i, j, k - 1)], cell[cat(i, j, k)], cell[cat(i, j - 1, k)]);
+    if(d0 !== (D[at(i, j + 1, k)] < 0)) quad(cell[cat(i - 1, j, k - 1)], cell[cat(i - 1, j, k)], cell[cat(i, j, k)], cell[cat(i, j, k - 1)]);
+    if(d0 !== (D[at(i, j, k + 1)] < 0)) quad(cell[cat(i - 1, j - 1, k)], cell[cat(i, j - 1, k)], cell[cat(i, j, k)], cell[cat(i - 1, j, k)]);
+  }
+  // normals from the field itself; each triangle turned to face outward
+  const N3 = new Float32Array(V.length), e = .006;
+  for(let v = 0; v < V.length; v += 3){
+    const x = V[v], y = V[v + 1], z = V[v + 2];
+    const gx = sdfLocal(prims, x + e, y, z) - sdfLocal(prims, x - e, y, z), gy = sdfLocal(prims, x, y + e, z) - sdfLocal(prims, x, y - e, z), gz = sdfLocal(prims, x, y, z + e) - sdfLocal(prims, x, y, z - e);
+    const l = Math.hypot(gx, gy, gz) || 1; N3[v] = gx / l; N3[v + 1] = gy / l; N3[v + 2] = gz / l;
+  }
+  for(let t = 0; t < I.length; t += 3){
+    const a = I[t] * 3, b = I[t + 1] * 3, c3 = I[t + 2] * 3;
+    const ux = V[b] - V[a], uy = V[b + 1] - V[a + 1], uz = V[b + 2] - V[a + 2], wx = V[c3] - V[a], wy = V[c3 + 1] - V[a + 1], wz = V[c3 + 2] - V[a + 2];
+    const fx = uy * wz - uz * wy, fy = uz * wx - ux * wz, fz = ux * wy - uy * wx;
+    if(fx * (N3[a] + N3[b] + N3[c3]) + fy * (N3[a + 1] + N3[b + 1] + N3[c3 + 1]) + fz * (N3[a + 2] + N3[b + 2] + N3[c3 + 2]) < 0){ const s2 = I[t + 1]; I[t + 1] = I[t + 2]; I[t + 2] = s2; }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(V, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(N3, 3));
+  g.setIndex(I);
+  return g;
+}
+const MESHES = new Map();
 function buildOccluder(){
   // Each child owns its geometry. All children share occMat across strata.
-  for(const mesh of occ.children) mesh.geometry.dispose();
+  for(const mesh of occ.children) if(!mesh.userData.kept) mesh.geometry.dispose();
   occ.clear();
-  for(const P of F.prims){
+  if(F.type !== 'frag' && F.type !== 'self'){
+    // a kind of thing is always the same shape: its surface is made once and kept
+    const t0 = performance.now();
+    if(!MESHES.has(F.type)) MESHES.set(F.type, meshThing(F.prims));
+    const m = new THREE.Mesh(MESHES.get(F.type), occMat); m.renderOrder = 1; m.userData.kept = true; occ.add(m);
+    F.meshMs = performance.now() - t0;
+  }
+  else for(const P of F.prims){
     let g;
     if(P[0] === 0){ g = new THREE.BoxGeometry(P[4] * 2, P[5] * 2, P[6] * 2); g.translate(P[1], P[2], P[3]); }
     else if(P[0] === 1){
@@ -739,6 +844,7 @@ function buildOccluder(){
     else if(P[0] === 2) U.uPB.value[i].set(0, 0, 0, P[7]);
     else if(P[0] === 3) U.uPB.value[i].set(P[4], 0, 0, P[7]);
     else if(P[0] === 5) U.uPB.value[i].set(P[4], P[5], P[6], 0);
+    else if(P[0] === 6) U.uPB.value[i].set(P[4], P[5], P[6], P[7]);
     else U.uPB.value[i].set(P[4], 0, 0, 0);
   });
   U.uPN.value = F.prims.length;
@@ -778,7 +884,7 @@ function bodies(from, count, glint){
 const VS = `
   precision highp float;
   attribute vec4 aSeed, aTint; attribute float aKick; attribute vec3 aNorm;
-  uniform float uReveal, uTime, uProj, uAper, uFocusD, uLPow, uFallK, uKeyPow, uMaxPt, uCoat, uFlash, uAlign;
+  uniform float uReveal, uTime, uProj, uAper, uFocusD, uLPow, uFallK, uKeyPow, uMaxPt, uCoat, uFlash, uAlign, uStorm;
   uniform vec3 uLight, uLCol, uKey;
   uniform float uFormOn;
   ${LAMP_GLSL}
@@ -867,6 +973,7 @@ const VS = `
   #endif
     vAlpha *= mix(1., uReveal, cur);
     vFilm = film;
+    vCol += vec3(.12, .125, .14) * uStorm * (1. - film) * (1. - cur);   // in a squall the air itself is full of grey
   #ifdef FLOORPASS
     vCol *= .85;   // the ground's dust stays quieter than the coat on the thing
   #endif
@@ -1120,7 +1227,7 @@ function stepLamp(dt){
   }
   flick.v = v;
   const here = lampOf(S.at);
-  U.uLampPow.value = (LAMP_POW[S.lamp] || 1) * v * TR.gain * here.gain * (here.dead ? .45 : 1) * CLOCK.lamp * NIGHT.lamp(0);
+  U.uLampPow.value = (LAMP_POW[S.lamp] || 1) * v * TR.gain * here.gain * (here.dead ? .45 : 1) * CLOCK.lamp * NIGHT.lamp(0) * (1 - .2 * FALL.storm);
   U.uFarPow.value = (LAMP_POW[S.lamp] || 1) * 1.05 * TR.gain * CLOCK.lamp;
   lampShadowPass();
 }
@@ -1322,7 +1429,7 @@ function stepStreet(dt){
     for(const key of WX_KEYS) WX[key] += (wxTo[key] - WX[key]) * a;
     if(WX_KEYS.every(key => Math.abs(WX[key] - wxTo[key]) < .003)){ Object.assign(WX, wxTo); wxTo = null; }
   }
-  U.uWet.value = Math.min(1, WX.wet + lampOf(S.at).damp); U.uFog.value = WX.fog;
+  U.uWet.value = Math.min(1, WX.wet + lampOf(S.at).damp); U.uFog.value = Math.min(1, WX.fog + .75 * FALL.storm);
   NIGHT.glow.value = 1 - NIGHT.lamp(0); NIGHT.orb.value.copy(Lt.p);
   if(TR.reachK && !litRoute(TR.reachK)) setReach(0);
   if(EDGE.k && !pts.size){ if(TR.reachK === EDGE.k) setReach(0); EDGE.k = 0; }
@@ -1710,6 +1817,9 @@ function measure(){
   coverage = ns ? hit / ns : 0;
 }
 const GOAL = .5, STICK = .3;
+// the light draws far more dust to a thing than it once did: each grain it brings holds less often, so a thing still
+// takes as long to come out of the dark
+const MAG_STICK = .42;
 // dust the visitor's own light carries holds better than what the wandering light carries: a hand is quicker than waiting
 let HAND = 1.5, handStick = 1;
 // dust settles as dust does: thick on what faces up, thin and broken on walls, hardly at all underneath
@@ -2652,16 +2762,39 @@ function restore(){
 let now = performance.now() / 1000, last = now, time = 0, stepMs = 0, energy = 0, freeCount = 0, sinceMeasure = 0;
 const floorQ = new Int32Array(N); let qHead = 0, qTail = 0;   // bodies on the floor, in the order they landed
 const qPush = i => { floorQ[qTail % N] = i; qTail++; };
+// The fall is never even. It thickens and thins by itself over minutes, and now and then a squall comes through:
+// the air fills, a wind drives it sideways, the lamps blur, and some of it sticks where it is driven.
+const FALL = { k:1, storm:0, gust:0, dir:0, t:-1, len:40, next:100 + Math.random() * 120 };
+function stepFall(dt){
+  const swell = .95 + .5 * Math.sin(time * .019 + 1.3) * Math.sin(time * .0071 + .4) + .22 * Math.sin(time * .053 + 2);
+  if(FALL.t < 0 && time > FALL.next && !TR.on && NIGHT.t < 0){ FALL.t = 0; FALL.dir = Math.random() * 6.2832; FALL.len = 30 + Math.random() * 22; }
+  let s = 0;
+  if(FALL.t >= 0){
+    FALL.t += dt;
+    s = smooth01(FALL.t / 8) * (1 - smooth01((FALL.t - (FALL.len - 11)) / 11));
+    if(FALL.t > FALL.len){ FALL.t = -1; FALL.next = time + 160 + Math.random() * 260; }
+  }
+  FALL.storm = s; U.uStorm.value = s;
+  FALL.k = clamp(swell, .22, 1.55) * (1 + 1.5 * s);
+  FALL.gust = s * (.6 + .4 * Math.sin(time * 1.3) * Math.sin(time * .37 + 1));
+}
 function respawn(dt){
-  // keep about two fifths of the dust in the air: the oldest dust on the floor is lifted again,
-  // and when the floor is bare, the oldest shells give some up
-  let need = Math.min(N * .42 - freeCount, N * .05 * dt);
+  // keep some of the dust in the air, as much as the fall wants just now: the oldest dust on the floor is lifted
+  // again, and when the floor is bare, the oldest shells give some up (never more than an ordinary fall would take)
+  const want = clamp(.42 * FALL.k, .1, .74);
+  let need = Math.min(N * want - freeCount, N * .05 * dt * (.6 + .7 * FALL.k));
   while(need > 0 && qHead < qTail){
     const i = floorQ[qHead % N]; qHead++;
     if(st[i] !== 2) continue;
-    if(age[i] < 5){ qHead--; break; }
+    if(age[i] < 5 - 4 * FALL.storm){ qHead--; break; }   // in a squall what lands is soon lifted again
     spawnTop(i); freeCount++; need--;
   }
+  // a squall lifts what lies on the floor, anywhere, not only what fell last
+  for(let tries = 0; need > 0 && FALL.storm > .05 && tries < 900; tries++){
+    const i = (rnd() * N) | 0;
+    if(st[i] === 2 && rnd() < FALL.storm){ spawnTop(i); py[i] = .05 + rnd() * TOP; freeCount++; need--; }
+  }
+  need = Math.min(need, N * .42 - freeCount);
   for(let tries = 0; need > 0 && tries < 400; tries++){
     const i = (rnd() * N) | 0;
     if(st[i] === 1 && era[i] < curEra - 1){ spawnTop(i); freeCount++; need--; }
@@ -2821,13 +2954,14 @@ function step(dt){
   const lx = Lt.p.x, ly = Lt.p.y, lz = Lt.p.z, lvx = Lt.v.x, lvy = Lt.v.y, lvz = Lt.v.z;
   // a little way off, the light gathers dust onto the thing; right up close it undoes the coat it made
   // The empty lamp's shell has radius .19. Let falling grains reach it.
-  const R = F.type === 'self' ? .14 : .3, R2 = R * R, NEAR2 = .32 * .32, RANGE = 1.15, RANGE2 = RANGE * RANGE;
+  const R = F.type === 'self' ? .14 : .3, R2 = R * R, NEAR2 = .32 * .32, RANGE = 1.6, RANGE2 = RANGE * RANGE, WARM2 = 1.15 * 1.15;
   // a light held still, close by, is a light looking hard: after a moment's stillness it starts to undo what it sees
   // (judged by where the light actually went: held against a thing it stays put even while it presses on)
   const moved = Lt.prev ? Math.hypot(Lt.p.x - Lt.prev[0], Lt.p.z - Lt.prev[1], steering ? Lt.p.y - Lt.prev[2] : 0) / Math.max(dt, 1e-3) : 0;
   Lt.prev = [Lt.p.x, Lt.p.z, Lt.p.y];
   Lt.still = moved < .18 && !pressing ? Math.min(1, (Lt.still || 0) + dt / .8) : Math.max(0, (Lt.still || 0) - dt * 3);
   const linger = Lt.still;
+  const hold = F.type === 'self' ? 0 : clamp((linger - .2) / .5, 0, 1);   // a light held still draws a ring of grains round itself
   // over nothing: where the light comes to rest a while, that is where the dust begins to gather round it.
   // Moved on before much has gathered, what had gathered stays where it was, a small husk
   if(F.type === 'self' && leaving === 0 && ready === 0){
@@ -2837,6 +2971,9 @@ function step(dt){
   const pairedSnow = F.type === 'snowman' && S.eras[curEra].staged === 2;
   const fx = F.x, fz = F.z, fb2 = fBound * fBound, formOn = leaving === 0 && ready === 0;
   const drag = 1 - Math.exp(-2.4 * dt), kdec = Math.exp(-1.3 * dt);
+  stepFall(dt);
+  const gwx = WX.wind + FALL.gust * Math.cos(FALL.dir) * 1.25, gwz = WX.wind * .4 + FALL.gust * Math.sin(FALL.dir) * 1.25;
+  const flut = WX.flutter * (1 + 1.4 * FALL.storm), fallV = -.16 * WX.fall * (1 - .2 * FALL.storm), loose = .05 + .05 * FALL.storm;
   const posM = gM.attributes.position.array, posG = gG.attributes.position.array;
   const kM = gM.attributes.aKick.array, kG = gG.attributes.aKick.array;
   let e = 0;
@@ -2875,18 +3012,27 @@ function step(dt){
         vy[i] = (ly + .07 * Math.sin(time * 1.7 + ph[i] * 6) - y) * 3;
         warmT[i] = time;
       } else {
-      vx[i] += (ax * WX.flutter + WX.wind - vx[i]) * drag; vy[i] += (-.16 * WX.fall * (.6 + .4 / m) - vy[i]) * drag; vz[i] += (az * WX.flutter + WX.wind * .4 - vz[i]) * drag;
+      vx[i] += (ax * flut + gwx - vx[i]) * drag; vy[i] += (fallV * (.6 + .4 / m) - vy[i]) * drag; vz[i] += (az * flut + gwz - vz[i]) * drag;
       if(d2 < RANGE2 && !resting){
-        warmT[i] = time;
+        if(d2 < WARM2) warmT[i] = time;   // only what comes near enough is warmed enough to hold on a thing
         const r = Math.sqrt(d2) + 1e-4, ux = dx / r, uy = dy / r, uz = dz / r;
         if(r < R){
           const pen = R - r;
           vx[i] += (ux * pen * 70 + lvx * 2) * m * dt; vy[i] += (uy * pen * 70 + lvy * 2) * m * dt; vz[i] += (uz * pen * 70 + lvz * 2) * m * dt;
           const kk = pen / R; if(kk > kick[i]){ e += kk - kick[i]; kick[i] = kk; }
         } else {
-          // gathered toward the light, turned around it, and carried up in the warm air over it
-          const g = (1 - r / RANGE) * gather * m;
-          vx[i] += (-ux * g - uz * g * 1.4) * dt; vy[i] += (-uy * g * .4 + (1 - r / RANGE) * LIFT) * dt; vz[i] += (-uz * g + ux * g * 1.4) * dt;
+          // drawn in like filings to a magnet: weakly from far off, hard close by, turning round it as it comes,
+          // and carried up in the warm air over it
+          const f = 1 - r / RANGE, g = (1.5 * f + .8 * f * f / (r + .12)) * m * (.55 + .45 * calm) * 1.6;
+          vx[i] += (-ux * g - uz * g * 1.5) * dt; vy[i] += (-uy * g * .4 + f * LIFT) * dt; vz[i] += (-uz * g + ux * g * 1.5) * dt;
+          if(hold > 0 && r < .66){
+            // held still, the light gathers a turning ring: each grain to its own radius and height round it
+            const ro = .24 + .24 * ((i * .618) % 1), w = (1 - Math.exp(-dt * 5)) * hold, sgn = (i & 1) ? 1 : -1;
+            const hx = dx / (Math.hypot(dx, dz) + 1e-4), hz = dz / (Math.hypot(dx, dz) + 1e-4), rad = (ro - r) * 4;
+            vx[i] += (lvx + hx * rad - hz * 1.25 * sgn - vx[i]) * w; vz[i] += (lvz + hz * rad + hx * 1.25 * sgn - vz[i]) * w;
+            vy[i] += ((.09 * Math.sin(time * 1.3 + ph[i] * 6) - dy) * 3 - vy[i]) * w;
+            const kk = .25 * hold; if(kk > kick[i]) kick[i] = kk;
+          }
         }
       }
       }
@@ -2906,7 +3052,7 @@ function step(dt){
             if(d < .012){
               // dust brought by the light holds, best beside dust already holding, so a line grows from its end;
               // dust that only fell almost never does, so what changes on a thing is the visitor's doing
-              if(vin < -.04 && rnd() < STICK * facing(GRAD[1]) * (rnd() < .5 ? edgeAt(x, y, z) : 1) * (time - warmT[i] < 4 ? (coatNear(x, y, z) ? 1.7 : .75) * handStick : .05) * (F.type === 'self' ? 1 + 2 * linger : 1) && (F.type === 'self' || (x - lx) ** 2 + (z - lz) ** 2 > NEAR2 * 2 || rnd() > linger)){   // nothing holds in the air right over the light
+              if(vin < -.04 && rnd() < STICK * facing(GRAD[1]) * (rnd() < .5 ? edgeAt(x, y, z) : 1) * (time - warmT[i] < 4 ? (coatNear(x, y, z) ? 1.7 : .75) * handStick * MAG_STICK : loose) * (F.type === 'self' ? 1 + 2 * linger : 1) && (F.type === 'self' || (x - lx) ** 2 + (z - lz) ** 2 > NEAR2 * 2 || rnd() > linger)){   // nothing holds in the air right over the light
                 const sink = d - rnd() * .012;
                 x -= GRAD[0] * sink; y -= GRAD[1] * sink; z -= GRAD[2] * sink;
                 if(time - lastSweep < 2 && warmT[i] >= lastSweep - .35 && d2 < RANGE2) markDust(x,y,z);
@@ -2938,7 +3084,7 @@ function step(dt){
   for(const g of [gM, gG]){ g.attributes.position.needsUpdate = true; g.attributes.aKick.needsUpdate = true; if(tintDirty) g.attributes.aTint.needsUpdate = true; if(normDirty) g.attributes.aNorm.needsUpdate = true; }
   tintDirty = normDirty = false;
   energy = energy * Math.exp(-6 * dt) + e;
-  if(rustle && soundOn){ rustle.g.gain.setTargetAtTime(Math.min(.5, energy / (N * .003)) * .55, AC.currentTime, .05); }
+  if(rustle && soundOn){ rustle.g.gain.setTargetAtTime(Math.min(.5, energy / (N * .003)) * .55 + .32 * FALL.storm, AC.currentTime, .05); rustle.bp.frequency.setTargetAtTime(2800 - 1900 * FALL.storm, AC.currentTime, .3); }
 
   // how much of the thing is coated
   sinceMeasure += dt;
@@ -3255,6 +3401,9 @@ window.__strata = {
   choose:t => { pickTheme = Object.keys(THEMES).find(th => THEMES[th].includes(t)) || pickTheme; choose(t); },
   travel:k => startTravel(k),
   night:() => { NIGHT.t = 0; },
+  squall:() => { FALL.next = time; },
+  fall:() => ({ k:+FALL.k.toFixed(2), storm:+FALL.storm.toFixed(2), t:+FALL.t.toFixed(1), next:+(FALL.next - time).toFixed(0), air:freeCount }),
+  geo:on => { const n = new THREE.MeshNormalMaterial(); occ.children.forEach(m => { m.material = on ? n : occMat; }); occ.visible = true; return occ.children.map(m => [m.geometry.attributes.position.count, m.geometry.index ? m.geometry.index.count / 3 : 0, Math.round(F.meshMs || 0)]); },
   nightAt:t => { NIGHT.t = t; },
   world:() => { let carried = 0, foreign = 0; for(let i = 0; i < N; i++){ if(carry[i]) carried++; if(st[i] === 1 && from[i]) foreign++; } return { carried, foreign, clock:CLOCK.name, weather:WX.name, night:+NIGHT.t.toFixed(1), glow:+NIGHT.glow.value.toFixed(2), self:F.type === 'self' ? [+F.x.toFixed(2), +F.z.toFixed(2)] : null, selfSeen:!!S.selfSeen }; },
   spreadTest:(wait) => {   // wait without pressing, then press once at the first coated point: how far dust moved, how deep it lies
