@@ -433,7 +433,9 @@ const SHW = 6.4;
 // further lamps down the street, receding into the dark: only their pools and the glow in the air
 // a street: each lamp is a place of its own, one STEP apart. Ahead they recede into the dark; the ones behind are
 // there when the room is turned round. Only the present place is alive; the others hold what was left there
-const STEP = new THREE.Vector3(-2.1, 0, -3.7);
+// the street runs across the first look, not away from it: from where the visitor first stands no other lamp is in
+// sight. Turning the room round (or tipping it up) brings them in, one to each side, far enough off to be another place
+const STEP = new THREE.Vector3(Math.cos(.6), 0, -Math.sin(.6)).multiplyScalar(8);
 // the hour of the visitor's clock tints the night a little; the date brings its own weather (the same all day)
 function clockAt(h){
   // the tint is kept near black: it should be felt across a long look, not seen at once
@@ -1129,7 +1131,7 @@ const NIGHT = { t:-1, OFF:{ 1:3, '-1':7, '-2':10, 2:12, 3:13.5, 4:15, 0:18 }, EN
     const off = this.OFF[k] ?? 15, on = 135 + (18 - off) * .9;
     return this.t < on ? 1 - smooth01((this.t - off) / 1.4) : smooth01((this.t - on) / 2);
   } };
-const TR = { look:-1, lookK:0, on:false, k:0, t:0, dur:2.8, snapped:false, gain:1, reach:0, reachK:0, call:0, pending:0, lt0:new THREE.Vector3(), tg0:new THREE.Vector3(0, .55, 0) };
+const TR = { look:-1, lookK:0, on:false, k:0, t:0, dur:3.8, snapped:false, gain:1, reach:0, reachK:0, call:0, pending:0, lt0:new THREE.Vector3(), tg0:new THREE.Vector3(0, .55, 0) };
 const _sv = new THREE.Vector3();
 const STREET_CENTER = ORB.target.clone();
 const _pool = new THREE.Vector3();
@@ -1137,6 +1139,10 @@ function poolOf(k){ return _pool.copy(LAMP.head).addScaledVector(STEP, k).addSca
 // Use the same screen point for the glow, the press and the drag target.
 const routes = [ {k:1, el:$('edgeNext')}, {k:-1, el:$('edgePrev')} ];
 function litRoute(k){ return S.lamp !== 'off' && NIGHT.lamp(k) > .15 && !TR.on; }
+// a lamp out of frame is marked at the screen's edge only once the visitor has found the street: by turning the room
+// until a lamp came into sight, or by having gone along it. Until then nothing shows that there is anywhere else
+let streetFound = false;
+function aimable(r){ return litRoute(r.k) && (!r.edge || streetFound); }
 function updateRoutes(){
   const w = V.w, h = V.h;
   for(const route of routes){
@@ -1148,6 +1154,7 @@ function updateRoutes(){
     const y = behind ? h : (1 - v.y) * h / 2;
     route.x = clamp(x, 32, w-32); route.y = clamp(y, 76, h-52);
     route.edge = route.x !== x || route.y !== y;
+    if(!route.edge && !TR.on) streetFound = true;
   }
   const [a,b] = routes;
   if(litRoute(1) && litRoute(-1) && (a.edge || b.edge) && Math.hypot(a.x-b.x,a.y-b.y) < 86){
@@ -1157,8 +1164,8 @@ function updateRoutes(){
   }
   for(const {k,el,x,y,edge} of routes){
     if(!litRoute(k)) continue;
-    el.hidden = !edge;
-    if(!edge) continue;
+    el.hidden = !edge || !streetFound;
+    if(el.hidden) continue;
     el.style.transform = 'translate(' + Math.round(x-40) + 'px,' + Math.round(y-19) + 'px)';
     el.style.opacity = String(.46 + (TR.reachK === k ? .54 * Math.min(1, TR.reach / 1.2) : 0));
   }
@@ -1167,7 +1174,7 @@ function poolAt(x, y, radius){
   let k = 0, best = radius;
   for(const p of routes){
     const side = p.k;
-    if(!litRoute(side)) continue;
+    if(!aimable(p)) continue;
     const d = Math.hypot(p.x - x, p.y - y);
     if(d < best){ best = d; k = side; }
   }
@@ -1179,10 +1186,11 @@ function poolAt(x, y, radius){
 const EDGE = { k:0, seen:-1, x:0, y:0, near:[0, 0], glow:[0, 0] };
 function handNear(x, y, hover){
   EDGE.seen = now;
+  updateRoutes();   // the view may have moved since the last frame drew the lamps: judge against where they are now
   const radius = coarse ? 44 : 30;
   for(const q of routes){
     const side = q.k;
-    const d = !litRoute(side) ? 1e9 : Math.hypot(q.x - x, q.y - y);
+    const d = !aimable(q) ? 1e9 : Math.hypot(q.x - x, q.y - y);
     EDGE.near[side > 0 ? 0 : 1] = 1 - smooth01((d - radius) / 120);
   }
   const k = hover ? 0 : poolAt(x, y, radius);
@@ -1220,6 +1228,7 @@ function lookBack(dt){
 }
 function startTravel(k){
   if(TR.on || !F) return;
+  streetFound = true;   // gone along it, by whatever means: the street is known
   if(TR.look >= 0){ TR.look = -1; nextEra(); }
   save();
   clearCue();
@@ -3209,7 +3218,7 @@ window.__strata = {
   },
   screenOf:(x, y, z) => { const v = new THREE.Vector3(x, y, z).project(camera), r = stage.getBoundingClientRect(); return [Math.round(r.left + (v.x + 1) / 2 * r.width), Math.round(r.top + (1 - v.y) / 2 * r.height)]; },
   lift:h => { Lt.p.y = h; Lt.t.y = h; Lt.h = h; },
-  edge:() => { const q1 = poolOf(1).clone(), q2 = poolOf(-1).clone(); return { k:EDGE.k, near:EDGE.near.map(v => +v.toFixed(2)), t:[+Lt.t.x.toFixed(2), +Lt.t.z.toFixed(2)], r:+Math.hypot(Lt.t.x, Lt.t.z).toFixed(2), pool1:[+q1.x.toFixed(2), +q1.z.toFixed(2)], poolm1:[+q2.x.toFixed(2), +q2.z.toFixed(2)] }; },
+  edge:() => { const q1 = poolOf(1).clone(), q2 = poolOf(-1).clone(); return { routes:routes.map(r => [r.k, Math.round(r.x), Math.round(r.y), !!r.edge, litRoute(r.k)]), k:EDGE.k, near:EDGE.near.map(v => +v.toFixed(2)), t:[+Lt.t.x.toFixed(2), +Lt.t.z.toFixed(2)], r:+Math.hypot(Lt.t.x, Lt.t.z).toFixed(2), pool1:[+q1.x.toFixed(2), +q1.z.toFixed(2)], poolm1:[+q2.x.toFixed(2), +q2.z.toFixed(2)] }; },
   liftState:() => ({ steering, hold:+(liftHold - now).toFixed(1), h:+Lt.h.toFixed(3), y:+Lt.p.y.toFixed(3), pts:pts.size }),
   pend:k => { TR.pending = k; },
   restLens:() => Object.fromEntries(Object.entries(S.places).map(([k, P]) => [k, (P.rest || '').length])),
