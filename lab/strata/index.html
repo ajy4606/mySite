@@ -421,7 +421,7 @@ function rememberShots(place){
 }
 rememberShots(S);
 for(const place of Object.values(S.places)) rememberShots(place);
-const PLACE_KEYS = ['exposed', 'eras', 'left', 'rest', 'phase', 'shots', 'pick', 'arcHint', 'circleHint', 'comparedStrata'];
+const PLACE_KEYS = ['exposed', 'eras', 'left', 'rest', 'phase', 'shots', 'pick', 'plan', 'arcHint', 'circleHint', 'comparedStrata'];   // plan: what comes next under this lamp, settled here
 
 /* ---------- renderer ---------- */
 const stage = $('stage');
@@ -1363,6 +1363,7 @@ function checkNight(){
 }
 function arriveAt(k){
   if(exposure) finishExposure();
+  clearTimeout(warmTimer);   // what was being readied belonged to the lamp left behind
   const cargo = [];
   for(let i = 0; i < N; i++) if(carry[i] && st[i] === 0) cargo.push([px[i] - Lt.p.x, py[i] - Lt.p.y, pz[i] - Lt.p.z, from[i]]);
   const was = S.at, P0 = packPlace();
@@ -3430,6 +3431,7 @@ window.__strata = {
   next:() => { leave(); leaving = 0; U.uFlash.value = 0; nextEra(); },
   choose:t => { pickTheme = Object.keys(THEMES).find(th => THEMES[th].includes(t)) || pickTheme; choose(t); },
   travel:k => startTravel(k),
+  plan:() => ({ at:S.at, plan:S.plan ? { ...S.plan } : null, travelling:TR.on }),
   night:() => { NIGHT.t = 0; },
   squall:() => { FALL.next = time; },
   fall:() => ({ k:+FALL.k.toFixed(2), storm:+FALL.storm.toFixed(2), t:+FALL.t.toFixed(1), next:+(FALL.next - time).toFixed(0), air:freeCount }),

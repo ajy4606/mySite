@@ -306,10 +306,18 @@ function save(){
     try { localStorage.setItem(KEY, JSON.stringify(G)); ok = true; }
     catch { if(k === 0) shed(); }                // full: the oldest pictures go first, the sheets themselves stay
   }
-  if(ok !== !unsaved){ unsaved = !ok; $('sheetsb').classList.toggle('unsaved', unsaved); $('storeNote').hidden = !unsaved; }
+  unsaved = !ok; warn();
+}
+/* one mark for either way of failing to keep: this browser's storage, or IndexedDB */
+let idbFailed = false;
+function warn(){
+  const bad = unsaved || idbFailed, n = $('storeNote');
+  $('sheetsb').classList.toggle('unsaved', bad); n.hidden = !bad;
+  n.textContent = unsaved ? 'Not saved. This browser is not keeping the sheets (storage is full or blocked); what you do now lasts only while the page is open.'
+    : 'Turned sheets are not yet kept whole in this browser (IndexedDB is unavailable). Their strokes stay here until it can keep them.';
 }
 function shed(){
-  const withThumb = G.sheets.slice(0, -R.keepFull).filter(sh => sh.thumb);
+  const withThumb = G.sheets.slice(0, -R.keepFull).filter(sh => sh.thumb && sh.kept);   // only a sheet kept whole elsewhere gives up its picture
   withThumb.slice(0, Math.ceil(withThumb.length / 2)).forEach(sh => delete sh.thumb);
 }
 const cur = () => G.sheets[G.sheets.length - 1];
@@ -318,9 +326,9 @@ const cur = () => G.sheets[G.sheets.length - 1];
 const idb = (() => {
   let db = null;
   const open = () => db || (db = new Promise((res, rej) => {
-    try { const r = indexedDB.open('palimpsest', 1); r.onupgradeneeded = () => r.result.createObjectStore('pages', { keyPath:'id' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }
+    try { const r = indexedDB.open('palimpsest', 1); r.onupgradeneeded = () => r.result.createObjectStore('pages', { keyPath:'id' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); r.onblocked = () => rej(new Error('blocked')); }
     catch(e){ rej(e); }
-  }));
+  }).catch(e => { db = null; throw e; }));   // a failed opening is tried again next time
   const tx = (mode, f) => open().then(d => new Promise((res, rej) => {
     const t = d.transaction('pages', mode), q = f(t.objectStore('pages'));
     t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
@@ -333,6 +341,37 @@ const idb = (() => {
   };
 })();
 const pageId = sh => `${sh.t}-${sh.seed}`;
+/* Sheets that have turned go into IndexedDB, and only once it says they are there (sh.kept) may their strokes
+   leave localStorage. Until then they stay, however many there are. */
+const pendingImage = new Map();
+let keeping = Promise.resolve();
+function keepPast(check){
+  keeping = keeping.then(async () => {
+    if(!G) return;
+    if(check){   // a browser short of room can clear IndexedDB: a sheet it no longer holds, whose strokes are still here, goes in again
+      const have = new Set(await idb.keys());
+      G.sheets.slice(0, -1).forEach(sh => { if(sh.kept && sh.strokes.length && !have.has(pageId(sh))) sh.kept = 0; });
+    }
+    const todo = G.sheets.slice(0, -1).filter(sh => !sh.kept && sh.strokes.length);
+    if(!todo.length) return;
+    let any = false;
+    for(const sh of todo){
+      const id = pageId(sh), have = await idb.get(id);
+      const rec = Object.assign(have || {}, { id, t:sh.t, lay:sh.lay, strokes:sh.strokes.slice(), found:sh.found });   // an image kept before stays
+      const img = pendingImage.get(id);
+      if(img){ const b = await img; if(b) rec.image = b; }
+      if(await idb.put(rec)){ sh.kept = 1; pendingImage.delete(id); any = true; idbFailed = false; }
+      else idbFailed = true;
+    }
+    if(any){
+      prune(); save();
+      const old = G.sheets[G.sheets.length - 1 - R.images];
+      if(old && old.kept) idb.dropImage(pageId(old));   // only so many whole images: older sheets keep their strokes
+    }
+    warn();
+  }).catch(() => {});
+  return keeping;
+}
 
 /* ---------- the canvases the sheet is built on ---------- */
 const DPR = Math.min(devicePixelRatio || 1, 2);
@@ -423,8 +462,7 @@ function replayDepth(st){
   addMask();
 }
 /* what a sheet looks like once it is done, from in front: its line and its writing */
-function sheetFace(i, x, mirror){
-  const sh = G.sheets[i];
+function sheetFace(sh, x, mirror){
   if(!sh) return;
   if(workC.width !== TEX) workC.width = workC.height = TEX;
   drawLine(x, sh.lay, TEX, .7, mirror);
@@ -447,14 +485,15 @@ function faceCanvas(lay, strokes, n){
 function faceThumb(sh){ try { return faceCanvas(sh.lay, sh.strokes, 128).toDataURL('image/jpeg', .72); } catch { return null; } }
 /* Everything for the sheet on top, built from what was kept: done once a sheet,
    never per stroke. */
-function buildSheet(){
-  const i = G.sheets.length - 1, sh = cur();
+function buildSheet(){ const i = G.sheets.length - 1; buildFrom(cur(), G.sheets[i - 1], G.sheets[i - 2]); }
+function buildFrom(sh, under1, under2){
+  inkDirty = dentDirty = null; depthDirty = false;
   ictx.clearRect(0, 0, TEX, TEX); black(dctx); black(mctx); black(ectx); napClear();
   for(const st of sh.strokes){ inkStroke(ictx, st, TEX); if(st.k === 's') replayDepth(st); else dentStroke(st); }
   LAY.forEach(([c, x]) => { c.width = c.height = TEX; black(x); });
   drawLine(LAY[0][1], sh.lay, TEX, 1, false);
-  sheetFace(i - 1, LAY[1][1], true);     // the sheet before, from behind
-  sheetFace(i - 2, LAY[2][1], false);    // and the one before that, turned twice
+  sheetFace(under1, LAY[1][1], true);     // the sheet before, from behind
+  sheetFace(under2, LAY[2][1], false);    // and the one before that, turned twice
   if(gl){ for(let k = 0; k < 3; k++) upload(T.lay[k], LAY[k][0], true); upload(T.ink, inkC); upload(T.dep, depC); upload(T.mask, maskC); upload(T.nap, napC); upload(T.dent, dentC); }
   for(const [c] of [...LAY, [workC]]) c.width = c.height = 0;
   dirty = true;
@@ -482,7 +521,7 @@ float fbm(vec2 p){ float a = .5, s = 0.; for(int i = 0; i < 4; i++){ s += a * vn
 const vec3 C0 = vec3(.80, .64, .47);    // the old line: iron-gall ink gone brown
 const vec3 C1 = vec3(.80, .79, .75);    // your own writing, from behind
 const vec3 C2 = vec3(.60, .56, .50);
-vec3 K1, K2, PW;                        // the same inks and the vellum, as the days have left them
+vec3 K1 = C1, K2 = C2, PW = vec3(1.);   // the same inks and the vellum, as the days have left them
 vec3 paper(float n, float g, float fib, float stain){
   vec3 base = vec3(.060, .056, .051) + n * vec3(.017, .015, .012);   // each layer down is a little paler, a little rougher
   return (base * (.80 + .38 * g) * stain + fib * (.010 + .006 * n)) * PW;
@@ -584,9 +623,10 @@ function layout(){
   dirty = true;
 }
 const scrapeW = () => R.scrape * Math.min(W, H) / SQ;
-let light = [-.55, -.83], ageExtra = 0;
+let light = [-.55, -.83], ageExtra = 0, ageFix = null;
 /* how long the vellum has been here, and how long since the two sheets under this one were written */
 function ageDays(){
+  if(ageFix) return ageFix;
   const n = G ? G.sheets.length : 0, now = Date.now() + ageExtra, d = i => i >= 0 && i < n ? Math.max(0, (now - G.sheets[i].t) / 864e5) : 0;
   return [d(0), d(n - 2), d(n - 3)];
 }
@@ -678,6 +718,12 @@ stage.addEventListener('pointerleave', e => { if(e.pointerType !== 'touch') ring
 const up = e => { if(e.pointerId === active) endStroke(); };
 stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
 stage.addEventListener('contextmenu', e => e.preventDefault());
+/* leaving in the middle of a stroke (another app, another tab, the page closing): the stroke is kept as far as it went */
+stage.addEventListener('lostpointercapture', e => { if(e.pointerId === active && stroke) endStroke(); });
+const settle = () => { if(stroke) endStroke(); };
+addEventListener('blur', settle);
+document.addEventListener('visibilitychange', () => { if(document.hidden){ settle(); save(); } });
+addEventListener('pagehide', () => { settle(); save(); });
 function endStroke(going){
   const st = stroke; stroke = null;
   if(!going){ active = null; document.body.classList.remove('writing'); sound.move(null, 0); }
@@ -721,8 +767,8 @@ const toBlob = (c, type, q) => new Promise(r => { try { c.toBlob(r, type, q); } 
 function prune(){
   const n = G.sheets.length;
   G.sheets.forEach((sh, i) => {
-    if(i < n - R.keepFull && sh.strokes.length){ if(!sh.thumb) sh.thumb = faceThumb(sh); sh.strokes = []; sh.bare = true; }   // never let a sheet go without a picture of it
-    if(i < n - R.thumbs) delete sh.thumb;
+    if(i < n - R.keepFull && sh.strokes.length && sh.kept){ if(!sh.thumb) sh.thumb = faceThumb(sh); sh.strokes = []; sh.bare = true; }   // never let a sheet go without a picture of it
+    if(i < n - R.thumbs && sh.kept) delete sh.thumb;
   });
 }
 function turn(animate, force){
@@ -734,19 +780,14 @@ function turn(animate, force){
   sh.found = foundIn(sh, depthNow());
   const sq = renderSquare(1024);
   sh.thumb = thumbOf(sq);
-  /* the sheet is kept whole, image and strokes, before the next one is laid over it */
-  const rec = { id:pageId(sh), t:sh.t, lay:sh.lay, strokes:sh.strokes.slice(), found:sh.found };
-  toBlob(sq, 'image/jpeg', .9).then(b => { if(b) rec.image = b; return idb.put(rec); }).then(() => {
-    const old = G.sheets[G.sheets.length - 1 - R.images];
-    if(old) idb.dropImage(pageId(old));   // only so many whole images: older sheets keep their strokes
-  });
+  pendingImage.set(pageId(sh), toBlob(sq, 'image/jpeg', .9));   // the sheet is kept whole, image and strokes, once the next one lies over it
   const line = sh.lay.lines.join(' ');
   if(animate && !reduced){
     render();
     flip.width = view.width; flip.height = view.height; flip.getContext('2d').drawImage(view, 0, 0);
     flip.hidden = false; flip.style.transition = 'none'; flip.style.transform = 'none'; flip.style.opacity = '1';
   }
-  G.sheets.push(newSheet()); prune(); save();
+  G.sheets.push(newSheet()); prune(); save(); keepPast();
   buildSheet(); render();
   say(line);
   sound.turn();
@@ -818,14 +859,31 @@ async function keepDepth(){ download(await depthImage(), `palimpsest-sheet-${nn(
 /* a sheet that has turned, opened again: only to look at, and to keep */
 const big = $('big');
 let bigBlob = null, bigURL = null, bigName = '', bigFrom = null;
+/* An old sheet whose image is no longer kept is drawn again from its strokes, the way it was drawn when it turned:
+   with the sheets under it, how deep it was scraped, its grain and its grooves, and the age it had then.
+   What was never scraped up stays hidden. */
+async function pastCanvas(i, rec){
+  const full = async (k, r) => {
+    const sh = G.sheets[k]; if(!sh) return null;
+    if(r === undefined) r = await idb.get(pageId(sh));
+    return { t:sh.t, lay:sh.lay, strokes:(r && r.strokes && r.strokes.length) ? r.strokes : sh.strokes };
+  };
+  const a = await full(i, rec), b = await full(i - 1), c = await full(i - 2);
+  if(!a.strokes.length && G.sheets[i].thumb) return null;          // nothing left to draw it from but its picture
+  if(!gl || lost) return faceCanvas(a.lay, a.strokes, 768);
+  if(stroke) endStroke();
+  const until = G.sheets[i + 1].t, d = t => Math.max(0, (until - t) / 864e5);
+  ageFix = [d(G.sheets[0].t), b ? d(b.t) : 0, c ? d(c.t) : 0];
+  buildFrom(a, b, c);
+  const sq = renderSquare(1024);
+  ageFix = null; buildSheet(); render();
+  return sq;
+}
 async function openBig(i, from){
   const sh = G.sheets[i], rec = await idb.get(pageId(sh));
   let blob = rec && rec.image instanceof Blob ? rec.image : null;
-  if(!blob){
-    const strokes = (rec && rec.strokes && rec.strokes.length) ? rec.strokes : sh.strokes;
-    if(strokes.length || !sh.thumb) blob = await toBlob(faceCanvas(sh.lay, strokes, 768), 'image/jpeg', .9);
-    else { try { blob = await (await fetch(sh.thumb)).blob(); } catch { blob = null; } }
-  }
+  if(!blob){ const c = await pastCanvas(i, rec); if(c) blob = await toBlob(c, 'image/jpeg', .9); }
+  if(!blob && sh.thumb){ try { blob = await (await fetch(sh.thumb)).blob(); } catch { blob = null; } }
   if(!blob) return;
   closeBig(true);
   bigBlob = blob; bigURL = URL.createObjectURL(blob); bigName = `palimpsest-sheet-${nn(i)}.jpg`; bigFrom = from || null;
@@ -921,9 +979,7 @@ async function start(){
   G = had || { v:2, seen:Date.now(), tool:'s', sheets:[newSheet()] };
   setTool(G.tool || 's');
   G.sheets.slice(0, -1).forEach(sh => { if(!sh.thumb && !sh.bare) sh.thumb = faceThumb(sh); });   // sheets from the first version get their picture now
-  /* sheets kept before IndexedDB was used: their strokes go there now, before they could be pruned */
-  const older = G.sheets.slice(0, -1).filter(sh => sh.strokes.length).map(sh => ({ id:pageId(sh), t:sh.t, lay:sh.lay, strokes:sh.strokes, found:sh.found }));
-  if(older.length) idb.keys().then(have => { const h = new Set(have); older.forEach(r => { if(!h.has(r.id)) idb.put(r); }); });
+  try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch {}   // ask the browser not to clear the sheets when it is short of room
   buildSheet();
   layout(); place();
   /* back after a while: the sheet that was being worked on has been turned over, and lies under a fresh one.
@@ -931,6 +987,7 @@ async function start(){
   if(had && Date.now() - (had.seen || 0) > R.away && cur().strokes.length){ render(); turn(true, true); }
   else busy = false;
   save(); place();
+  keepPast(true);                      // sheets not yet kept whole, from before or from a time it failed, go now
 }
 /* The sheets are kept whatever happens to the picture of them; if it cannot be drawn, say so, and offer to try again. */
 function fail(msg, retry){
@@ -979,6 +1036,9 @@ window.__pal = {
   keep:async () => { const a = await sheetImage(), b = await depthImage(); return { image:a && a.size, depth:b && b.size }; },
   idb:async () => { const k = await idb.keys(), recs = await Promise.all(k.map(idb.get)); return recs.map(r => ({ id:r.id, strokes:(r.strokes || []).length, image:r.image ? r.image.size : 0 })); },
   open:i => openBig(i),
+  past:async i => { const c = await pastCanvas(i, undefined); return c && c.toDataURL('image/png'); },
+  get kept(){ return G.sheets.map(sh => [sh.strokes.length, !!sh.thumb, !!sh.kept]); },
+  get idbFailed(){ return idbFailed; },
   get big(){ return big.hidden ? null : { caption:$('bigc').textContent, name:bigName, size:bigBlob && bigBlob.size }; },
   lose:() => { const x = gl.getExtension('WEBGL_lose_context'); x.loseContext(); return x; },
   get lost(){ return lost; }
