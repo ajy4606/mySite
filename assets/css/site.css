@@ -186,8 +186,9 @@ body.scrolled .hdr{
   background:currentColor;transform:scaleX(0);transform-origin:0 50%;
   transition:transform var(--t-med) var(--ease);
 }
-.nav a:hover{color:var(--ink)}
-.nav a:hover::after,.nav a.on::after{transform:scaleX(1)}
+@media (hover:hover) and (pointer:fine){.nav a:hover{color:var(--ink)}}
+.nav a.on::after{transform:scaleX(1)}
+@media (hover:hover) and (pointer:fine){.nav a:hover::after{transform:scaleX(1)}}
 .nav a.on{color:var(--ink)}
 
 .burger{display:none;font-family:var(--mono);font-size:10.5px;letter-spacing:.17em;text-transform:uppercase}
@@ -247,8 +248,8 @@ body.is-leaving main{
 .hero-fallback img:nth-child(2){transform:translate(-13px,-9px) rotate(-.6deg);opacity:.5}
 .hero-fallback img:nth-child(3){transform:none;opacity:1}
 /* without webgl the stack still has to answer the cursor */
-.hero:hover .hero-fallback img:nth-child(1){transform:translate(-124px,-72px) rotate(-2.6deg);opacity:.5}
-.hero:hover .hero-fallback img:nth-child(2){transform:translate(-62px,-36px) rotate(-1.3deg);opacity:.78}
+@media (hover:hover) and (pointer:fine){.hero:hover .hero-fallback img:nth-child(1){transform:translate(-124px,-72px) rotate(-2.6deg);opacity:.5}}
+@media (hover:hover) and (pointer:fine){.hero:hover .hero-fallback img:nth-child(2){transform:translate(-62px,-36px) rotate(-1.3deg);opacity:.78}}
 
 .hero-ui{
   position:absolute;inset:0;z-index:3;pointer-events:none;
@@ -292,7 +293,7 @@ body.is-leaving main{
 }
 .hero-ticks button::before{content:"";position:absolute;inset:-9px 0}
 .hero-ticks button.on{background:var(--ink);height:6px}
-.hero-ticks button:hover{background:var(--ink-2)}
+@media (hover:hover) and (pointer:fine){.hero-ticks button:hover{background:var(--ink-2)}}
 
 .hero-scroll{
   position:absolute;right:var(--m);top:50%;transform:translateY(-50%) rotate(90deg);
@@ -336,7 +337,7 @@ body.is-leaving main{
   transition:color var(--t-fast) var(--ease),border-color var(--t-fast) var(--ease);
 }
 .viewtog button.on{color:var(--ink);border-color:var(--line)}
-.viewtog button:hover{color:var(--ink)}
+@media (hover:hover) and (pointer:fine){.viewtog button:hover{color:var(--ink)}}
 
 /* -- list mode -- */
 .idx-list{padding-bottom:clamp(70px,9vw,130px)}
@@ -354,10 +355,10 @@ body.is-leaving main{
   background:var(--ground-lift);opacity:0;
   transition:opacity var(--t-med) var(--ease);
 }
-.row:hover{padding-left:16px}
-.row:hover::before{opacity:1}
+@media (hover:hover) and (pointer:fine){.row:hover{padding-left:16px}}
+@media (hover:hover) and (pointer:fine){.row:hover::before{opacity:1}}
 .row .n{font-family:var(--mono);font-size:10.5px;letter-spacing:.14em;color:var(--ink-4);padding-top:6px}
-.row:hover .n{color:var(--ink-2)}
+@media (hover:hover) and (pointer:fine){.row:hover .n{color:var(--ink-2)}}
 .row .t{
   font-size:clamp(1.35rem,3vw,2.35rem);font-weight:250;
   letter-spacing:-.03em;line-height:1.06;
@@ -377,7 +378,7 @@ html[data-lang="en"] .row .kr{visibility:hidden}
   font-family:var(--mono);font-size:13px;color:var(--ink-4);justify-self:end;
   transition:transform var(--t-med) var(--ease),color var(--t-med) var(--ease);
 }
-.row:hover .arw{transform:translateX(6px);color:var(--ink)}
+@media (hover:hover) and (pointer:fine){.row:hover .arw{transform:translateX(6px);color:var(--ink)}}
 .row .thumb{display:none}
 
 /* cursor-follow preview */
@@ -592,7 +593,7 @@ h1[tabindex="-1"]:focus{outline:none}
   padding-bottom:3px;margin-top:6px;
   transition:border-color var(--t-fast) var(--ease),gap var(--t-fast) var(--ease);
 }
-.xlink:hover{border-color:var(--ink);gap:14px}
+@media (hover:hover) and (pointer:fine){.xlink:hover{border-color:var(--ink);gap:14px}}
 .xlink + .note{display:block;margin-top:14px;font-size:13px;color:var(--ink-3);line-height:1.75;max-width:52ch}
 
 /* -- pager -- */
@@ -611,9 +612,9 @@ h1[tabindex="-1"]:focus{outline:none}
   font-size:clamp(1.15rem,2.6vw,2rem);font-weight:250;letter-spacing:-.03em;
   color:var(--ink-2);transition:color var(--t-med) var(--ease),transform var(--t-med) var(--ease);
 }
-.pager a:hover .v{color:var(--ink)}
-.pager a:first-child:hover .v{transform:translateX(-8px)}
-.pager a + a:hover .v{transform:translateX(8px)}
+@media (hover:hover) and (pointer:fine){.pager a:hover .v{color:var(--ink)}}
+@media (hover:hover) and (pointer:fine){.pager a:first-child:hover .v{transform:translateX(-8px)}}
+@media (hover:hover) and (pointer:fine){.pager a + a:hover .v{transform:translateX(8px)}}
 
 /* ---------- 11. installation -------------------------------------------- */
 /* Justified rows. The sequence matters here — it follows the exhibitions —
@@ -664,15 +665,16 @@ h1[tabindex="-1"]:focus{outline:none}
   position:relative;transition:padding-left var(--t-med) var(--ease);
 }
 .txt-row:first-of-type{border-top:1px solid var(--line)}
-.txt-row:hover{padding-left:16px}
+@media (hover:hover) and (pointer:fine){.txt-row:hover{padding-left:16px}}
 .txt-row .n{font-family:var(--mono);font-size:10.5px;letter-spacing:.14em;color:var(--ink-4);padding-top:5px}
 .txt-row img{width:100%;filter:none}
-.txt-row:hover img{filter:none}
+@media (hover:hover) and (pointer:fine){.txt-row:hover img{filter:none}}
 .txt-row h2{font-size:clamp(1.15rem,2.1vw,1.6rem);font-weight:300;letter-spacing:-.025em;line-height:1.25;margin-bottom:9px}
 .txt-row .by{font-family:var(--mono);font-size:10px;letter-spacing:.13em;text-transform:uppercase;color:var(--ink-3)}
 .txt-row .ex{margin-top:16px;font-size:14px;color:var(--ink-3);line-height:1.85;max-width:60ch}
+.txt-row .ex.ref{margin-top:10px;font-size:12.5px;color:var(--ink-4)}
 .txt-row .arw{font-family:var(--mono);font-size:13px;color:var(--ink-4);justify-self:end;padding-top:4px;transition:transform var(--t-med) var(--ease),color var(--t-med) var(--ease)}
-.txt-row:hover .arw{transform:translateX(6px);color:var(--ink)}
+@media (hover:hover) and (pointer:fine){.txt-row:hover .arw{transform:translateX(6px);color:var(--ink)}}
 
 .essay{padding-bottom:clamp(80px,10vw,150px)}
 .essay .back{
@@ -680,7 +682,7 @@ h1[tabindex="-1"]:focus{outline:none}
   font-family:var(--mono);font-size:10px;letter-spacing:.17em;text-transform:uppercase;color:var(--ink-3);
   transition:color var(--t-fast) var(--ease);
 }
-.essay .back:hover{color:var(--ink)}
+@media (hover:hover) and (pointer:fine){.essay .back:hover{color:var(--ink)}}
 .essay .head{grid-column:1 / span 12;margin-bottom:clamp(40px,6vw,80px);max-width:22ch}
 .essay .head h1{font-size:clamp(1.7rem,4.2vw,3.1rem);font-weight:250;letter-spacing:-.032em;line-height:1.12;margin-bottom:18px;max-width:20ch}
 .essay .head .by{font-family:var(--mono);font-size:10.5px;letter-spacing:.15em;text-transform:uppercase;color:var(--ink-2)}
@@ -807,7 +809,7 @@ h1[tabindex="-1"]:focus{outline:none}
   flex:none;white-space:nowrap;          /* narrow screens broke "Close ✕" in two */
   padding:6px 0 6px 14px;min-height:44px;display:flex;align-items:center;
 }
-.dlm-close:hover{color:var(--ink)}
+@media (hover:hover) and (pointer:fine){.dlm-close:hover{color:var(--ink)}}
 
 .dlm-bot{display:flex;flex-direction:column;gap:8px;user-select:none}
 .dlm-effects{display:flex;flex-direction:column;gap:12px}
@@ -819,7 +821,7 @@ h1[tabindex="-1"]:focus{outline:none}
   color:var(--ink-4);transition:color var(--t-med) var(--ease),background var(--t-med) var(--ease);
 }
 .dlm-stages button.on{color:var(--ink);background:var(--ground-lift)}
-.dlm-stages button:hover{color:var(--ink-2)}
+@media (hover:hover) and (pointer:fine){.dlm-stages button:hover{color:var(--ink-2)}}
 .dlm-track{
   position:relative;height:44px;background:linear-gradient(var(--line),var(--line)) center / 100% 1px no-repeat;
   cursor:ew-resize;touch-action:none;user-select:none;
@@ -828,8 +830,8 @@ h1[tabindex="-1"]:focus{outline:none}
 .dlm-track::before{
   content:"";position:absolute;inset:0;
 }
-.dlm-track:hover .knob,
 .dlm-track:active .knob{height:26px}
+@media (hover:hover) and (pointer:fine){.dlm-track:hover .knob{height:26px}}
 .dlm-track .fill{position:absolute;left:0;top:50%;height:1px;background:var(--ink);width:0;pointer-events:none}
 .dlm-track .knob{
   position:absolute;top:50%;left:0;width:1px;height:18px;background:var(--ink);
@@ -852,7 +854,7 @@ h1[tabindex="-1"]:focus{outline:none}
 .dlm.is-plain canvas{cursor:default}
 .dlm-nav{display:flex;gap:14px}
 .dlm-nav button{font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);min-height:44px;min-width:64px;padding:0 8px}
-.dlm-nav button:hover{color:var(--ink)}
+@media (hover:hover) and (pointer:fine){.dlm-nav button:hover{color:var(--ink)}}
 .dlm-nav button[disabled]{color:var(--ink-4);cursor:default}
 .dlm.is-loading .dlm-read .hint{color:var(--ink-2)}
 
@@ -907,7 +909,7 @@ h1[tabindex="-1"]:focus{outline:none}
   color:var(--ink-4);padding:4px 0;transition:color var(--t-fast) var(--ease);
 }
 .lang-tog button.on{color:var(--ink)}
-.lang-tog button:hover{color:var(--ink-2)}
+@media (hover:hover) and (pointer:fine){.lang-tog button:hover{color:var(--ink-2)}}
 .lang-tog i{font-style:normal;font-family:var(--mono);font-size:10px;color:var(--ink-4)}
 
 .ko-only{margin-top:16px;color:var(--ink-4);letter-spacing:.13em}
@@ -933,7 +935,7 @@ h1[tabindex="-1"]:focus{outline:none}
 }
 .layer-stack li:first-child{border-top-color:var(--line)}
 .layer-stack li:last-child{border-bottom:1px solid var(--line)}
-.layer-stack:hover li{border-top-color:var(--line)}
+@media (hover:hover) and (pointer:fine){.layer-stack:hover li{border-top-color:var(--line)}}
 .layer-stack .n{font-family:var(--mono);font-size:10.5px;letter-spacing:.14em;color:var(--ink-2)}
 .layer-stack .k{font-size:15.5px;font-weight:300;letter-spacing:-.015em}
 .layer-stack .e{
@@ -951,7 +953,7 @@ h1[tabindex="-1"]:focus{outline:none}
   transition:color var(--t-fast) var(--ease),border-color var(--t-fast) var(--ease),
              background var(--t-fast) var(--ease);
 }
-.thread:hover{color:var(--ink);border-color:var(--line-strong)}
+@media (hover:hover) and (pointer:fine){.thread:hover{color:var(--ink);border-color:var(--line-strong)}}
 .thread-cue .thread-muted{opacity:.3;filter:grayscale(.7) brightness(.72)}
 .thread-cue .thread-related{opacity:1;filter:none}
 
@@ -1146,7 +1148,7 @@ h1[tabindex="-1"]:focus{outline:none}
 }
 .context-links{display:flex;flex-wrap:wrap;gap:4px 24px;margin-top:12px;font-size:12px;letter-spacing:.015em}
 .context-links a{display:inline-flex;align-items:center;min-height:44px;color:var(--ink-2);text-decoration:underline;text-decoration-color:var(--line-strong);text-underline-offset:5px}
-.context-links a:hover{color:var(--ink)}
+@media (hover:hover) and (pointer:fine){.context-links a:hover{color:var(--ink)}}
 .context-back{margin-top:32px;padding-top:18px;border-top:1px solid var(--line)}
 [id$="-note"],#exhibitions,.idx-head{scroll-margin-top:calc(var(--nav-h) + 24px)}
 .plate figcaption{font-size:11px;letter-spacing:.07em}
