@@ -62,6 +62,9 @@ body.quiet .bar button{pointer-events:none}
 @media (hover:none){.bar:hover{opacity:.32}}
 .bar .sp{flex:1}
 .bar > *{white-space:nowrap}
+.bar #era{min-width:0; overflow:hidden; text-overflow:ellipsis; flex-shrink:1}
+.bar button{flex-shrink:0}
+@media (max-width:420px){.bar.street > span:first-child{display:none}}   /* on a phone, once there is a lamp to name, the name of the piece makes room */
 @media (max-width:400px){.bar{gap:9px; letter-spacing:.04em}}
 .bar button{pointer-events:auto; font:inherit; letter-spacing:inherit; text-transform:inherit; color:var(--ink-2); background:none; border:0; padding:8px 0; cursor:pointer}
 #keep{touch-action:none;-webkit-touch-callout:none;user-select:none}
@@ -1708,6 +1711,7 @@ function startEra(){
   U.uReveal.value = 1;
   for(let i = 0; i < N; i++) paint(i);
   $('era').textContent = (Object.keys(S.order).length > 1 ? `Lamp ${S.order[S.at]} · ` : '') + M.era(curEra + 1);
+  $('bar').classList.toggle('street', Object.keys(S.order).length > 1);
   coverage = 0; toldGather = false; alignHold = 0; movingNow = false; ready = 0;
   U.uLampShK.value = .25;
 }
@@ -3025,13 +3029,15 @@ function step(dt){
           // and carried up in the warm air over it
           const f = 1 - r / RANGE, g = (1.5 * f + .8 * f * f / (r + .12)) * m * (.55 + .45 * calm) * 1.6;
           vx[i] += (-ux * g - uz * g * 1.5) * dt; vy[i] += (-uy * g * .4 + f * LIFT) * dt; vz[i] += (-uz * g + ux * g * 1.5) * dt;
-          if(hold > 0 && r < .66){
-            // held still, the light gathers a turning ring: each grain to its own radius and height round it
-            const ro = .24 + .24 * ((i * .618) % 1), w = (1 - Math.exp(-dt * 5)) * hold, sgn = (i & 1) ? 1 : -1;
-            const hx = dx / (Math.hypot(dx, dz) + 1e-4), hz = dz / (Math.hypot(dx, dz) + 1e-4), rad = (ro - r) * 4;
-            vx[i] += (lvx + hx * rad - hz * 1.25 * sgn - vx[i]) * w; vz[i] += (lvz + hz * rad + hx * 1.25 * sgn - vz[i]) * w;
-            vy[i] += ((.09 * Math.sin(time * 1.3 + ph[i] * 6) - dy) * 3 - vy[i]) * w;
-            const kk = .25 * hold; if(kk > kick[i]) kick[i] = kk;
+          if(hold > 0 && r < .66 && i % 3 === 0){
+            // held still, the light gathers a swarm: each grain on its own tilted orbit at its own radius, so
+            // together they make a loose turning shell round it, the way filings stand round a magnet
+            const ro = .2 + .26 * ((i * .618) % 1), w = (1 - Math.exp(-dt * 4)) * hold, rad = (ro - r) * 4;
+            const th = ((i * .381966) % 1) * 1.25, phh = ((i * .7548) % 1) * 6.2832;
+            const ax = Math.sin(th) * Math.cos(phh), ay = Math.cos(th), az = Math.sin(th) * Math.sin(phh);
+            let tx = ay * uz - az * uy, ty = az * ux - ax * uz, tz = ax * uy - ay * ux; const tl = Math.hypot(tx, ty, tz) + 1e-4;
+            const sp = (.8 + .7 * ((i * .2718) % 1)) / tl;
+            vx[i] += (lvx + ux * rad + tx * sp - vx[i]) * w; vy[i] += (lvy + uy * rad + ty * sp - vy[i]) * w; vz[i] += (lvz + uz * rad + tz * sp - vz[i]) * w;
           }
         }
       }
