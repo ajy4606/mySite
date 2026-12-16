@@ -101,6 +101,7 @@ body:not(.begun) .tools{opacity:.9}
 #sheetsp li{display:grid; grid-template-columns:64px minmax(0,1fr); gap:12px; margin-bottom:14px; align-items:start}
 #sheetsp li img,#sheetsp li .blank{display:block; width:64px; height:64px; object-fit:cover; background:#111; border:1px solid var(--line-soft)}
 #sheetsp .when{font-family:var(--mono); font-size:var(--t-label); letter-spacing:.06em; color:var(--ink-3); text-transform:uppercase}
+#sheetsp .ln .gap{color:var(--ink-3); letter-spacing:.04em}
 #sheetsp li.src{display:block; margin-top:22px; font-size:12px; line-height:1.55; color:var(--ink-3)}
 #sheetsp .ln{margin:4px 0 0; font-family:var(--serif); font-size:15px; line-height:1.6; color:var(--ink-2)}
 #sheetsp .ln .un{filter:blur(3.5px); opacity:.45}
@@ -185,29 +186,29 @@ const newSeed = () => (Math.random() * 2 ** 31) | 0;
    Each sheet lays three in a row, top to bottom; the second of them lies on top of the next sheet. */
 const FRAGS = [
   ['What else than a natural and mighty palimpsest is the human brain?', '인간의 뇌란, 자연이 빚은 거대한 팔림세스트가 아니고 무엇이겠는가?'],
-  ['Such a palimpsest is my brain; such a palimpsest, oh reader! is yours.', '나의 뇌가 그런 팔림세스트이고, 오 독자여, 그대의 뇌 또한 그러하다.'],
+  ['Such a palimpsest is my brain; such a palimpsest, O reader! is yours.', '나의 뇌가 그런 팔림세스트이고, 오 독자여, 그대의 뇌 또한 그러하다.'],
   ['Everlasting layers of ideas, images, feelings, have fallen upon your brain softly as light.', '생각과 이미지와 감정의 끝없는 층들이 빛처럼 부드럽게 그대의 뇌 위에 내려앉았다.'],
   ['Each succession has seemed to bury all that went before.', '새로 온 것은 매번 앞선 모든 것을 묻어 버린 듯했다.'],
   ['And yet, in reality, not one has been extinguished.', '그러나 실은, 그 어느 것도 꺼지지 않았다.'],
   ['Darkness and light divide the course of time, and oblivion shares with memory a great part even of our living beings.', '어둠과 빛이 시간의 흐름을 나누고, 망각은 살아 있는 우리의 많은 부분마저 기억과 나눠 가진다.'],
-  ['There is no such thing as forgetting possible to the mind.', '마음에게 망각이란 일어날 수 없는 일이다.'],
-  ['A thousand accidents may and will interpose a veil between our present consciousness and the secret inscriptions on the mind.', '천 가지 우연이 지금의 의식과 마음에 새겨진 비밀의 글자 사이에 베일을 드리울 수 있고, 또 드리울 것이다.'],
+  ['There is no such thing as forgetting possible to the mind.', '마음에 완전한 망각이란 있을 수 없다.'],
+  ['A thousand accidents may and will interpose a veil between our present consciousness and the secret inscriptions on the mind.', '무수한 우연이 지금의 의식과 마음에 새겨진 비밀의 글자 사이에 베일을 드리울 수 있고, 또 드리울 것이다.'],
   ['Accidents of the same sort will also rend away this veil.', '같은 종류의 우연이 그 베일을 찢어 걷어 내기도 할 것이다.'],
   ['But alike, whether veiled or unveiled, the inscription remains for ever,', '그러나 가려지든 드러나든, 새겨진 것은 영원히 남는다.'],
-  ['just as the stars seem to withdraw before the common light of day,', '별들이 한낮의 흔한 빛 앞에서 물러나는 것처럼 보이듯이.'],
-  ['whereas in fact it is the light which is drawn over them as a veil,', '그러나 실은 그들 위에 베일처럼 드리워진 것이 빛이며,'],
-  ['and they are waiting to be revealed when the obscuring daylight shall have withdrawn.', '가리던 햇빛이 물러가면 그들은 드러나기를 기다리고 있다.'],
-  ['But the iniquity of oblivion blindly scattereth her poppy,', '그러나 망각의 불공평함은 눈먼 채로 양귀비를 흩뿌리고,'],
+  ['just as the stars seem to withdraw before the common light of day,', '별들이 일상의 햇빛 앞에서 물러나는 것처럼 보이듯이.'],
+  ['whereas in fact we all know that it is the light which is drawn over them as a veil,', '그러나 실은, 우리 모두 알듯이, 그들 위에 베일처럼 드리워진 것이 빛이며,'],
+  ['and that they are waiting to be revealed when the obscuring daylight shall have withdrawn.', '가리던 햇빛이 물러가면 그들이 드러나기를 기다리고 있다는 것을.'],
+  ['But the iniquity of oblivion blindly scattereth her poppy,', '그러나 불공정한 망각은 눈먼 채 양귀비를 흩뿌리고,'],
   ['and deals with the memory of men without distinction to merit of perpetuity.', '영원히 남을 만한지 가리지 않고 사람들의 기억을 다룬다.'],
-  ['The greatest part must be content to be as though they had not been.', '대부분은 마치 없었던 것처럼 되는 데 만족해야 한다.'],
+  ['The greater part must be content to be as though they had not been.', '대부분은 마치 없었던 것처럼 되는 데 만족해야 한다.'],
   ['Our fathers find their graves in our short memories, and sadly tell us how we may be buried in our survivors.', '우리의 아버지들은 우리의 짧은 기억 속에서 무덤을 찾고, 우리 또한 살아남은 이들 속에 어떻게 묻힐지 슬프게 일러 준다.'],
   ['Grave-stones tell truth scarce forty years.', '묘비는 사십 년도 채 진실을 말하지 못한다.'],
   ['Generations pass while some trees stand, and old families last not three oaks.', '어떤 나무들이 서 있는 동안 세대가 지나가고, 오랜 가문도 참나무 세 그루를 넘기지 못한다.'],
-  ['We slightly remember our felicities, and the smartest strokes of affliction leave but short smart upon us.', '우리는 행복을 가볍게만 기억하고, 가장 아픈 고통의 매질도 잠깐의 쓰라림밖에 남기지 않는다.'],
+  ['We slightly remember our felicities, and the smartest strokes of affliction leave but short smart upon us.', '우리는 행복을 가볍게만 기억하고, 가장 혹독한 고통의 일격도 잠깐의 쓰라림밖에 남기지 않는다.'],
   ['Every hour adds unto that current arithmetic, which scarce stands one moment.', '매시간이 그 흘러가는 셈에 더해지고, 그 셈은 한순간도 머물지 않는다.'],
   ['The night of time far surpasseth the day, and who knows when was the equinox?', '시간의 밤은 낮을 훨씬 넘어서니, 밤낮이 같던 때가 언제였는지 누가 알겠는가?'],
   ['There is no antidote against the opium of time, which temporally considereth all things.', '모든 것을 한때의 것으로만 여기는 시간의 아편에는 해독제가 없다.'],
-  ['Oblivion is not to be hired.', '망각은 돈으로 살 수 없다.'],
+  ['Oblivion is not to be hired.', '망각은 매수할 수 없다.'],
   ['She saw in a moment her whole life, in its minutest incidents, arrayed before her simultaneously as in a mirror.', '그녀는 한순간에, 가장 사소한 일들까지 자기 삶 전체가 거울 속처럼 동시에 펼쳐지는 것을 보았다.'],
   ['Man is a noble animal, splendid in ashes, and pompous in the grave.', '인간은 고귀한 동물이어서, 재가 되어서도 찬란하고 무덤 속에서도 거창하다.'],
   ['Life is a pure flame, and we live by an invisible sun within us.', '생명은 순수한 불꽃이며, 우리는 우리 안의 보이지 않는 태양으로 산다.']
@@ -308,7 +309,7 @@ function wrapText(text, W, size){
 function layoutStrata(n, r){
   const vw = innerWidth || 1, vh = innerHeight || 1, sw = screen.width || vw, sh = screen.height || vh;
   const A = Math.min(Math.min(vw, vh) / Math.max(vw, vh), Math.min(sw, sh) / Math.max(sw, sh)), px = 1 / Math.max(vw, vh);
-  const W = clamp(A - 66 * px, .3, .5), lo = Math.max(.24, .5 - A / 2 + 48 * px), hi = Math.min(.76, .5 + A / 2 - 70 * px);
+  const W = clamp(A - 82 * px, .3, .5), lo = Math.max(.24, .5 - A / 2 + 48 * px), hi = Math.min(.76, .5 + A / 2 - 70 * px);
   const f = [0, 1, 2].map(k => (n + k) % FRAGS.length), texts = f.map(i => FRAGS[i][KO ? 1 : 0]);
   let size = .036, layers;
   for(; size > .0215; size -= .001){
@@ -417,6 +418,16 @@ function pointsOf(st){
 let G = null, unsaved = false;
 function newSheet(n = G ? G.sheets.length : 0){ const seed = newSeed(), r = rng(seed); return { t:Date.now(), seed, lay:layoutStrata(n, r), strokes:[] }; }
 /* what has come up on a sheet, read in the order it lies: line by line, left to right, whichever layer each word is from */
+/* the reading as it lies, with a mark where words have only half come up: […] once for each run of them */
+function readingParts(sh, found, part = []){
+  const ws = wordsOf(sh.lay), half = new Set(part), out = [];
+  const idx = ws.map((w, i) => i).filter(i => found[i] || half.has(i)).sort((a, b) => ws[a].line - ws[b].line || ws[a].lx - ws[b].lx);
+  for(const i of idx){
+    if(found[i]) out.push({ w:ws[i].w });
+    else if(!out.length || !out[out.length - 1].gap) out.push({ w:'[…]', gap:true });
+  }
+  return out;
+}
 function readingOf(sh, found){
   const ws = wordsOf(sh.lay);
   if(sh.lay.v !== 3) return ws.filter((w, k) => found[k]).map(w => w.w).join(' ');
@@ -619,6 +630,19 @@ function dentSeg(a, b, back, x = ectx, S = DN, grey = false){
   }
   x.globalCompositeOperation = 'source-over';
 }
+function backStroke(st, x = ectx, S = DN){
+  const p = pointsOf(st), X = u => (1 - u) * S, cover = st.k === 'c';
+  x.globalCompositeOperation = 'lighten'; x.lineCap = x.lineJoin = 'round';
+  for(const [k, v0] of [[1.25, 60], [1, 140], [.72, 220]]){
+    x.lineWidth = st.w * S * k * (cover ? 1 : .85);
+    for(let i = 0; i < p.length; i++){
+      const a = p[Math.max(0, i - 1)], b = p[i], v = Math.round(v0 * (cover ? .8 : clamp(b[2] ?? 1, .6, 1.1)));
+      x.strokeStyle = cover ? `rgb(0,${v},0)` : `rgb(0,0,${v})`;   // green stands up, blue sinks
+      x.beginPath(); x.moveTo(X(a[0]), a[1] * S); x.lineTo(X(b[0]) + (a === b ? .1 : 0), b[1] * S); x.stroke();
+    }
+  }
+  x.globalCompositeOperation = 'source-over';
+}
 function dentStroke(st, back, x, S, grey){
   const p = pointsOf(st);
   if(p.length === 1) dentSeg(p[0], p[0], back, x, S, grey);
@@ -709,7 +733,9 @@ function buildSheet(){
   ghostDir = [Math.cos(th), Math.sin(th)];   // the one way the light must come from to find the sheet before
   buildFrom(cur(), G.sheets[i - 1], G.sheets[i - 2]);
 }
+let builtV = 1;   // whether the sheet now built holds the stacked passages
 function buildFrom(sh, under1, under2){
+  builtV = sh.lay.v === 3 ? 1 : 0;
   inkDirty = dentDirty = null; depthDirty = false;
   if(gl && (wet || fresh)){ wet = fresh = 0; wetHeld = false; black(wtx); upload(T.wet, wetC); }
   resistOf(sh.seed);
@@ -719,7 +745,7 @@ function buildFrom(sh, under1, under2){
     if(st.k === 's') inkStroke(ictx, st, TEX);   // a scrape takes the ink off
     replayDepth(st);
   }
-  if(under1) for(const st of under1.strokes) if(st.k === 'w') dentStroke(st, true);
+  if(under1) for(const st of under1.strokes) if(st.k === 'w') dentStroke(st, true); else backStroke(st);
   /* each layer holds, in red, this sheet's own text at that depth, and in green, what the sheets under it carry */
   const tinted = (draw, col) => { const [c, x] = mk(TEX); draw(x); x.globalCompositeOperation = 'source-in'; x.fillStyle = col; x.fillRect(0, 0, TEX, TEX); return c; };
   LAY.forEach(([c, x], k) => {
@@ -818,6 +844,8 @@ void main(){
   /* red: the sheet's own texts, one to a layer (or the old line); green: the sheets before, from behind */
   vec4 l0 = texture(uL0, uv), l1 = texture(uL1, uv), l2 = texture(uL2, uv);
   T0 = l0.r; T1 = l1.r; T2 = l2.r;
+  T1 = max(T1, textureLod(uL1, uv + vec2(.0011 * (fv - .5), 0.), 1.4).r * .55 * smoothstep(.35, .85, fv));
+  T2 *= smoothstep(.3, .58, fbm(uv * 380. + 8.)) * (.75 + .25 * vn(uv * 1400.));
   S0 = textureLod(uL0, uv, 3.4).r; S1 = textureLod(uL1, uv, 3.4).r; S2 = textureLod(uL2, uv, 3.4).r;
   float a0 = l0.r, a1 = l1.g, a2 = l2.g;
   a1 = mix(a1, max(a1, textureLod(uL1, uv, 1.7).g * 1.3), am.y);       // old ink creeps into the skin around it
@@ -873,16 +901,16 @@ void main(){
   /* a quick hand leaves the ink broken: where a stroke ran dry, only the high grain of the skin took it */
   float dry = inkT.r;   // the browser hands the ink over unpremultiplied: its colour is how fully it took
   float inkA = inkT.a * smoothstep(1. - dry - .1, 1. - dry + .1, fbm(uv * 900. + 3.) * .9 + .1);
-  vec2 dn = texture(uDent, uv).rg;
+  vec3 dn = texture(uDent, uv).rgb;
   vec3 inkC = mix(vec3(.93, .91, .87), vec3(.74, .60, .44), own * .72);   // over a month the writing browns
   float dvis = (1. - smoothstep(.55, 1.15, d)) * (1. - inkA);
   float gvis = uGhost * (1. - inkA) * (1. - smoothstep(.4, 1., d)) * mix(1., .35, 1. - exp(-uAge.y / 30.));   // pressed from behind, and relaxing as the sheet before ages
-  if((dn.r > 0. && dvis > 0.) || (dn.g > 0. && gvis > 0.)){   // only on a groove, or a ridge
+  if((dn.r > 0. && dvis > 0.) || ((dn.g > 0. || dn.b > 0.) && gvis > 0.)){   // only on a groove, or a ridge
     float ex = 1.4 / 1024.;
     vec4 gx = texture(uDent, uv + vec2(ex, 0.)) - texture(uDent, uv - vec2(ex, 0.)), gy = texture(uDent, uv + vec2(0., ex)) - texture(uDent, uv - vec2(0., ex));
     float lit = clamp(dot(vec2(gx.r, gy.r), uLight) * 1.7, -1., 1.);
     c = c * (1. - .2 * dn.r * dvis) * (1. + .6 * min(lit, 0.) * dvis) + vec3(.13, .12, .105) * max(lit, 0.) * dvis;   // the lit wall bright, the far one in shade
-    float rid = clamp(-dot(vec2(gx.g, gy.g), uLight) * 1.7, -1., 1.);   // from behind the writing stands up, so it lights the other way
+    float rid = clamp((-dot(vec2(gx.g, gy.g), uLight) + dot(vec2(gx.b, gy.b), uLight) * .9) * 1.7, -1., 1.);   // from behind, writing and ground stand up; a scrape sinks, lit the other way
     c = c * (1. + .55 * min(rid, 0.) * gvis) + vec3(.15, .14, .12) * max(rid, 0.) * gvis;
   }
 
@@ -908,12 +936,17 @@ void main(){
   }
   /* fresh ground laid over it all: a thin coat lets what is under it through, a second hides it. Smoother and
      paler than the old skin, brushed the way the hand went, and its edge stands a little proud */
-  float co = smoothstep(.04, 1.1, Ce);
+  float dried = 1. - exp(-uOwn / 10.);               // over days the ground dries, and draws back from its thin edges
+  float co = smoothstep(.04 + .28 * dried, 1.1, Ce);
   if(co > 0.){
-    float br = vn(vec2(across * 150., along * 8.)) * .6 + vn(uv * 90. + 5.) * .4;
-    vec3 gc = (vec3(.080, .075, .067) * (.92 + .16 * g) * (.92 + .16 * br) + fib * .004) * PW * stain;
+    float thick = clamp(Ce / 2., 0., 1.);
+    float br = pow(vn(vec2(across * 170., along * 6.)), 1.5) * .7 + vn(uv * 90. + 5.) * .3;   // the brush's marks, the way the hand went
+    vec3 gc = (vec3(.102, .094, .082) * (.9 + .14 * g) * (.84 + .3 * br) * (.93 + .14 * thick) + fib * .003 * (1. - thick)) * PW * stain;
+    float craze = (1. - smoothstep(0., .022, abs(fbm(uv * 42. + 13.) - .5))) * smoothstep(.6, 1.7, Ce) * dried;   // a thick coat crazes
+    float lift = smoothstep(.12, .45, Ce) * (1. - smoothstep(.55, .95, Ce)) * step(.72, vn(uv * 320. + 2.));      // thin, scraped back: it flakes
+    gc *= (1. - .38 * craze) * (1. - .3 * lift);
     vec2 cg = vec2(dFdx(co), -dFdy(co));
-    float cl = clamp(dot(cg, uLight) * 9., -1., 1.);
+    float cl = clamp(dot(cg, uLight) * 9. * (.6 + thick), -1., 1.);          // its edge stands proud, more as coats build
     gc *= 1. + .4 * min(cl, 0.); gc += max(cl, 0.) * vec3(.035, .032, .027);
     c = mix(c, gc, co);
   }
@@ -969,7 +1002,7 @@ function ageDays(){
 function draw(x, y, side, h){
   gl.uniform4f(U.uView, x, y, side, h);
   gl.uniform1f(U.uPass, R.pass);
-  gl.uniform1f(U.uStrata, G && cur().lay.v === 3 ? 1 : 0); gl.uniform1f(U.uLive, stroke && stroke.k === 'c' ? 1 : 0);
+  gl.uniform1f(U.uStrata, builtV); gl.uniform1f(U.uLive, stroke && stroke.k === 'c' ? 1 : 0);
   gl.uniform2f(U.uLight, light[0], light[1]);
   const a = ageDays(); gl.uniform3f(U.uAge, a[0] * 14 / R.age, a[1] * 14 / R.age, a[2] * 14 / R.age);
   gl.uniform1f(U.uGhost, quiet ? 0 : ghostAmt);   // a kept picture never catches the glimpse
@@ -1122,10 +1155,10 @@ function transmitted(){
   x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
   return c;
 }
-function foundIn(sh, depthData, covData){
+function shownIn(sh, depthData, covData){
   /* a word reads where most of it lies at its own depth and is not covered over: the top text from the start,
      the ones under it where the one above has been scraped through. An old line comes up only when scraped to */
-  if(!depthData) return wordsOf(sh.lay).map(() => false);
+  if(!depthData) return wordsOf(sh.lay).map(() => 0);
   const v3 = sh.lay.v === 3;
   return wordsOf(sh.lay).map(b => {
     let n = 0, m = 0;
@@ -1136,12 +1169,16 @@ function foundIn(sh, depthData, covData){
       if(covData && covData[i] / 255 * 2 > .7) continue;
       if(v3 ? d >= b.k - .45 && d < b.k + .55 : d >= .9) n++;
     }
-    return n / m >= R.found;
+    return n / m;
   });
 }
+const foundIn = (sh, dd, cd) => shownIn(sh, dd, cd).map(f => f >= R.found);
+/* a word only partly up: neither read nor gone */
+const partIn = fr => fr.map((f, i) => f >= .15 && f < R.found ? i : -1).filter(i => i >= 0);
 const depthNow = () => dctx.getImageData(0, 0, DT, DT).data;
 const covNow = () => cvx.getImageData(0, 0, DT, DT).data;
 const foundNow = sh => foundIn(sh, depthNow(), covNow());
+const shownNow = sh => shownIn(sh, depthNow(), covNow());
 function thumbOf(sq){
   const t = document.createElement('canvas'); t.width = t.height = 128;
   const x = t.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(sq, 0, 0, 128, 128);
@@ -1162,7 +1199,7 @@ function turn(animate, force){
   if(!cur().strokes.length){ busy = false; place(); return; }
   busy = true;
   const sh = cur();
-  sh.found = foundNow(sh);
+  { const fr = shownNow(sh); sh.found = fr.map(f => f >= R.found); sh.part = partIn(fr); }
   const sq = renderSquare(1024);
   sh.thumb = thumbOf(sq);
   pendingImage.set(pageId(sh), toBlob(sq, 'image/jpeg', .9));   // the sheet is kept whole, image and strokes, once the next one lies over it
@@ -1195,7 +1232,7 @@ const sheetsp = $('sheetsp'), sheetsb = $('sheetsb');
 function openSheets(){
   if(!G) return;
   const ol = $('sheetsl'); ol.textContent = '';
-  const last = G.sheets.length - 1, liveFound = foundNow(cur());
+  const last = G.sheets.length - 1, liveShown = shownNow(cur()), liveFound = liveShown.map(f => f >= R.found), livePart = partIn(liveShown);
   G.sheets.forEach((sh, i) => {
     const li = document.createElement('li');
     let pic;
@@ -1209,7 +1246,9 @@ function openSheets(){
     ln.className = 'ln';
     const found = i === last ? liveFound : (sh.found || []);
     if(sh.lay.v === 3){                 // what the sheet reads now: whatever has come up, in the order it lies
-      ln.textContent = readingOf(sh, found) || '—';
+      const parts = readingParts(sh, found, i === last ? livePart : (sh.part || []));
+      if(!parts.length) ln.textContent = '—';
+      parts.forEach(q => { const s = document.createElement('span'); s.textContent = q.w; if(q.gap){ s.className = 'gap'; s.setAttribute('aria-hidden', 'true'); } ln.append(s, ' '); });
       if(i < last || sh.strokes.length) ln.title = sh.lay.f.map(k => FRAGS[k][KO ? 1 : 0]).join(' / ');
     } else wordsOf(sh.lay).forEach((w, k) => {
       const s = document.createElement('span'); s.textContent = w.w;
@@ -1293,7 +1332,9 @@ async function allImage(n = XN){
     lx.clearRect(0, 0, n, n); qx.clearRect(0, 0, n, n);
     for(const st of strokes){
       if(st.k === 'w'){ inkStroke(lx, st, n); continue; }
-      const p = pointsOf(st); qx.strokeStyle = st.k === 'c' ? '#c79c6e' : '#fff';   // ground laid in a warm wash, scraping in grey qx.lineCap = qx.lineJoin = 'round'; qx.lineWidth = st.w * n * .85;
+      const p = pointsOf(st);
+      qx.strokeStyle = st.k === 'c' ? '#c79c6e' : '#fff';   // ground laid in a warm wash, scraping in grey
+      qx.lineCap = qx.lineJoin = 'round'; qx.lineWidth = st.w * n * .85;
       qx.beginPath(); p.forEach(([u, v], i) => i ? qx.lineTo(u * n, v * n) : qx.moveTo(u * n, v * n)); if(p.length === 1) qx.lineTo(p[0][0] * n + .1, p[0][1] * n); qx.stroke();
     }
     x.globalCompositeOperation = 'lighter';
@@ -1568,6 +1609,15 @@ window.__pal = {
   keepAs:k => keepAs(k),
   get unkept(){ return unkept; },
   exportURL:async k => { const b = await KEEPS[k][1](XN); return await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); }); },
+  ghostDiff:() => {                       // how many pixels the sheet before changes, the glimpse full against none
+    const w = view.width, h = view.height, a = new Uint8Array(w * h * 4), b = new Uint8Array(w * h * 4), g0 = ghostAmt;
+    ghostAmt = 0; render(); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, a);
+    ghostAmt = 1; render(); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, b);
+    ghostAmt = g0; dirty = true;
+    let n = 0; for(let i = 0; i < a.length; i += 4) if(Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 3) n++;
+    return n;
+  },
+  parts:() => readingParts(cur(), foundNow(cur()), partIn(shownNow(cur()))).map(q => q.w).join(' '),
   ghost:() => ({ dir:ghostDir.map(v => +v.toFixed(3)), amt:+ghostAmt.toFixed(3), fade:+ghostFade.toFixed(3) }),
   resistAt:(u, v) => rctx.getImageData(Math.floor(u * DT), Math.floor(v * DT), 1, 1).data[0] / 255,
   get big(){ return big.hidden ? null : { caption:$('bigc').textContent, name:bigName, size:bigBlob && bigBlob.size }; },
