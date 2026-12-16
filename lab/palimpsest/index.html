@@ -29,6 +29,15 @@
    vellum yellows and spots. Each sheet, as it turns, is kept whole
    in this browser and can be opened again from Sheets.
 
+   No two sheets wear alike: in places the skin is soft and gives at
+   once, in others it is hard and takes pass after pass. The sheet
+   before this one pressed its writing through from behind; it shows
+   only when the light comes from one direction, for a moment, and
+   less as the days go. Old ink haloes and fades, and the fibres rise.
+   A sheet can be kept as more than its picture: its depth, the
+   pressure of its writing, the grain of its scraping, every sheet's
+   writing laid together, and the sheet as it first lay beside now.
+
    Single dark theme by choice: the only light is the ink.
    ============================================================ */
 :root{
@@ -95,7 +104,8 @@ body.writing .bar,body.writing .tools{opacity:.12}
 #sheetsb.unsaved::after{content:" !"; color:#ffc993}
 #sheetsp .pic{display:block; padding:0; border:0; background:none; cursor:zoom-in}
 #sheetsp .pic:focus-visible{outline:1px solid var(--line); outline-offset:2px}
-#sheetsp .keep{display:flex; gap:16px; margin-top:4px}
+#sheetsp .keep{display:flex; flex-wrap:wrap; align-items:baseline; gap:0 14px; margin-top:4px}
+#sheetsp .keep span{font-family:var(--mono); font-size:var(--t-label); letter-spacing:.08em; text-transform:uppercase; color:var(--ink-3)}
 #sheetsp .keep button,#big button,#fail button{font-family:var(--mono); font-size:var(--t-label); letter-spacing:.08em; text-transform:uppercase; color:var(--ink-2); background:none; border:0; padding:8px 0; cursor:pointer}
 #sheetsp .keep button:hover,#big button:hover,#fail button:hover{color:var(--ink)}
 #sheetsp .keep button:focus-visible,#big button:focus-visible,#fail button:focus-visible{outline:1px solid var(--line); outline-offset:2px}
@@ -136,7 +146,7 @@ body.writing .bar,body.writing .tools{opacity:.12}
 
 /* ---------- the rules, in one place ---------- */
 const R = {
-  pass:0.6,        // how deep one scrape goes at full bite, in layers: two unhurried passes take a layer off
+  pass:0.83,       // how deep one scrape goes at full bite where the skin gives most, in layers: on an average skin two unhurried passes take a layer off
   maxD:3,          // under the old line lie the sheet before, and the one before that
   scrape:0.06,     // a scrape is this wide, as a share of the shorter side of the window
   pen:0.0021,      // a written line is about this wide, as a share of the sheet
@@ -384,6 +394,23 @@ const [maskC, mctx] = mk(DT);                                 // the scrape bein
 const [napC, nctx] = mk(DT);                                  // which way the blade went, and how roughly: the grain of a scrape
 const DN = 1024;
 const [dentC, ectx] = mk(DN, { willReadFrequently:true });    // where a pen pressed into the skin: it stays when the ink is scraped off
+const [resC, rctx] = mk(DT);                                  // how hard the skin is, here and there: its own for each sheet
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+function resistOf(seed){
+  if(resistOf.seed === seed) return;
+  const r = rng(seed ^ 0x5bd1e995), ox = r() * 97, oy = r() * 97, th = r() * Math.PI, c = Math.cos(th), sn = Math.sin(th);
+  const Hs = (x, y) => { let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) + seed | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+  const vn = (x, y) => { const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy), a = Hs(i, j), b = Hs(i + 1, j), e = Hs(i, j + 1), f = Hs(i + 1, j + 1); return a + (b - a) * u + (e - a) * v + (a - b - e + f) * u * v; };
+  const img = rctx.createImageData(DT, DT), d = img.data;
+  for(let y = 0; y < DT; y++) for(let x = 0; x < DT; x++){
+    const u = x / DT, v = y / DT;
+    const blob = vn(u * 3 + ox, v * 3 + oy) * .55 + vn(u * 7 + oy, v * 7 + ox) * .3 + vn(u * 16, v * 16) * .15;
+    const streak = vn((u * c + v * sn) * 5, (v * c - u * sn) * 70);      // the skin has a grain of its own, from the animal's back
+    const k = clamp(.45 + .55 * smooth(.32, .72, blob) - (streak - .5) * .12, .42, 1);
+    const i = (y * DT + x) * 4; d[i] = d[i + 1] = d[i + 2] = Math.round(k * 255); d[i + 3] = 255;
+  }
+  rctx.putImageData(img, 0, 0); resistOf.seed = seed;
+}
 const napClear = () => { nctx.globalCompositeOperation = 'source-over'; nctx.fillStyle = 'rgb(128,128,0)'; nctx.fillRect(0, 0, DT, DT); };
 const LAY = [mk(0), mk(0), mk(0)];                            // under it: the old line, the sheet before (from behind), the one before that;
 const [workC, wctx] = mk(0);                                  // these hold pictures only while a sheet is built, then give their memory back
@@ -437,21 +464,23 @@ function napSeg(a, b, w){
   nctx.beginPath(); nctx.moveTo(a[0] * DT, a[1] * DT); nctx.lineTo(b[0] * DT, b[1] * DT); nctx.stroke();
 }
 /* a pen's groove: a soft shoulder and a sharp floor, added up as the brightest */
-function dentSeg(a, b){
-  const S = DN, w = Math.max(.8, (a[2] + b[2]) / 2 * S);
+/* red: this sheet's writing; green: the sheet before, pressed through from behind (so mirrored) */
+function dentSeg(a, b, back){
+  const S = DN, w = Math.max(.8, (a[2] + b[2]) / 2 * S), X = u => (back ? 1 - u : u) * S;
   ectx.globalCompositeOperation = 'lighten'; ectx.lineCap = ectx.lineJoin = 'round';
   for(const [k, v] of [[3, 60], [1.9, 150], [1.15, 255]]){
-    ectx.strokeStyle = `rgb(${v},${v},${v})`; ectx.lineWidth = w * k;
-    ectx.beginPath(); ectx.moveTo(a[0] * S, a[1] * S); ectx.lineTo(b[0] * S + (a === b ? .1 : 0), b[1] * S); ectx.stroke();
+    ectx.strokeStyle = back ? `rgb(0,${v},0)` : `rgb(${v},0,0)`; ectx.lineWidth = w * k;
+    ectx.beginPath(); ectx.moveTo(X(a[0]), a[1] * S); ectx.lineTo(X(b[0]) + (a === b ? .1 : 0), b[1] * S); ectx.stroke();
   }
   ectx.globalCompositeOperation = 'source-over';
 }
-function dentStroke(st){
+function dentStroke(st, back){
   const p = pointsOf(st);
-  if(p.length === 1) dentSeg(p[0], p[0]);
-  for(let i = 1; i < p.length; i++) dentSeg(p[i - 1], p[i]);
+  if(p.length === 1) dentSeg(p[0], p[0], back);
+  for(let i = 1; i < p.length; i++) dentSeg(p[i - 1], p[i], back);
 }
 function addMask(){
+  mctx.globalCompositeOperation = 'multiply'; mctx.drawImage(resC, 0, 0); mctx.globalCompositeOperation = 'source-over';   // the hard places give less
   dctx.globalCompositeOperation = 'lighter'; dctx.globalAlpha = R.pass / 4; dctx.drawImage(maskC, 0, 0);
   dctx.globalAlpha = 1; dctx.globalCompositeOperation = 'source-over';
   black(mctx);
@@ -485,16 +514,22 @@ function faceCanvas(lay, strokes, n){
 function faceThumb(sh){ try { return faceCanvas(sh.lay, sh.strokes, 128).toDataURL('image/jpeg', .72); } catch { return null; } }
 /* Everything for the sheet on top, built from what was kept: done once a sheet,
    never per stroke. */
-function buildSheet(){ const i = G.sheets.length - 1; buildFrom(cur(), G.sheets[i - 1], G.sheets[i - 2]); }
+function buildSheet(){
+  const i = G.sheets.length - 1, th = rng(cur().seed ^ 0x2c1b3c6d)() * 6.2832;
+  ghostDir = [Math.cos(th), Math.sin(th)];   // the one way the light must come from to find the sheet before
+  buildFrom(cur(), G.sheets[i - 1], G.sheets[i - 2]);
+}
 function buildFrom(sh, under1, under2){
   inkDirty = dentDirty = null; depthDirty = false;
+  resistOf(sh.seed);
   ictx.clearRect(0, 0, TEX, TEX); black(dctx); black(mctx); black(ectx); napClear();
   for(const st of sh.strokes){ inkStroke(ictx, st, TEX); if(st.k === 's') replayDepth(st); else dentStroke(st); }
+  if(under1) for(const st of under1.strokes) if(st.k === 'w') dentStroke(st, true);
   LAY.forEach(([c, x]) => { c.width = c.height = TEX; black(x); });
   drawLine(LAY[0][1], sh.lay, TEX, 1, false);
   sheetFace(under1, LAY[1][1], true);     // the sheet before, from behind
   sheetFace(under2, LAY[2][1], false);    // and the one before that, turned twice
-  if(gl){ for(let k = 0; k < 3; k++) upload(T.lay[k], LAY[k][0], true); upload(T.ink, inkC); upload(T.dep, depC); upload(T.mask, maskC); upload(T.nap, napC); upload(T.dent, dentC); }
+  if(gl){ for(let k = 0; k < 3; k++) upload(T.lay[k], LAY[k][0], true); upload(T.ink, inkC); upload(T.dep, depC); upload(T.mask, maskC); upload(T.nap, napC); upload(T.dent, dentC); upload(T.res, resC); }
   for(const [c] of [...LAY, [workC]]) c.width = c.height = 0;
   dirty = true;
 }
@@ -508,9 +543,10 @@ const VS = `#version 300 es
 in vec2 p; void main(){ gl_Position = vec4(p, 0., 1.); }`;
 const FS = `#version 300 es
 precision highp float;
-uniform sampler2D uInk, uDep, uMask, uL0, uL1, uL2, uNap, uDent;
+uniform sampler2D uInk, uDep, uMask, uL0, uL1, uL2, uNap, uDent, uRes;
 uniform vec4 uView;            // where the sheet sits: left, top, side, window height (device pixels)
 uniform float uPass;
+uniform float uGhost;          // how much of the sheet before shows through, pressed from behind: only at one angle of light, and briefly
 uniform vec2 uLight;           // the way to the light, across the sheet: it comes from where the hand is
 uniform vec3 uAge;             // days: the vellum itself, the sheet before, the one before that
 out vec4 o;
@@ -526,13 +562,14 @@ vec3 paper(float n, float g, float fib, float stain){
   vec3 base = vec3(.060, .056, .051) + n * vec3(.017, .015, .012);   // each layer down is a little paler, a little rougher
   return (base * (.80 + .38 * g) * stain + fib * (.010 + .006 * n)) * PW;
 }
-vec3 face(float n, float g, float fib, float stain, float a0, float a1, float a2, float b0, float b1, float b2){
+const vec3 HALO = vec3(.10, .062, .026);   // iron-gall bites into the skin around it, in a brown ring
+vec3 face(float n, float g, float fib, float stain, float a0, float a1, float a2, float b0, float b1, float b2, float h1, float h2){
   vec3 c = paper(n, g, fib, stain);
   float t = .75 + .5 * g;
   if(n < .5) c += C0 * b0 * .15 + K1 * b1 * .09 + K2 * b2 * .05;          // the surface: what is under it shows as a blur, never to be read
   else if(n < 1.5) c += C0 * a0 * .82 * t + K1 * b1 * .15 + K2 * b2 * .07;
-  else if(n < 2.5) c += K1 * a1 * .62 * t + K2 * b2 * .14;
-  else c += K2 * a2 * .5 * t;
+  else if(n < 2.5) c += K1 * a1 * .62 * t + K2 * b2 * .14 + HALO * h1;
+  else c += K2 * a2 * .5 * t + HALO * h2;
   return c;
 }
 void main(){
@@ -542,8 +579,9 @@ void main(){
   K2 = mix(C2, vec3(.55, .44, .32), am.z * .75);
   PW = mix(vec3(1.), vec3(1.10, 1., .80), am.x * .6); // and the skin yellows
   float g = fbm(uv * 300.);
-  float fib = pow(vn(uv * vec2(38., 700.) + g), 5.);
-  float d = min(texture(uDep, uv).r * 4. + texture(uMask, uv).r * uPass, 3.);
+  float fib = pow(vn(uv * vec2(38., 700.) + g), 5.) * (1. + .9 * am.x);   // the fibres rise as the skin dries over the years
+  float res = texture(uRes, uv).r;
+  float d = min(texture(uDep, uv).r * 4. + texture(uMask, uv).r * uPass * res, 3.);
   float k = floor(d), f = d - k;
   float rag = fbm(uv * 70. + 3.1);
   float e = smoothstep(.3 + .5 * rag - .12, .3 + .5 * rag + .12, f);   // a scrape wears through raggedly, and a layer holds a while before the next one shows
@@ -551,8 +589,12 @@ void main(){
   float a0 = texture(uL0, uv).r, a1 = texture(uL1, uv).r, a2 = texture(uL2, uv).r;
   a1 = mix(a1, max(a1, textureLod(uL1, uv, 1.7).r * 1.3), am.y);       // old ink creeps into the skin around it
   a2 = mix(a2, max(a2, textureLod(uL2, uv, 1.7).r * 1.3), am.z);
+  vec3 late = 1. - exp(-uAge / 90.);                                     // and over months it fades, and haloes
+  a1 *= 1. - .32 * late.y; a2 *= 1. - .32 * late.z;
+  float h1 = max(0., textureLod(uL1, uv, 3.3).r * 1.7 - a1) * am.y, h2 = max(0., textureLod(uL2, uv, 3.3).r * 1.7 - a2) * am.z;
   float b0 = textureLod(uL0, uv, 4.6).r, b1 = textureLod(uL1, uv, 3.6).r, b2 = textureLod(uL2, uv, 4.).r;
-  vec3 c = mix(face(k, g, fib, stain, a0, a1, a2, b0, b1, b2), face(min(k + 1., 3.), g, fib, stain, a0, a1, a2, b0, b1, b2), e);
+  vec3 c = mix(face(k, g, fib, stain, a0, a1, a2, b0, b1, b2, h1, h2), face(min(k + 1., 3.), g, fib, stain, a0, a1, a2, b0, b1, b2, h1, h2), e);
+  c *= 1. + (res - .7) * .12;                                            // hard skin is a little smoother, a little paler
   c += vec3(.030, .027, .022) * smoothstep(0., 1., e * (1. - e) * 4.) * step(.001, d);   // the torn fibres at a scrape's edge
 
   /* the grain of a scrape: fine scratches the way the blade went; a quick one tears the nap up */
@@ -571,13 +613,16 @@ void main(){
   /* writing presses a groove into the skin. Under its ink it cannot be seen; scraped clean, a low light finds it,
      until the scraping goes deeper than the groove did */
   float inkA = texture(uInk, uv).a;
-  float dn = texture(uDent, uv).r;
+  vec2 dn = texture(uDent, uv).rg;
   float dvis = (1. - smoothstep(.55, 1.15, d)) * (1. - inkA);
-  if(dn > 0. && dvis > 0.){                      // only on a groove
+  float gvis = uGhost * (1. - inkA) * (1. - smoothstep(.4, 1., d)) * mix(1., .35, 1. - exp(-uAge.y / 30.));   // pressed from behind, and relaxing as the sheet before ages
+  if((dn.r > 0. && dvis > 0.) || (dn.g > 0. && gvis > 0.)){   // only on a groove, or a ridge
     float ex = 1.4 / 1024.;
-    vec2 gr = vec2(texture(uDent, uv + vec2(ex, 0.)).r - texture(uDent, uv - vec2(ex, 0.)).r, texture(uDent, uv + vec2(0., ex)).r - texture(uDent, uv - vec2(0., ex)).r);
-    float lit = clamp(dot(gr, uLight) * 1.7, -1., 1.);
-    c = c * (1. - .2 * dn * dvis) * (1. + .6 * min(lit, 0.) * dvis) + vec3(.13, .12, .105) * max(lit, 0.) * dvis;   // the lit wall bright, the far one in shade
+    vec4 gx = texture(uDent, uv + vec2(ex, 0.)) - texture(uDent, uv - vec2(ex, 0.)), gy = texture(uDent, uv + vec2(0., ex)) - texture(uDent, uv - vec2(0., ex));
+    float lit = clamp(dot(vec2(gx.r, gy.r), uLight) * 1.7, -1., 1.);
+    c = c * (1. - .2 * dn.r * dvis) * (1. + .6 * min(lit, 0.) * dvis) + vec3(.13, .12, .105) * max(lit, 0.) * dvis;   // the lit wall bright, the far one in shade
+    float rid = clamp(-dot(vec2(gx.g, gy.g), uLight) * 1.7, -1., 1.);   // from behind the writing stands up, so it lights the other way
+    c = c * (1. + .55 * min(rid, 0.) * gvis) + vec3(.15, .14, .12) * max(rid, 0.) * gvis;
   }
 
   if(am.x > .002){                               // and the years spot it
@@ -606,14 +651,14 @@ function initGL(){
   gl.useProgram(prog);
   const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
   const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-  for(const n of ['uInk', 'uDep', 'uMask', 'uL0', 'uL1', 'uL2', 'uNap', 'uDent', 'uView', 'uPass', 'uLight', 'uAge']) U[n] = gl.getUniformLocation(prog, n);
+  for(const n of ['uInk', 'uDep', 'uMask', 'uL0', 'uL1', 'uL2', 'uNap', 'uDent', 'uRes', 'uView', 'uPass', 'uLight', 'uAge', 'uGhost']) U[n] = gl.getUniformLocation(prog, n);
   const tex = mips => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; };
-  T = { ink:tex(false), dep:tex(false), mask:tex(false), lay:[tex(true), tex(true), tex(true)], nap:tex(false), dent:tex(false) };
-  [T.ink, T.dep, T.mask, ...T.lay, T.nap, T.dent].forEach((t, k) => { gl.activeTexture(gl.TEXTURE0 + k); gl.bindTexture(gl.TEXTURE_2D, t); });
-  ['uInk', 'uDep', 'uMask', 'uL0', 'uL1', 'uL2', 'uNap', 'uDent'].forEach((n, k) => gl.uniform1i(U[n], k));
-  gl.activeTexture(gl.TEXTURE0 + 9);   // uploads go through a unit no sampler reads from
+  T = { ink:tex(false), dep:tex(false), mask:tex(false), lay:[tex(true), tex(true), tex(true)], nap:tex(false), dent:tex(false), res:tex(false) };
+  [T.ink, T.dep, T.mask, ...T.lay, T.nap, T.dent, T.res].forEach((t, k) => { gl.activeTexture(gl.TEXTURE0 + k); gl.bindTexture(gl.TEXTURE_2D, t); });
+  ['uInk', 'uDep', 'uMask', 'uL0', 'uL1', 'uL2', 'uNap', 'uDent', 'uRes'].forEach((n, k) => gl.uniform1i(U[n], k));
+  gl.activeTexture(gl.TEXTURE0 + 10);   // uploads go through a unit no sampler reads from
 }
 let W = 0, H = 0, SQ = 0, OX = 0, OY = 0;
 function layout(){
@@ -623,7 +668,7 @@ function layout(){
   dirty = true;
 }
 const scrapeW = () => R.scrape * Math.min(W, H) / SQ;
-let light = [-.55, -.83], ageExtra = 0, ageFix = null;
+let light = [-.55, -.83], ageExtra = 0, ageFix = null, ghostDir = [1, 0], ghostAmt = 0, ghostFade = 1, quiet = false;
 /* how long the vellum has been here, and how long since the two sheets under this one were written */
 function ageDays(){
   if(ageFix) return ageFix;
@@ -635,6 +680,7 @@ function draw(x, y, side, h){
   gl.uniform1f(U.uPass, R.pass);
   gl.uniform2f(U.uLight, light[0], light[1]);
   const a = ageDays(); gl.uniform3f(U.uAge, a[0] * 14 / R.age, a[1] * 14 / R.age, a[2] * 14 / R.age);
+  gl.uniform1f(U.uGhost, quiet ? 0 : ghostAmt);   // a kept picture never catches the glimpse
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 function render(){
@@ -645,7 +691,7 @@ function render(){
 function renderSquare(n){
   flush();
   const w = view.width, h = view.height;
-  view.width = view.height = n; gl.viewport(0, 0, n, n); draw(0, 0, n, n);
+  view.width = view.height = n; gl.viewport(0, 0, n, n); quiet = true; draw(0, 0, n, n); quiet = false;
   const out = document.createElement('canvas'); out.width = out.height = n; out.getContext('2d').drawImage(view, 0, 0);
   view.width = w; view.height = h; render();
   return out;
@@ -676,7 +722,7 @@ function addPoint(e){
     stroke.pts.push(p);
     ictx.lineCap = ictx.lineJoin = 'round'; ictx.strokeStyle = '#fff'; penSeg(ictx, q, p, TEX);
     inkDirty = grow(grow(inkDirty, q[0] * TEX, q[1] * TEX, 8), x * TEX, y * TEX, 8);
-    dentSeg(q, p); dentDirty = grow(grow(dentDirty, q[0] * DN, q[1] * DN, 8), x * DN, y * DN, 8);
+    dentSeg(q, p, false); dentDirty = grow(grow(dentDirty, q[0] * DN, q[1] * DN, 8), x * DN, y * DN, 8);
   }else{
     /* slow bites deep, quick skims; a pen's pressure, where there is one, bites too */
     const pr = e.pointerType === 'pen' && e.pressure > 0 ? .75 + .5 * e.pressure : 1;
@@ -731,7 +777,7 @@ function endStroke(going){
   if(st.k === 'w' && st.pts.length === 1){
     const q = st.pts[0];
     ictx.fillStyle = '#fff'; ictx.beginPath(); ictx.arc(q[0] * TEX, q[1] * TEX, R.pen * TEX * .6, 0, 6.283); ictx.fill(); inkDirty = grow(inkDirty, q[0] * TEX, q[1] * TEX, 6);
-    dentSeg(q, q); dentDirty = grow(dentDirty, q[0] * DN, q[1] * DN, 8);
+    dentSeg(q, q, false); dentDirty = grow(dentDirty, q[0] * DN, q[1] * DN, 8);
   }
   if(st.k === 's') addMask();
   const pts = resample(st.pts, 240);
@@ -827,8 +873,9 @@ function openSheets(){
     });
     div.append(when, ln);
     if(i === last){
-      const k = document.createElement('div'); k.className = 'keep';
-      for(const [label, fn] of [['Keep image', keepImage], ['Keep depth', keepDepth]]){ const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.addEventListener('click', fn); k.appendChild(b); }
+      const k = document.createElement('div'); k.className = 'keep'; k.setAttribute('role', 'group'); k.setAttribute('aria-label', 'Keep this sheet as');
+      const lab = document.createElement('span'); lab.textContent = 'Keep'; lab.setAttribute('aria-hidden', 'true'); k.appendChild(lab);
+      KEEPS.forEach(([label], j) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.addEventListener('click', () => keepAs(j)); k.appendChild(b); });
       div.appendChild(k);
     }
     li.appendChild(div); ol.appendChild(li);
@@ -853,8 +900,69 @@ function depthImage(){
   ax.putImageData(o, 0, 0); bx.imageSmoothingQuality = 'high'; bx.drawImage(a, 0, 0, 1024, 1024);
   return toBlob(b, 'image/png');
 }
-async function keepImage(){ if(!lost) download(await sheetImage(), `palimpsest-sheet-${nn(G.sheets.length - 1)}.png`); }
-async function keepDepth(){ download(await depthImage(), `palimpsest-sheet-${nn(G.sheets.length - 1)}-depth.png`); }
+/* the writing's pressure alone: every groove a pen pressed, scraped or not */
+function pressureImage(){
+  const s = ectx.getImageData(0, 0, DN, DN).data, [c, x] = mk(DN), o = x.createImageData(DN, DN);
+  for(let i = 0; i < s.length; i += 4){ o.data[i] = o.data[i + 1] = o.data[i + 2] = s[i]; o.data[i + 3] = 255; }
+  x.putImageData(o, 0, 0); return toBlob(c, 'image/png');
+}
+/* the grain of the scraping: hue is the way the blade went, brightness how deep it went */
+function grainImage(){
+  const n = napC.getContext('2d').getImageData(0, 0, DT, DT).data, dp = dctx.getImageData(0, 0, DT, DT).data, [a, ax] = mk(DT), o = ax.createImageData(DT, DT);
+  for(let i = 0; i < n.length; i += 4){
+    const gx = n[i] / 127.5 - 1, gy = n[i + 1] / 127.5 - 1, len = Math.hypot(gx, gy), dep = dp[i] / 255 * 4;
+    let r = 0, g = 0, b = 0;
+    if(len > .2 && dep > .01){
+      const h = ((Math.atan2(gy, gx) / 2 + Math.PI) % Math.PI) / Math.PI * 6, v = .3 + .7 * clamp(dep / 1.6, 0, 1), sat = .55 + .25 * n[i + 2] / 255;
+      const f = h - Math.floor(h), p = v * (1 - sat), q = v * (1 - sat * f), t = v * (1 - sat * (1 - f));
+      [r, g, b] = [[v, t, p], [q, v, p], [p, v, t], [p, q, v], [t, p, v], [v, p, q]][Math.floor(h) % 6];
+    }
+    o.data[i] = r * 255; o.data[i + 1] = g * 255; o.data[i + 2] = b * 255; o.data[i + 3] = 255;
+  }
+  ax.putImageData(o, 0, 0);
+  const [c, x] = mk(1024); x.imageSmoothingQuality = 'high'; x.drawImage(a, 0, 0, 1024, 1024);
+  return toBlob(c, 'image/png');
+}
+/* every sheet's writing laid together where it was written, and the scraping as a grey wash: where the hand has gone most */
+async function allImage(){
+  const n = 2048, [c, x] = mk(n), [l, lx] = mk(n), [q, qx] = mk(n);
+  x.fillStyle = '#000'; x.fillRect(0, 0, n, n);
+  for(const sh of G.sheets){
+    let strokes = sh.strokes;
+    if(!strokes.length){ const r = await idb.get(pageId(sh)); if(r && r.strokes) strokes = r.strokes; }
+    if(!strokes.length) continue;
+    lx.clearRect(0, 0, n, n); qx.clearRect(0, 0, n, n);
+    for(const st of strokes){
+      if(st.k === 'w'){ inkStroke(lx, st, n); continue; }
+      const p = pointsOf(st); qx.strokeStyle = '#fff'; qx.lineCap = qx.lineJoin = 'round'; qx.lineWidth = st.w * n * .85;
+      qx.beginPath(); p.forEach(([u, v], i) => i ? qx.lineTo(u * n, v * n) : qx.moveTo(u * n, v * n)); if(p.length === 1) qx.lineTo(p[0][0] * n + .1, p[0][1] * n); qx.stroke();
+    }
+    x.globalCompositeOperation = 'lighter';
+    x.globalAlpha = .1; x.drawImage(q, 0, 0); x.globalAlpha = .55; x.drawImage(l, 0, 0);
+    x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
+  }
+  return toBlob(c, 'image/png');
+}
+/* the sheet as it lay when it was laid, beside the sheet now */
+function thenNowImage(){
+  if(stroke) endStroke();
+  const i = G.sheets.length - 1;
+  buildFrom({ seed:cur().seed, lay:cur().lay, strokes:[] }, G.sheets[i - 1], G.sheets[i - 2]);
+  const a = renderSquare(1024);
+  buildSheet(); const b = renderSquare(1024);
+  const gap = 24, [c, x] = mk(0); c.width = 2048 + gap; c.height = 1024;
+  x.fillStyle = '#060606'; x.fillRect(0, 0, c.width, c.height); x.drawImage(a, 0, 0); x.drawImage(b, 1024 + gap, 0);
+  return toBlob(c, 'image/png');
+}
+const KEEPS = [
+  ['Image', () => sheetImage(), ''], ['Depth', () => depthImage(), '-depth'], ['Pressure', () => pressureImage(), '-pressure'],
+  ['Grain', () => grainImage(), '-grain'], ['All sheets', () => allImage(), null], ['Then / now', () => thenNowImage(), '-then-now']
+];
+async function keepAs(k){
+  if(lost) return;
+  const [, make, suffix] = KEEPS[k];
+  download(await make(), suffix === null ? 'palimpsest-all-sheets.png' : `palimpsest-sheet-${nn(G.sheets.length - 1)}${suffix}.png`);
+}
 
 /* a sheet that has turned, opened again: only to look at, and to keep */
 const big = $('big');
@@ -866,7 +974,7 @@ async function pastCanvas(i, rec){
   const full = async (k, r) => {
     const sh = G.sheets[k]; if(!sh) return null;
     if(r === undefined) r = await idb.get(pageId(sh));
-    return { t:sh.t, lay:sh.lay, strokes:(r && r.strokes && r.strokes.length) ? r.strokes : sh.strokes };
+    return { t:sh.t, seed:sh.seed, lay:sh.lay, strokes:(r && r.strokes && r.strokes.length) ? r.strokes : sh.strokes };
   };
   const a = await full(i, rec), b = await full(i - 1), c = await full(i - 2);
   if(!a.strokes.length && G.sheets[i].thumb) return null;          // nothing left to draw it from but its picture
@@ -963,9 +1071,17 @@ function flush(){
   if(dentDirty){ uploadRect(T.dent, ectx, dentDirty); dentDirty = null; dirty = true; }
   if(depthDirty){ upload(T.dep, depC); upload(T.mask, maskC); upload(T.nap, napC); depthDirty = false; dirty = true; }
 }
-function frame(){
+let lastF = 0;
+function frame(t){
+  const dt = Math.min(.1, ((t || 0) - lastF) / 1000); lastF = t || 0;
   if(gl && G && !lost){
     flush();
+    /* the glimpse: the light has to come from the one way, and even held there the sheet before sinks back in a breath */
+    const L = Math.hypot(light[0], light[1]) || 1, al = (light[0] * ghostDir[0] + light[1] * ghostDir[1]) / L;
+    const a = G.sheets.length > 1 ? smooth(.97, .996, al) : 0;
+    ghostFade = a > 0 ? Math.max(0, ghostFade - dt / 1.4) : Math.min(1, ghostFade + dt / 2.5);
+    const gt = a * ghostFade;
+    if(Math.abs(gt - ghostAmt) > .004){ ghostAmt += (gt - ghostAmt) * .3; dirty = true; } else if(ghostAmt !== gt && Math.abs(gt - ghostAmt) > 0){ ghostAmt = gt; dirty = true; }
     if(dirty){ render(); dirty = false; }
     sound.idle();
   }
@@ -1039,6 +1155,10 @@ window.__pal = {
   past:async i => { const c = await pastCanvas(i, undefined); return c && c.toDataURL('image/png'); },
   get kept(){ return G.sheets.map(sh => [sh.strokes.length, !!sh.thumb, !!sh.kept]); },
   get idbFailed(){ return idbFailed; },
+  exports:async () => { const out = {}; for(const [label, make] of KEEPS){ const b = await make(); out[label] = b ? b.size : 0; } return out; },
+  exportURL:async k => { const b = await KEEPS[k][1](); return await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); }); },
+  ghost:() => ({ dir:ghostDir.map(v => +v.toFixed(3)), amt:+ghostAmt.toFixed(3), fade:+ghostFade.toFixed(3) }),
+  resistAt:(u, v) => rctx.getImageData(Math.floor(u * DT), Math.floor(v * DT), 1, 1).data[0] / 255,
   get big(){ return big.hidden ? null : { caption:$('bigc').textContent, name:bigName, size:bigBlob && bigBlob.size }; },
   lose:() => { const x = gl.getExtension('WEBGL_lose_context'); x.loseContext(); return x; },
   get lost(){ return lost; }

@@ -749,8 +749,9 @@ function primBounds(prims){
   }
   return [lo, hi];
 }
-// surface nets: one vertex in each cell the surface passes through, one quad across each edge it crosses
-function meshThing(prims){
+// surface nets: one vertex in each cell the surface passes through, one quad across each edge it crosses.
+// Pure arithmetic on arrays, so the same function runs in a worker (meshWorker below) or here.
+function meshData(prims){
   const [lo, hi] = primBounds(prims), pad = .06;
   for(let a = 0; a < 3; a++){ lo[a] -= pad; hi[a] += pad; }
   lo[1] = Math.max(lo[1], -.02);
@@ -806,22 +807,54 @@ function meshThing(prims){
     const fx = uy * wz - uz * wy, fy = uz * wx - ux * wz, fz = ux * wy - uy * wx;
     if(fx * (N3[a] + N3[b] + N3[c3]) + fy * (N3[a + 1] + N3[b + 1] + N3[c3 + 1]) + fz * (N3[a + 2] + N3[b + 2] + N3[c3 + 2]) < 0){ const s2 = I[t + 1]; I[t + 1] = I[t + 2]; I[t + 2] = s2; }
   }
+  return { V:new Float32Array(V), N:N3, I:new Uint32Array(I) };
+}
+function geometryOf(m){
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(V, 3));
-  g.setAttribute('normal', new THREE.BufferAttribute(N3, 3));
-  g.setIndex(I);
+  g.setAttribute('position', new THREE.BufferAttribute(m.V, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(m.N, 3));
+  g.setIndex(new THREE.BufferAttribute(m.I, 1));
   return g;
 }
 const MESHES = new Map();
+/* A thing's surface takes a few hundred milliseconds to make. It is made in a worker, a second thread, so the
+   dust and the light never stall while it is made; the worker is built from the very functions above. If a
+   worker cannot be made here, the surface is made on this thread in a later task. */
+const meshWorker = (() => {
+  let w = null, seq = 0;
+  const wait = new Map();
+  try {
+    const src = [`const SMK = ${SMK};`, `const clamp = ${clamp.toString()};`, vaseR, sdfLocal, primBounds, meshData].map(String).join('\n') +
+      `\nonmessage = e => { const { id, prims } = e.data; try { const m = meshData(prims); postMessage({ id, m }, [m.V.buffer, m.N.buffer, m.I.buffer]); } catch(err){ postMessage({ id, err:String(err) }); } };`;
+    const url = URL.createObjectURL(new Blob([src], { type:'text/javascript' }));
+    w = new Worker(url);
+    w.onmessage = e => { const f = wait.get(e.data.id); wait.delete(e.data.id); if(f) f(e.data.m || null); };
+    w.onerror = () => { w = null; for(const f of wait.values()) f(null); wait.clear(); };   // fall back for good
+  } catch { w = null; }
+  const here = prims => new Promise(r => setTimeout(() => r(meshData(prims)), 0));
+  return {
+    get on(){ return !!w; },
+    make:prims => !w ? here(prims) : new Promise(r => { const id = ++seq; wait.set(id, m => r(m || meshData(prims))); w.postMessage({ id, prims }); })
+  };
+})();
+const MAKING = new Map();
+function meshFor(type){
+  if(MESHES.has(type)) return Promise.resolve(MESHES.get(type));
+  if(!MAKING.has(type)) MAKING.set(type, meshWorker.make(SHAPES[type]()).then(m => { const g = geometryOf(m); MESHES.set(type, g); MAKING.delete(type); return g; }));
+  return MAKING.get(type);
+}
 function buildOccluder(){
   // Each child owns its geometry. All children share occMat across strata.
   for(const mesh of occ.children) if(!mesh.userData.kept) mesh.geometry.dispose();
   occ.clear();
   if(F.type !== 'frag' && F.type !== 'self'){
     // a kind of thing is always the same shape: its surface is made once and kept
-    const t0 = performance.now();
-    if(!MESHES.has(F.type)) MESHES.set(F.type, meshThing(F.prims));
-    const m = new THREE.Mesh(MESHES.get(F.type), occMat); m.renderOrder = 1; m.userData.kept = true; occ.add(m);
+    // if its surface is not made yet it comes a moment later, from the worker: the thing is only just arriving,
+    // with hardly any dust on it, so the moment does not show
+    const t0 = performance.now(), want = F;
+    const put = g => { if(F !== want) return; const m = new THREE.Mesh(g, occMat); m.renderOrder = 1; m.userData.kept = true; occ.add(m); };
+    if(MESHES.has(F.type)) put(MESHES.get(F.type));
+    else meshFor(F.type).then(g => { put(g); want.meshWait = performance.now() - t0; });
     F.meshMs = performance.now() - t0;
   }
   else for(const P of F.prims){
@@ -1911,7 +1944,7 @@ function warmNext(){
   clearTimeout(warmTimer);
   warmTimer = setTimeout(() => {
     const k = nextKind();
-    if(k && k !== 'frag' && k !== 'self' && SHAPES[k] && !MESHES.has(k)) MESHES.set(k, meshThing(SHAPES[k]()));
+    if(k && k !== 'frag' && k !== 'self' && SHAPES[k] && !MESHES.has(k)) meshFor(k);
   }, 1600);
 }
 function nextEra(){
@@ -3432,6 +3465,9 @@ window.__strata = {
   choose:t => { pickTheme = Object.keys(THEMES).find(th => THEMES[th].includes(t)) || pickTheme; choose(t); },
   travel:k => startTravel(k),
   plan:() => ({ at:S.at, plan:S.plan ? { ...S.plan } : null, travelling:TR.on }),
+  mesh:() => ({ worker:meshWorker.on, made:[...MESHES.keys()], making:[...MAKING.keys()], meshMs:F.meshMs, meshWait:F.meshWait ?? null, occ:occ.children.length }),
+  meshAll:async () => { const t = performance.now(), out = {}; for(const k of Object.keys(SHAPES)){ if(k === 'self') continue; const a = performance.now(); MESHES.delete(k); await meshFor(k); out[k] = Math.round(performance.now() - a); } out.total = Math.round(performance.now() - t); return out; },
+  meshSame:k => { const a = meshData(SHAPES[k]()), g = MESHES.get(k); return g ? { here:[a.V.length, a.I.length], worker:[g.attributes.position.array.length, g.index.array.length], equal:a.V.every((v, i) => v === g.attributes.position.array[i]) } : null; },
   night:() => { NIGHT.t = 0; },
   squall:() => { FALL.next = time; },
   fall:() => ({ k:+FALL.k.toFixed(2), storm:+FALL.storm.toFixed(2), t:+FALL.t.toFixed(1), next:+(FALL.next - time).toFixed(0), air:freeCount }),
