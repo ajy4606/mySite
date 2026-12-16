@@ -100,7 +100,7 @@ body.writing .bar,body.writing .tools{opacity:.12}
 #sheetsp .when{font-family:var(--mono); font-size:var(--t-label); letter-spacing:.06em; color:var(--ink-3); text-transform:uppercase}
 #sheetsp .ln{margin:4px 0 0; font-family:var(--serif); font-size:15px; line-height:1.6; color:var(--ink-2)}
 #sheetsp .ln .un{filter:blur(3.5px); opacity:.45}
-#sheetsp #storeNote{margin:0 0 14px; font-size:13px; line-height:1.5; color:#ffc993}
+#sheetsp #storeNote,#sheetsp #keepNote{margin:0 0 14px; font-size:13px; line-height:1.5; color:#ffc993}
 #sheetsb.unsaved::after{content:" !"; color:#ffc993}
 #sheetsp .pic{display:block; padding:0; border:0; background:none; cursor:zoom-in}
 #sheetsp .pic:focus-visible{outline:1px solid var(--line); outline-offset:2px}
@@ -135,7 +135,7 @@ body.writing .bar,body.writing .tools{opacity:.12}
 <div class="tools" role="group" aria-label="Tool">
   <button type="button" id="t-w" aria-pressed="false">Write</button><button type="button" id="t-s" aria-pressed="true">Scrape</button>
 </div>
-<section id="sheetsp" hidden><h2>Sheets</h2><p id="storeNote" role="status" hidden>Not saved. This browser is not keeping the sheets (storage is full or blocked); what you do now lasts only while the page is open.</p><ol id="sheetsl"></ol></section>
+<section id="sheetsp" hidden><h2>Sheets</h2><p id="storeNote" role="status" hidden>Not saved. This browser is not keeping the sheets (storage is full or blocked); what you do now lasts only while the page is open.</p><p id="keepNote" role="status" hidden></p><ol id="sheetsl"></ol></section>
 <div id="big" hidden role="dialog" aria-modal="true" aria-labelledby="bigc"><figure><img id="bigi" alt=""><figcaption><span id="bigc"></span><span class="sp"></span><button type="button" id="bigk">Keep</button><button type="button" id="bigx">Close</button></figcaption></figure></div>
 <div id="fail" class="fail" hidden role="alert"><p id="failm"></p><button type="button" id="failr">Reload</button></div>
 <p id="say" class="sr" aria-live="polite"></p>
@@ -319,12 +319,12 @@ function save(){
   unsaved = !ok; warn();
 }
 /* one mark for either way of failing to keep: this browser's storage, or IndexedDB */
-let idbFailed = false;
+let idbFailed = false, unkept = 0, retryT = 0;
 function warn(){
   const bad = unsaved || idbFailed, n = $('storeNote');
   $('sheetsb').classList.toggle('unsaved', bad); n.hidden = !bad;
   n.textContent = unsaved ? 'Not saved. This browser is not keeping the sheets (storage is full or blocked); what you do now lasts only while the page is open.'
-    : 'Turned sheets are not yet kept whole in this browser (IndexedDB is unavailable). Their strokes stay here until it can keep them.';
+    : `${unkept} turned ${unkept === 1 ? 'sheet is' : 'sheets are'} not yet kept whole in this browser (IndexedDB failed). Their strokes stay here, and keeping them is tried again.`;
 }
 function shed(){
   const withThumb = G.sheets.slice(0, -R.keepFull).filter(sh => sh.thumb && sh.kept);   // only a sheet kept whole elsewhere gives up its picture
@@ -363,16 +363,19 @@ function keepPast(check){
       G.sheets.slice(0, -1).forEach(sh => { if(sh.kept && sh.strokes.length && !have.has(pageId(sh))) sh.kept = 0; });
     }
     const todo = G.sheets.slice(0, -1).filter(sh => !sh.kept && sh.strokes.length);
-    if(!todo.length) return;
     let any = false;
     for(const sh of todo){
       const id = pageId(sh), have = await idb.get(id);
       const rec = Object.assign(have || {}, { id, t:sh.t, lay:sh.lay, strokes:sh.strokes.slice(), found:sh.found });   // an image kept before stays
       const img = pendingImage.get(id);
       if(img){ const b = await img; if(b) rec.image = b; }
-      if(await idb.put(rec)){ sh.kept = 1; pendingImage.delete(id); any = true; idbFailed = false; }
-      else idbFailed = true;
+      if(await idb.put(rec)){ sh.kept = 1; pendingImage.delete(id); any = true; }
     }
+    /* judged over every sheet once all are tried: one that failed keeps the warning up, whatever came after it */
+    unkept = G.sheets.slice(0, -1).filter(sh => !sh.kept && sh.strokes.length).length;
+    idbFailed = unkept > 0;
+    clearTimeout(retryT);
+    if(idbFailed) retryT = setTimeout(() => keepPast(), 20000);   // only those not kept are tried again
     if(any){
       prune(); save();
       const old = G.sheets[G.sheets.length - 1 - R.images];
@@ -443,47 +446,67 @@ function inkStroke(x, st, S){
   x.globalCompositeOperation = 'source-over';
 }
 /* a scrape seen as how much it takes off: full in its middle, less at its edges */
-function maskSeg(a, b, w){
-  const S = DT, bite = b[2] ?? 1;   // a slow, pressed scrape bites deeper than a quick one
-  mctx.globalCompositeOperation = 'lighten'; mctx.lineCap = 'round';
+function maskSeg(a, b, w, x = mctx, S = DT){
+  const bite = b[2] ?? 1;   // a slow, pressed scrape bites deeper than a quick one
+  x.globalCompositeOperation = 'lighten'; x.lineCap = 'round';
   for(const [k, v0] of [[1.5, 70], [1.18, 160], [.82, 255]]){
     const v = clamp(Math.round(v0 * .95 * bite), 0, 255);
-    mctx.strokeStyle = `rgb(${v},${v},${v})`; mctx.lineWidth = w * S * k;
-    mctx.beginPath(); mctx.moveTo(a[0] * S, a[1] * S); mctx.lineTo(b[0] * S + (a === b ? .1 : 0), b[1] * S); mctx.stroke();
+    x.strokeStyle = `rgb(${v},${v},${v})`; x.lineWidth = w * S * k;
+    x.beginPath(); x.moveTo(a[0] * S, a[1] * S); x.lineTo(b[0] * S + (a === b ? .1 : 0), b[1] * S); x.stroke();
   }
-  mctx.globalCompositeOperation = 'source-over';
+  x.globalCompositeOperation = 'source-over';
 }
 /* the grain: the blade's way, as a doubled angle (a stroke and its reverse leave the same grain), and how rough */
-function napSeg(a, b, w){
+function napSeg(a, b, w, x = nctx, S = DT){
   const dx = b[0] - a[0], dy = b[1] - a[1];
   if(Math.hypot(dx, dy) < 1e-5) return;
   const th = Math.atan2(dy, dx), rough = clamp((1.12 - (b[2] ?? 1)) / .42, 0, 1);
-  nctx.globalCompositeOperation = 'source-over'; nctx.lineCap = 'round';
-  nctx.strokeStyle = `rgb(${Math.round(128 + 127 * Math.cos(2 * th))},${Math.round(128 + 127 * Math.sin(2 * th))},${Math.round(255 * rough)})`;
-  nctx.lineWidth = w * DT * .95;
-  nctx.beginPath(); nctx.moveTo(a[0] * DT, a[1] * DT); nctx.lineTo(b[0] * DT, b[1] * DT); nctx.stroke();
+  x.globalCompositeOperation = 'source-over'; x.lineCap = 'round';
+  x.strokeStyle = `rgb(${Math.round(128 + 127 * Math.cos(2 * th))},${Math.round(128 + 127 * Math.sin(2 * th))},${Math.round(255 * rough)})`;
+  x.lineWidth = w * S * .95;
+  x.beginPath(); x.moveTo(a[0] * S, a[1] * S); x.lineTo(b[0] * S, b[1] * S); x.stroke();
 }
 /* a pen's groove: a soft shoulder and a sharp floor, added up as the brightest */
 /* red: this sheet's writing; green: the sheet before, pressed through from behind (so mirrored) */
-function dentSeg(a, b, back){
-  const S = DN, w = Math.max(.8, (a[2] + b[2]) / 2 * S), X = u => (back ? 1 - u : u) * S;
-  ectx.globalCompositeOperation = 'lighten'; ectx.lineCap = ectx.lineJoin = 'round';
+function dentSeg(a, b, back, x = ectx, S = DN, grey = false){
+  const w = Math.max(.8 * S / DN, (a[2] + b[2]) / 2 * S), X = u => (back ? 1 - u : u) * S;
+  x.globalCompositeOperation = 'lighten'; x.lineCap = x.lineJoin = 'round';
   for(const [k, v] of [[3, 60], [1.9, 150], [1.15, 255]]){
-    ectx.strokeStyle = back ? `rgb(0,${v},0)` : `rgb(${v},0,0)`; ectx.lineWidth = w * k;
-    ectx.beginPath(); ectx.moveTo(X(a[0]), a[1] * S); ectx.lineTo(X(b[0]) + (a === b ? .1 : 0), b[1] * S); ectx.stroke();
+    x.strokeStyle = grey ? `rgb(${v},${v},${v})` : back ? `rgb(0,${v},0)` : `rgb(${v},0,0)`; x.lineWidth = w * k;
+    x.beginPath(); x.moveTo(X(a[0]), a[1] * S); x.lineTo(X(b[0]) + (a === b ? .1 : 0), b[1] * S); x.stroke();
   }
-  ectx.globalCompositeOperation = 'source-over';
+  x.globalCompositeOperation = 'source-over';
 }
-function dentStroke(st, back){
+function dentStroke(st, back, x, S, grey){
   const p = pointsOf(st);
-  if(p.length === 1) dentSeg(p[0], p[0], back);
-  for(let i = 1; i < p.length; i++) dentSeg(p[i - 1], p[i], back);
+  if(p.length === 1) dentSeg(p[0], p[0], back, x, S, grey);
+  for(let i = 1; i < p.length; i++) dentSeg(p[i - 1], p[i], back, x, S, grey);
 }
-function addMask(){
-  mctx.globalCompositeOperation = 'multiply'; mctx.drawImage(resC, 0, 0); mctx.globalCompositeOperation = 'source-over';   // the hard places give less
-  dctx.globalCompositeOperation = 'lighter'; dctx.globalAlpha = R.pass / 4; dctx.drawImage(maskC, 0, 0);
-  dctx.globalAlpha = 1; dctx.globalCompositeOperation = 'source-over';
-  black(mctx);
+function addMask(m = mctx, d = dctx){
+  const S = m.canvas.width;
+  m.globalCompositeOperation = 'multiply'; m.drawImage(resC, 0, 0, S, S); m.globalCompositeOperation = 'source-over';   // the hard places give less
+  d.globalCompositeOperation = 'lighter'; d.globalAlpha = R.pass / 4; d.drawImage(m.canvas, 0, 0);
+  d.globalAlpha = 1; d.globalCompositeOperation = 'source-over';
+  black(m);
+}
+/* the open sheet's scraping and writing worked out again from its strokes at any size: kept images are made this way,
+   sharper than the canvases the screen is drawn from */
+function replayAt(n, want){
+  if(stroke) endStroke();
+  const out = {}, strokes = cur().strokes;
+  if(want.depth || want.nap){
+    const [, dx] = mk(n), [, mx] = mk(n), nx = want.nap ? mk(n)[1] : null;
+    black(dx); black(mx); if(nx){ nx.fillStyle = 'rgb(128,128,0)'; nx.fillRect(0, 0, n, n); }
+    for(const st of strokes){
+      if(st.k !== 's') continue;
+      const p = pointsOf(st);
+      for(let i = 0; i < p.length; i++){ maskSeg(p[Math.max(0, i - 1)], p[i], st.w, mx, n); if(i && nx) napSeg(p[i - 1], p[i], st.w, nx, n); }
+      addMask(mx, dx);
+    }
+    out.depth = dx; out.nap = nx;
+  }
+  if(want.dent){ const [, ex] = mk(n); black(ex); for(const st of strokes) if(st.k === 'w') dentStroke(st, false, ex, n, true); out.dent = ex; }
+  return out;
 }
 function replayDepth(st){
   const p = pointsOf(st);
@@ -538,7 +561,7 @@ function buildFrom(sh, under1, under2){
 const stage = $('stage'), view = document.createElement('canvas');
 stage.appendChild(view);
 const gl = view.getContext('webgl2', { antialias:false, alpha:false, premultipliedAlpha:false });
-let prog = null, U = {}, T = {}, dirty = true;
+let prog = null, U = {}, T = {}, dirty = true, glMax = 2048;
 const VS = `#version 300 es
 in vec2 p; void main(){ gl_Position = vec4(p, 0., 1.); }`;
 const FS = `#version 300 es
@@ -649,6 +672,7 @@ function initGL(){
   prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog);
   if(!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
   gl.useProgram(prog);
+  glMax = Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), gl.getParameter(gl.MAX_VIEWPORT_DIMS)[0], 4096);
   const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
   const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
   for(const n of ['uInk', 'uDep', 'uMask', 'uL0', 'uL1', 'uL2', 'uNap', 'uDent', 'uRes', 'uView', 'uPass', 'uLight', 'uAge', 'uGhost']) U[n] = gl.getUniformLocation(prog, n);
@@ -892,23 +916,22 @@ function download(blob, name){
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 /* the sheet as it is now, whole; and how deep it has been scraped, deeper as lighter */
-const sheetImage = () => toBlob(renderSquare(TEX), 'image/png');
+/* Kept images are made large, only when asked for: 4096 px on a computer, 2048 on a phone, where a canvas much
+   bigger than 4096 × 4096 is refused and memory is short. Never larger than the GPU can draw. */
+const XN = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900 ? 2048 : 4096;
+const sq = n => Math.min(n, glMax || 2048);
+const sheetImage = () => toBlob(renderSquare(sq(XN)), 'image/png');
 function depthImage(){
-  const src = dctx.getImageData(0, 0, DT, DT), m = mctx.getImageData(0, 0, DT, DT).data, o = new ImageData(DT, DT);
-  for(let i = 0; i < src.data.length; i += 4){ const v = clamp(Math.round((src.data[i] * 4 + m[i] * R.pass) / 3), 0, 255); o.data[i] = o.data[i + 1] = o.data[i + 2] = v; o.data[i + 3] = 255; }
-  const [a, ax] = mk(DT), [b, bx] = mk(1024);
-  ax.putImageData(o, 0, 0); bx.imageSmoothingQuality = 'high'; bx.drawImage(a, 0, 0, 1024, 1024);
-  return toBlob(b, 'image/png');
+  const n = XN, x = replayAt(n, { depth:true }).depth, img = x.getImageData(0, 0, n, n), d = img.data;
+  for(let i = 0; i < d.length; i += 4){ const v = Math.min(255, Math.round(d[i] * 4 / 3)); d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; }   // three layers deep is white
+  x.putImageData(img, 0, 0);
+  return toBlob(x.canvas, 'image/png');
 }
 /* the writing's pressure alone: every groove a pen pressed, scraped or not */
-function pressureImage(){
-  const s = ectx.getImageData(0, 0, DN, DN).data, [c, x] = mk(DN), o = x.createImageData(DN, DN);
-  for(let i = 0; i < s.length; i += 4){ o.data[i] = o.data[i + 1] = o.data[i + 2] = s[i]; o.data[i + 3] = 255; }
-  x.putImageData(o, 0, 0); return toBlob(c, 'image/png');
-}
+const pressureImage = () => toBlob(replayAt(XN, { dent:true }).dent.canvas, 'image/png');
 /* the grain of the scraping: hue is the way the blade went, brightness how deep it went */
 function grainImage(){
-  const n = napC.getContext('2d').getImageData(0, 0, DT, DT).data, dp = dctx.getImageData(0, 0, DT, DT).data, [a, ax] = mk(DT), o = ax.createImageData(DT, DT);
+  const N = XN, r = replayAt(N, { depth:true, nap:true }), ax = r.depth, n = r.nap.getImageData(0, 0, N, N).data, dp = ax.getImageData(0, 0, N, N).data, o = ax.createImageData(N, N);
   for(let i = 0; i < n.length; i += 4){
     const gx = n[i] / 127.5 - 1, gy = n[i + 1] / 127.5 - 1, len = Math.hypot(gx, gy), dep = dp[i] / 255 * 4;
     let r = 0, g = 0, b = 0;
@@ -920,16 +943,25 @@ function grainImage(){
     o.data[i] = r * 255; o.data[i + 1] = g * 255; o.data[i + 2] = b * 255; o.data[i + 3] = 255;
   }
   ax.putImageData(o, 0, 0);
-  const [c, x] = mk(1024); x.imageSmoothingQuality = 'high'; x.drawImage(a, 0, 0, 1024, 1024);
-  return toBlob(c, 'image/png');
+  return toBlob(ax.canvas, 'image/png');
 }
 /* every sheet's writing laid together where it was written, and the scraping as a grey wash: where the hand has gone most */
+let allMissing = 0, allTotal = 0;
 async function allImage(){
-  const n = 2048, [c, x] = mk(n), [l, lx] = mk(n), [q, qx] = mk(n);
+  const n = XN, [c, x] = mk(n), [l, lx] = mk(n), [q, qx] = mk(n), last = G.sheets.length - 1;
   x.fillStyle = '#000'; x.fillRect(0, 0, n, n);
-  for(const sh of G.sheets){
+  allMissing = 0; allTotal = 0;
+  for(const [i, sh] of G.sheets.entries()){
     let strokes = sh.strokes;
-    if(!strokes.length){ const r = await idb.get(pageId(sh)); if(r && r.strokes) strokes = r.strokes; }
+    if(i < last) allTotal++;                     // every turned sheet had strokes; the open one may have none yet
+    else if(strokes.length) allTotal++;
+    if(!strokes.length && i < last){
+      for(let k = 0; k < 3 && !strokes.length; k++){   // read again before giving a sheet up
+        const r = await idb.get(pageId(sh)); if(r && r.strokes && r.strokes.length) strokes = r.strokes;
+        else await new Promise(res => setTimeout(res, 150 * (k + 1)));
+      }
+      if(!strokes.length){ allMissing++; continue; }
+    }
     if(!strokes.length) continue;
     lx.clearRect(0, 0, n, n); qx.clearRect(0, 0, n, n);
     for(const st of strokes){
@@ -947,11 +979,12 @@ async function allImage(){
 function thenNowImage(){
   if(stroke) endStroke();
   const i = G.sheets.length - 1;
+  const n = sq(XN);                               // each side as large as a kept image: 4096 on a computer, 2048 on a phone
   buildFrom({ seed:cur().seed, lay:cur().lay, strokes:[] }, G.sheets[i - 1], G.sheets[i - 2]);
-  const a = renderSquare(1024);
-  buildSheet(); const b = renderSquare(1024);
-  const gap = 24, [c, x] = mk(0); c.width = 2048 + gap; c.height = 1024;
-  x.fillStyle = '#060606'; x.fillRect(0, 0, c.width, c.height); x.drawImage(a, 0, 0); x.drawImage(b, 1024 + gap, 0);
+  const a = renderSquare(n);
+  buildSheet(); const b = renderSquare(n);
+  const gap = Math.round(n * .012), [c, x] = mk(0); c.width = n * 2 + gap; c.height = n;
+  x.fillStyle = '#060606'; x.fillRect(0, 0, c.width, c.height); x.drawImage(a, 0, 0); x.drawImage(b, n + gap, 0);
   return toBlob(c, 'image/png');
 }
 const KEEPS = [
@@ -960,8 +993,12 @@ const KEEPS = [
 ];
 async function keepAs(k){
   if(lost) return;
-  const [, make, suffix] = KEEPS[k];
-  download(await make(), suffix === null ? 'palimpsest-all-sheets.png' : `palimpsest-sheet-${nn(G.sheets.length - 1)}${suffix}.png`);
+  const [, make, suffix] = KEEPS[k], note = $('keepNote');
+  note.hidden = true;
+  const blob = await make();
+  /* a sheet that could not be read is said, not silently left out */
+  if(suffix === null && allMissing){ note.textContent = `${allMissing} of ${allTotal} sheets could not be read from this browser and ${allMissing === 1 ? 'is' : 'are'} not in this image.`; note.hidden = false; }
+  download(blob, suffix === null ? 'palimpsest-all-sheets.png' : `palimpsest-sheet-${nn(G.sheets.length - 1)}${suffix}.png`);
 }
 
 /* a sheet that has turned, opened again: only to look at, and to keep */
@@ -1149,13 +1186,19 @@ window.__pal = {
   light:(x, y) => { light = [x, y]; dirty = true; },
   at:(u, v) => { const px = clamp(Math.floor(u * DT), 0, DT - 1), py = clamp(Math.floor(v * DT), 0, DT - 1);
     return { depth:dctx.getImageData(px, py, 1, 1).data[0] / 255 * 4, nap:[...nctx.getImageData(px, py, 1, 1).data.slice(0, 3)], dent:ectx.getImageData(Math.floor(u * DN), Math.floor(v * DN), 1, 1).data[0] }; },
+  idbRaw:idb,
+  keepPast:() => keepPast(),
+  get keepNote(){ return $('keepNote').hidden ? '' : $('keepNote').textContent; },
+  get storeNote(){ return $('storeNote').hidden ? '' : $('storeNote').textContent; },
   keep:async () => { const a = await sheetImage(), b = await depthImage(); return { image:a && a.size, depth:b && b.size }; },
   idb:async () => { const k = await idb.keys(), recs = await Promise.all(k.map(idb.get)); return recs.map(r => ({ id:r.id, strokes:(r.strokes || []).length, image:r.image ? r.image.size : 0 })); },
   open:i => openBig(i),
   past:async i => { const c = await pastCanvas(i, undefined); return c && c.toDataURL('image/png'); },
   get kept(){ return G.sheets.map(sh => [sh.strokes.length, !!sh.thumb, !!sh.kept]); },
   get idbFailed(){ return idbFailed; },
-  exports:async () => { const out = {}; for(const [label, make] of KEEPS){ const b = await make(); out[label] = b ? b.size : 0; } return out; },
+  exports:async () => { const out = {}; for(const [label, make] of KEEPS){ const a = performance.now(), b = await make(); out[label] = b ? [b.size, Math.round(performance.now() - a)] : 0; } return { XN, glMax, out, allMissing, allTotal }; },
+  keepAs:k => keepAs(k),
+  get unkept(){ return unkept; },
   exportURL:async k => { const b = await KEEPS[k][1](); return await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); }); },
   ghost:() => ({ dir:ghostDir.map(v => +v.toFixed(3)), amt:+ghostAmt.toFixed(3), fade:+ghostFade.toFixed(3) }),
   resistAt:(u, v) => rctx.getImageData(Math.floor(u * DT), Math.floor(v * DT), 1, 1).data[0] / 255,
