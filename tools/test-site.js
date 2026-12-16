@@ -41,6 +41,8 @@ const read = file => fs.readFileSync(path.join(ROOT, file), 'utf8');
   for(const old of ['/bio', '/contact']) assert.equal(resolvePage(new URL(old, 'https://ahnjaeyoung.com')).path, '/info');
   for(const match of html.matchAll(/href="(\/[^"\s]*)"/g)){
     const url = new URL(match[1].replace(/&amp;/g, '&'), 'https://ahnjaeyoung.com');
+    // Lab experiments are standalone pages outside the router
+    if(/^\/lab\/[\w-]+\/$/.test(url.pathname)){ assert.ok(fs.existsSync(path.join(ROOT, url.pathname, 'index.html')), `Missing lab page ${url}`); continue; }
     const route = resolvePage(url);
     assert.ok(route, `Unknown local link ${url}`);
     if(route.anchor) assert.ok(html.includes(`id="${route.anchor}"`), `Missing anchor ${url}`);

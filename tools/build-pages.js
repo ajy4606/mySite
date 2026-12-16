@@ -28,7 +28,7 @@ const esc = value => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replac
   function render(route){
     const page = PAGES[route];
     const row = source.match(new RegExp(`<a\\b[^>]*data-work="v-${page.work}"[^>]*>`));
-    const image = row?.[0].match(/data-peek="([^"]+)"/)?.[1];
+    const image = page.image || row?.[0].match(/data-peek="([^"]+)"/)?.[1];
     if(!image) throw new Error(`Missing share image: ${route}`);
     const url = DOMAIN + canonicalPath(route);
     const shareImage = new URL(image, DOMAIN + '/').href;

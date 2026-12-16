@@ -4,7 +4,7 @@
 
 /* Bump this query whenever stack.js changes — assets are served with a
    one-hour cache and browsers will otherwise keep the old module. */
-import { PAGES, canonicalPath, resolvePage, pageSchema } from './pages.mjs?v=20261207';
+import { PAGES, canonicalPath, resolvePage, pageSchema } from './pages.mjs?v=20261216';
 
 const $  = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -110,6 +110,7 @@ const ROUTES = {
   '/texts':               'v-texts',
   '/text-sajinbipyeong':  'v-text-sajinbipyeong',
   '/text-midorepreface':  'v-text-midorepreface',
+  '/lab':                 'v-lab',
   '/info':                'v-info',
   '/bio':                 'v-info',        // legacy
   '/contact':             'v-info'         // legacy
@@ -119,6 +120,7 @@ const NAV_FOR = {
   'v-hwanggok-colorized':'#/', 'v-hwanggok':'#/',
   'v-installation':'#/installation',
   'v-texts':'#/texts', 'v-text-sajinbipyeong':'#/texts', 'v-text-midorepreface':'#/texts',
+  'v-lab':'#/lab',
   'v-info':'#/info'
 };
 
@@ -129,7 +131,7 @@ let heroProgress = () => {};
 
 function ensureHero(){
   if(!heroPromise){
-    heroPromise = import('./gl/stack.js?v=20261207').then(({ createStack }) => {
+    heroPromise = import('./gl/stack.js?v=20261216').then(({ createStack }) => {
       stack = initHero(createStack, heroProgress);
       if(currentView !== 'v-home') stack?.pause();
       return stack;
@@ -174,7 +176,7 @@ function updatePageMeta(path){
   $('meta[property="og:title"]').content = page.title;
   $('meta[name="description"]').content = page.description;
   $('meta[property="og:description"]').content = page.description;
-  const image = $(`#idx-list [data-work="v-${page.work}"]`)?.dataset.peek;
+  const image = page.image || $(`#idx-list [data-work="v-${page.work}"]`)?.dataset.peek;
   if(image){
     const shareImage = new URL(image, 'https://ahnjaeyoung.com/').href;
     $('meta[property="og:image"]').content = shareImage;
@@ -468,7 +470,7 @@ async function openViewer(el){
   let v = null;
   el.setAttribute('aria-busy', 'true');
   try{
-    viewerPromise ||= import('./gl/delaminate.js?v=20261207');
+    viewerPromise ||= import('./gl/delaminate.js?v=20261216');
     v = (await viewerPromise).viewer();
   }catch(error){ console.error('[viewer]', error); viewerPromise = null; }
   finally{ el.removeAttribute('aria-busy'); }

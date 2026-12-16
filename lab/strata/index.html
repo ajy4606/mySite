@@ -58,13 +58,15 @@ select,input,textarea{-webkit-user-select:auto; user-select:auto}
 .bar{opacity:.32; transition:opacity .6s}
 .bar:hover,.bar:focus-within,body:has(#logp:not([hidden])) .bar,body:has(#pickp:not([hidden])) .bar{opacity:1}
 body.quiet .bar{opacity:0}
-body.quiet .bar button{pointer-events:none}
+body.quiet .bar button,body.quiet .bar a{pointer-events:none}
+.bar a{pointer-events:auto; color:inherit; text-decoration:none; padding:8px 0}
+.bar a:hover,.bar a:focus-visible{color:var(--ink)}
 @media (hover:none){.bar:hover{opacity:.32}}
 .bar .sp{flex:1}
 .bar > *{white-space:nowrap}
 .bar #era{min-width:0; overflow:hidden; text-overflow:ellipsis; flex-shrink:1}
 .bar button{flex-shrink:0}
-@media (max-width:420px){.bar.street > span:first-child{display:none}}   /* on a phone, once there is a lamp to name, the name of the piece makes room */
+@media (max-width:420px){.bar.street > #home{display:none}}   /* on a phone, once there is a lamp to name, the name of the piece makes room */
 @media (max-width:400px){.bar{gap:9px; letter-spacing:.04em}}
 .bar button{pointer-events:auto; font:inherit; letter-spacing:inherit; text-transform:inherit; color:var(--ink-2); background:none; border:0; padding:8px 0; cursor:pointer}
 #keep{touch-action:none;-webkit-touch-callout:none;user-select:none}
@@ -119,7 +121,7 @@ body.quiet .bar button{pointer-events:none}
 <div class="grain" id="grain" aria-hidden="true"></div>
 <div id="cue" hidden aria-hidden="true"></div>
 <header class="bar" id="bar">
-  <span>Strata</span><span id="era"></span>
+  <a href="/lab/" id="home">Strata</a><span id="era"></span>
   <span class="sp"></span>
   <button type="button" id="pickb" aria-expanded="false" aria-controls="pickp"></button>
   <button type="button" id="logb" aria-expanded="false" aria-controls="logp"></button>
