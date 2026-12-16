@@ -1120,6 +1120,10 @@ h1[tabindex="-1"]:focus{outline:none}
   .txt-row{grid-template-columns:34px minmax(0,1fr) 20px}
   .txt-row img{display:none}
   .txt-row > div:nth-of-type(1){grid-column:2}
+  /* Lab pieces are told apart by how they look: the picture stays on a phone, above the words */
+  #v-lab .txt-row img{display:block;grid-column:2;grid-row:1;width:100%;max-width:420px;aspect-ratio:4/3;height:auto;object-fit:cover}
+  #v-lab .txt-row > div{grid-row:2}
+  #v-lab .txt-row .n,#v-lab .txt-row .arw{grid-row:1}
   .pager{grid-template-columns:1fr}
   .pager a + a{border-left:0;border-top:1px solid var(--line);padding-left:0;align-items:flex-start;text-align:left}
   .dlm-stages{grid-template-columns:repeat(2,1fr)}

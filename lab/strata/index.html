@@ -66,7 +66,8 @@ body.quiet .bar button,body.quiet .bar a{pointer-events:none}
 .bar > *{white-space:nowrap}
 .bar #era{min-width:0; overflow:hidden; text-overflow:ellipsis; flex-shrink:1}
 .bar button{flex-shrink:0}
-@media (max-width:420px){.bar.street > #home{display:none}}   /* on a phone, once there is a lamp to name, the name of the piece makes room */
+.bar #home .bk{display:none}
+@media (max-width:420px){.bar.street #home .bk{display:inline} .bar.street #home .nm{position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%)}}   /* on a phone, once there is a lamp to name, the name of the piece shrinks to the way back to Lab */   /* on a phone, once there is a lamp to name, the name of the piece makes room */
 @media (max-width:400px){.bar{gap:9px; letter-spacing:.04em}}
 .bar button{pointer-events:auto; font:inherit; letter-spacing:inherit; text-transform:inherit; color:var(--ink-2); background:none; border:0; padding:8px 0; cursor:pointer}
 #keep{touch-action:none;-webkit-touch-callout:none;user-select:none}
@@ -121,7 +122,7 @@ body.quiet .bar button,body.quiet .bar a{pointer-events:none}
 <div class="grain" id="grain" aria-hidden="true"></div>
 <div id="cue" hidden aria-hidden="true"></div>
 <header class="bar" id="bar">
-  <a href="/lab/" id="home">Strata</a><span id="era"></span>
+  <a href="/lab/" id="home"><span class="bk" aria-hidden="true">← </span><span class="nm">Strata</span></a><span id="era"></span>
   <span class="sp"></span>
   <button type="button" id="pickb" aria-expanded="false" aria-controls="pickp"></button>
   <button type="button" id="logb" aria-expanded="false" aria-controls="logp"></button>
@@ -1499,7 +1500,7 @@ function driftView(dt){
   if(handNow && !TR.on){ VD.az = VD.el = 0; VD.z = 1; return; }   // what has turned so far is the hand's now
   const a = 1 - Math.exp(-dt * rate);
   const naz = VD.az + (az - VD.az) * a, nel = VD.el + (el - VD.el) * a, nz = VD.z + (z - VD.z) * a;
-  ORB.az += naz - VD.az; ORB.el = clamp(ORB.el + nel - VD.el, .12, 1.35);
+  ORB.az += naz - VD.az; ORB.el = clamp(ORB.el + nel - VD.el, .05, 1.35);   // as low as a hand can take it, or a low viewpoint is out of reach
   if(Math.abs(nz - VD.z) > 1e-5) setZoom(ORB.zoom * nz / VD.z);
   VD.az = naz; VD.el = nel; VD.z = nz;
 }
@@ -1861,7 +1862,7 @@ function showCue(kind, message, button, duration = 6000){
 function announce(){
   // shown enough: from now on it will leave, whatever happens to its coat. It holds still a while, new dust
   // falls straight through it, and there is time to choose a last view, or keep a picture
-  ready = 8; U.uFlash.value = .35; bell(); say(T.ready, 6);
+  ready = 8; U.uFlash.value = .35; bell(); say(T.ready, 6); warmNext();
   if(everTouched && curEra === 0 && F.type === 'tree' && !S.shots?.[0]) showCue('keep', T.ready, $('keep'), 8000);
 }
 function leave(){
@@ -1892,9 +1893,30 @@ function leave(){
     TR.pending = S.places[S.at - 1] && Math.random() < .25 ? -1 : 1;
   $('logb').classList.add('new');   // what it was is told only in the record
 }
+// What comes next is settled when the present thing is shown enough to leave, so its surface can be made
+// during the farewell instead of in the moment it arrives.
+function planNext(){ return S.plan ||= { seed:(Math.random() * 2 ** 31) | 0, r:Math.random(), pick:pickType(S.eras) }; }
+function nextKind(){
+  const P = S.eras[S.eras.length - 1], n = S.eras.length, r = planNext().r;
+  if(S.pick) return S.pick;
+  if(P.type === 'bench') return 'bag';
+  if(P.type === 'camera') return 'tripod';
+  if(P.staged === 1) return SECOND[S.theme || 'room'] || 'sitter';
+  if((S.at === 0 && n === 2) || ((n > 4 || S.at !== 0) && n > 1 && r < .2 && P.type !== 'frag')) return 'frag';
+  return S.plan.pick;
+}
+let warmTimer = 0;
+function warmNext(){
+  clearTimeout(warmTimer);
+  warmTimer = setTimeout(() => {
+    const k = nextKind();
+    if(k && k !== 'frag' && k !== 'self' && SHAPES[k] && !MESHES.has(k)) MESHES.set(k, meshThing(SHAPES[k]()));
+  }, 1600);
+}
 function nextEra(){
   if(exposure) finishExposure();
-  const P = S.eras[S.eras.length - 1], seed = (Math.random() * 2 ** 31) | 0, n = S.eras.length, r = Math.random();
+  const plan = planNext(); delete S.plan;
+  const P = S.eras[S.eras.length - 1], seed = plan.seed, n = S.eras.length, r = plan.r;
   // after the pair: one seen whole from one place only, then one that moves; later, now and then, either again
   // The first circle is a small turn from the entry view. Later ones range farther afield.
   const frag = () => {
@@ -1908,8 +1930,8 @@ function nextEra(){
     : follow ? { type:follow, seed, x:F.x, z:F.z, rot:F.rot, s:F.s }
     : P.staged === 1 ? { type:SECOND[S.theme || 'room'] || 'sitter', x:P.x, z:P.z, rot:P.rot, s:P.s, staged:2, seed }
     : (S.at === 0 && n === 2) || ((n > 4 || S.at !== 0) && n > 1 && r < .2 && P.type !== 'frag') ? frag()
-    : (S.at === 0 && n === 3) || ((n > 4 || S.at !== 0) && r < .45 && !P.moving) ? { type:pickType(S.eras), seed, moving:1 }
-    : { type:pickType(S.eras), seed });
+    : (S.at === 0 && n === 3) || ((n > 4 || S.at !== 0) && r < .45 && !P.moving) ? { type:plan.pick, seed, moving:1 }
+    : { type:plan.pick, seed });
   const incoming = S.eras[n];
   if(P.type === 'tree' && incoming.type === 'snowman' && incoming.staged === 2){
     // Place the shoulder beside the surviving branch that the visitor coated.
@@ -2480,7 +2502,7 @@ for(const [id,dir] of [['prevlamp',-1],['nextlamp',1]]){
   });
 }
 function choose(t){
-  S.pick = t; S.theme = pickTheme;
+  S.pick = t; S.theme = pickTheme; if(ready > 0 || leaving > 0) warmNext();
   TR.pending = 0;
   // what is in the room now leaves at once; if it is already going, the chosen one simply comes next
   if(TR.look >= 0){

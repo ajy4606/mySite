@@ -63,7 +63,8 @@ body.writing .bar,body.writing .tools{opacity:.12}
 .bar button:disabled{color:var(--ink-3); opacity:.5; cursor:default}
 .bar button:focus-visible,.bar a:focus-visible,.tools button:focus-visible{outline:1px solid var(--line); outline-offset:2px}
 #no{color:var(--ink-2); font-variant-numeric:tabular-nums}
-@media (max-width:400px){.bar{gap:11px; letter-spacing:.04em} #home{display:none}}
+#home .bk{display:none}
+@media (max-width:400px){.bar{gap:11px; letter-spacing:.04em} #home .bk{display:inline} #home .nm{position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%)}}   /* on a phone the name shrinks to the way back to Lab */
 
 .tools{position:fixed; z-index:2; left:50%; bottom:max(18px, env(safe-area-inset-bottom)); transform:translateX(-50%); display:flex;
   font-family:var(--mono); font-size:var(--t-label); letter-spacing:.08em; text-transform:uppercase; opacity:.55; transition:opacity .6s}
@@ -82,6 +83,8 @@ body.writing .bar,body.writing .tools{opacity:.12}
 #sheetsp .when{font-family:var(--mono); font-size:var(--t-label); letter-spacing:.06em; color:var(--ink-3); text-transform:uppercase}
 #sheetsp .ln{margin:4px 0 0; font-family:var(--serif); font-size:15px; line-height:1.6; color:var(--ink-2)}
 #sheetsp .ln .un{filter:blur(3.5px); opacity:.45}
+#sheetsp #storeNote{margin:0 0 14px; font-size:13px; line-height:1.5; color:#ffc993}
+#sheetsb.unsaved::after{content:" !"; color:#ffc993}
 .sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); clip-path:inset(50%); white-space:nowrap}
 .fail{position:fixed; inset:0; display:grid; place-items:center; padding:24px; text-align:center; color:var(--ink-2); font-size:14px}
 </style>
@@ -92,16 +95,16 @@ body.writing .bar,body.writing .tools{opacity:.12}
 <div class="lens" aria-hidden="true"></div>
 <div id="ring" hidden aria-hidden="true"></div>
 <header class="bar" id="bar">
-  <a href="/lab/" id="home">Palimpsest</a><span id="no"></span>
+  <a href="/lab/" id="home"><span class="bk" aria-hidden="true">← </span><span class="nm">Palimpsest</span></a><span id="no"></span>
   <span class="sp"></span>
-  <button type="button" id="turnb">Turn</button>
-  <button type="button" id="sheetsb" aria-expanded="false" aria-controls="sheetsp">Sheets</button>
+  <button type="button" id="turnb" disabled>Turn</button>
+  <button type="button" id="sheetsb" aria-expanded="false" aria-controls="sheetsp" disabled>Sheets</button>
   <button type="button" id="snd" aria-pressed="false">○ Sound</button>
 </header>
 <div class="tools" role="group" aria-label="Tool">
   <button type="button" id="t-w" aria-pressed="false">Write</button><button type="button" id="t-s" aria-pressed="true">Scrape</button>
 </div>
-<section id="sheetsp" hidden><h2>Sheets</h2><ol id="sheetsl"></ol></section>
+<section id="sheetsp" hidden><h2>Sheets</h2><p id="storeNote" role="status" hidden>Not saved. This browser is not keeping the sheets (storage is full or blocked); what you do now lasts only while the page is open.</p><ol id="sheetsl"></ol></section>
 <p id="say" class="sr" aria-live="polite"></p>
 
 <script>
@@ -120,7 +123,8 @@ const R = {
   thumbs:160       // and only this many pictures
 };
 const KEY = 'palimpsest:v2', OLD_KEY = 'palimpsest-solo:v1';
-const KO = (navigator.language || 'ko').toLowerCase().startsWith('ko');
+// the language chosen on the site, as in Strata; Korean unless English was chosen
+const KO = (() => { try { const l = localStorage.getItem('ajy-lang-v2'); if(l === 'en' || l === 'ko') return l === 'ko'; } catch {} return true; })();
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -247,7 +251,7 @@ function pointsOf(st){
 
 /* ---------- kept in this browser ---------- */
 /* G = { v:2, seen, tool, sheets:[{ t, seed, lay, strokes:[{ k:'w'|'s', p, d?, w? }], found?, thumb? }] } */
-let G = null, memoryOnly = false;
+let G = null, unsaved = false;
 function newSheet(){ const seed = newSeed(), r = rng(seed); return { t:Date.now(), seed, lay:layoutLine(makeLine(r), r), strokes:[] }; }
 function load(){
   try { const s = JSON.parse(localStorage.getItem(KEY)); if(s && s.v === 2 && Array.isArray(s.sheets) && s.sheets.length) return s; } catch {}
@@ -263,22 +267,31 @@ function load(){
   return null;
 }
 function save(){
-  if(memoryOnly) return;
+  if(!G) return;
   G.seen = Date.now();
-  try { localStorage.setItem(KEY, JSON.stringify(G)); } catch { memoryOnly = true; }
+  let ok = false;
+  for(let k = 0; k < 2 && !ok; k++){
+    try { localStorage.setItem(KEY, JSON.stringify(G)); ok = true; }
+    catch { if(k === 0) shed(); }                // full: the oldest pictures go first, the sheets themselves stay
+  }
+  if(ok !== !unsaved){ unsaved = !ok; $('sheetsb').classList.toggle('unsaved', unsaved); $('storeNote').hidden = !unsaved; }
+}
+function shed(){
+  const withThumb = G.sheets.slice(0, -R.keepFull).filter(sh => sh.thumb);
+  withThumb.slice(0, Math.ceil(withThumb.length / 2)).forEach(sh => delete sh.thumb);
 }
 const cur = () => G.sheets[G.sheets.length - 1];
 
 /* ---------- the canvases the sheet is built on ---------- */
 const DPR = Math.min(devicePixelRatio || 1, 2);
-const TEX = Math.max(innerWidth, innerHeight) * DPR > 1100 ? 2048 : 1024;   // the whole sheet
+const PX = Math.max(innerWidth, innerHeight) * DPR, TEX = PX > 2000 ? 2048 : PX > 1100 ? 1536 : 1024;   // the whole sheet: a phone gets 1536
 const DT = 512;                                                              // how deep it has been scraped, which is soft anyway
 const mk = (n, opts) => { const c = document.createElement('canvas'); c.width = c.height = n; return [c, c.getContext('2d', opts)]; };
 const [inkC, ictx] = mk(TEX, { willReadFrequently:true });    // your writing on this sheet: white, on nothing
 const [depC, dctx] = mk(DT, { willReadFrequently:true });     // how deep: grey, on black, added up
 const [maskC, mctx] = mk(DT);                                 // the scrape being made now, before it is added
-const LAY = [mk(TEX), mk(TEX), mk(TEX)];                      // under it: the old line, the sheet before (from behind), the one before that
-const [workC, wctx] = mk(TEX);
+const LAY = [mk(0), mk(0), mk(0)];                            // under it: the old line, the sheet before (from behind), the one before that;
+const [workC, wctx] = mk(0);                                  // these hold pictures only while a sheet is built, then give their memory back
 const black = x => { x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1; x.fillStyle = '#000'; x.fillRect(0, 0, x.canvas.width, x.canvas.height); };
 
 function drawLine(x, lay, S, alpha, mirror){
@@ -331,6 +344,7 @@ function replayDepth(st){
 function sheetFace(i, x, mirror){
   const sh = G.sheets[i];
   if(!sh) return;
+  if(workC.width !== TEX) workC.width = workC.height = TEX;
   drawLine(x, sh.lay, TEX, .7, mirror);
   if(!sh.strokes.length) return;
   wctx.clearRect(0, 0, TEX, TEX);
@@ -338,17 +352,27 @@ function sheetFace(i, x, mirror){
   x.save(); if(mirror){ x.translate(TEX, 0); x.scale(-1, 1); }
   x.drawImage(workC, 0, 0); x.restore();
 }
+function faceThumb(sh){
+  const n = 128, [a, ax] = mk(n), [b, bx] = mk(n);
+  for(const st of sh.strokes) inkStroke(ax, st, n);
+  drawLine(bx, sh.lay, n, .75, false);
+  bx.globalCompositeOperation = 'source-atop'; bx.fillStyle = 'rgba(205,165,120,.95)'; bx.fillRect(0, 0, n, n);   // the old line in its brown ink
+  bx.globalCompositeOperation = 'destination-over'; bx.fillStyle = '#100f0e'; bx.fillRect(0, 0, n, n);
+  bx.globalCompositeOperation = 'source-over'; bx.drawImage(a, 0, 0);
+  try { return b.toDataURL('image/jpeg', .72); } catch { return null; }
+}
 /* Everything for the sheet on top, built from what was kept: done once a sheet,
    never per stroke. */
 function buildSheet(){
   const i = G.sheets.length - 1, sh = cur();
   ictx.clearRect(0, 0, TEX, TEX); black(dctx); black(mctx);
   for(const st of sh.strokes){ inkStroke(ictx, st, TEX); if(st.k === 's') replayDepth(st); }
-  LAY.forEach(([, x]) => black(x));
+  LAY.forEach(([c, x]) => { c.width = c.height = TEX; black(x); });
   drawLine(LAY[0][1], sh.lay, TEX, 1, false);
   sheetFace(i - 1, LAY[1][1], true);     // the sheet before, from behind
   sheetFace(i - 2, LAY[2][1], false);    // and the one before that, turned twice
   if(gl){ for(let k = 0; k < 3; k++) upload(T.lay[k], LAY[k][0], true); upload(T.ink, inkC); upload(T.dep, depC); upload(T.mask, maskC); }
+  for(const [c] of [...LAY, [workC]]) c.width = c.height = 0;
   dirty = true;
 }
 
@@ -445,7 +469,7 @@ function render(){
 }
 
 /* ---------- writing and scraping ---------- */
-let tool = 's', active = null, stroke = null, lastT = 0, inkDirty = null, depthDirty = false, busy = false;
+let tool = 's', active = null, stroke = null, lastT = 0, inkDirty = null, depthDirty = false, busy = true;   // nothing takes a hand until the sheet is ready
 const ring = $('ring');
 function setTool(k){
   tool = k; G && (G.tool = k);
@@ -471,12 +495,15 @@ function addPoint(e){
     inkDirty = grow(grow(inkDirty, q[0] * TEX, q[1] * TEX, 8), x * TEX, y * TEX, 8);
   }else{
     const p = [x, y]; stroke.pts.push(p);
-    maskSeg(q, p, stroke.w);
-    ictx.globalCompositeOperation = 'destination-out'; ictx.lineCap = 'round'; ictx.lineWidth = stroke.w * TEX * .85;
-    ictx.beginPath(); ictx.moveTo(q[0] * TEX, q[1] * TEX); ictx.lineTo(x * TEX, y * TEX); ictx.stroke(); ictx.globalCompositeOperation = 'source-over';
-    const pad = stroke.w * TEX; inkDirty = grow(grow(inkDirty, q[0] * TEX, q[1] * TEX, pad), x * TEX, y * TEX, pad);
-    depthDirty = true;
+    scrapeSeg(q, p, stroke.w);
   }
+}
+function scrapeSeg(q, p, w){
+  maskSeg(q, p, w);
+  ictx.globalCompositeOperation = 'destination-out'; ictx.lineCap = 'round'; ictx.strokeStyle = '#000'; ictx.lineWidth = w * TEX * .85;
+  ictx.beginPath(); ictx.moveTo(q[0] * TEX, q[1] * TEX); ictx.lineTo(p[0] * TEX + (q === p ? .1 : 0), p[1] * TEX); ictx.stroke(); ictx.globalCompositeOperation = 'source-over';
+  const pad = w * TEX; inkDirty = grow(grow(inkDirty, q[0] * TEX, q[1] * TEX, pad), p[0] * TEX, p[1] * TEX, pad);
+  depthDirty = true;
 }
 stage.addEventListener('pointerdown', e => {
   if(e.button > 0 || busy || !G) return;
@@ -485,7 +512,7 @@ stage.addEventListener('pointerdown', e => {
   active = e.pointerId; stage.setPointerCapture(e.pointerId); stage.focus({ preventScroll:true });
   const [x, y] = toSheet(e); lastT = e.timeStamp;
   stroke = tool === 'w' ? { k:'w', pts:[[x, y, R.pen]] } : { k:'s', w:scrapeW(), pts:[[x, y]] };
-  if(stroke.k === 's'){ maskSeg(stroke.pts[0], stroke.pts[0], stroke.w); depthDirty = true; }
+  if(stroke.k === 's') scrapeSeg(stroke.pts[0], stroke.pts[0], stroke.w);
   document.body.classList.add('writing');
   sound.wake();
 });
@@ -493,16 +520,15 @@ stage.addEventListener('pointermove', e => {
   if(tool === 's' && e.pointerType !== 'touch'){ ring.hidden = false; ring.style.left = e.clientX + 'px'; ring.style.top = e.clientY + 'px'; }
   if(e.pointerId !== active || !stroke) return;
   for(const ev of (e.getCoalescedEvents ? e.getCoalescedEvents() : [e])) addPoint(ev);
-  if(stroke.pts.length > 900) endStroke();
+  if(stroke.pts.length > 900){ const last = stroke.pts[stroke.pts.length - 1], k = stroke.k, w = stroke.w; endStroke(true); stroke = k === 'w' ? { k, pts:[last.slice()] } : { k, w, pts:[last.slice()] }; }
 });
 stage.addEventListener('pointerleave', e => { if(e.pointerType !== 'touch') ring.hidden = true; });
 const up = e => { if(e.pointerId === active) endStroke(); };
 stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
 stage.addEventListener('contextmenu', e => e.preventDefault());
-function endStroke(){
-  const st = stroke; stroke = null; active = null;
-  document.body.classList.remove('writing');
-  sound.move(null, 0);
+function endStroke(going){
+  const st = stroke; stroke = null;
+  if(!going){ active = null; document.body.classList.remove('writing'); sound.move(null, 0); }
   if(!st) return;
   if(st.k === 'w' && st.pts.length === 1){ ictx.fillStyle = '#fff'; ictx.beginPath(); ictx.arc(st.pts[0][0] * TEX, st.pts[0][1] * TEX, R.pen * TEX * .6, 0, 6.283); ictx.fill(); inkDirty = grow(inkDirty, st.pts[0][0] * TEX, st.pts[0][1] * TEX, 6); }
   if(st.k === 's') addMask();
@@ -539,12 +565,14 @@ function thumbOf(){
 function prune(){
   const n = G.sheets.length;
   G.sheets.forEach((sh, i) => {
-    if(i < n - R.keepFull && sh.strokes.length){ sh.strokes = []; sh.bare = true; }
+    if(i < n - R.keepFull && sh.strokes.length){ if(!sh.thumb) sh.thumb = faceThumb(sh); sh.strokes = []; sh.bare = true; }   // never let a sheet go without a picture of it
     if(i < n - R.thumbs) delete sh.thumb;
   });
 }
-function turn(animate){
-  if(busy || !cur().strokes.length) return;
+function turn(animate, force){
+  if(!G || (busy && !force)) return;
+  if(stroke) endStroke();              // a stroke under way is kept on the sheet it was made on, then the sheet turns
+  if(!cur().strokes.length){ busy = false; place(); return; }
   busy = true;
   const sh = cur();
   sh.found = foundIn(sh, depthNow());
@@ -564,7 +592,7 @@ function turn(animate){
     flip.style.transition = 'transform 1.15s cubic-bezier(.5,.05,.4,1), opacity 1.15s ease-in';
     flip.style.transform = 'perspective(1800px) rotateY(-96deg)';
     flip.style.opacity = '.0';
-    setTimeout(() => { flip.hidden = true; busy = false; }, 1200);
+    setTimeout(() => { flip.hidden = true; busy = false; place(); }, 1200);
   } else busy = false;
   place();
 }
@@ -573,6 +601,7 @@ $('turnb').addEventListener('click', () => turn(true));
 /* ---------- the sheets that have turned, and the words found on them ---------- */
 const sheetsp = $('sheetsp'), sheetsb = $('sheetsb');
 function openSheets(){
+  if(!G) return;
   const ol = $('sheetsl'); ol.textContent = '';
   const last = G.sheets.length - 1, liveFound = foundIn(cur(), depthNow());
   G.sheets.forEach((sh, i) => {
@@ -606,6 +635,7 @@ function place(){
   if(!G) return;
   $('no').textContent = `Sheet ${String(G.sheets.length).padStart(2, '0')}`;
   $('turnb').disabled = !cur().strokes.length || busy;
+  $('sheetsb').disabled = false;
 }
 
 /* ---------- sound: the scrape of a blade, the scratch of a pen, a page ---------- */
@@ -666,11 +696,14 @@ async function start(){
   const had = load();
   G = had || { v:2, seen:Date.now(), tool:'s', sheets:[newSheet()] };
   setTool(G.tool || 's');
+  G.sheets.slice(0, -1).forEach(sh => { if(!sh.thumb && !sh.bare) sh.thumb = faceThumb(sh); });   // sheets from the first version get their picture now
   buildSheet();
   layout(); place();
-  if(!had) save();
-  /* back after a while: the sheet that was being worked on has been turned over, and lies under a fresh one */
-  if(had && Date.now() - (had.seen || 0) > R.away && cur().strokes.length) setTimeout(() => turn(true), 700);
+  /* back after a while: the sheet that was being worked on has been turned over, and lies under a fresh one.
+     It turns before the page takes a hand, so nothing written can land on the wrong sheet. */
+  if(had && Date.now() - (had.seen || 0) > R.away && cur().strokes.length){ render(); turn(true, true); }
+  else busy = false;
+  save(); place();
 }
 if(!gl){
   const p = document.createElement('p'); p.className = 'fail'; p.textContent = 'This browser cannot show the sheet (WebGL 2 is needed).'; document.body.appendChild(p);
@@ -686,7 +719,8 @@ if(!gl){
 
 /* ---------- test hook ---------- */
 window.__pal = {
-  get state(){ return G ? { sheets:G.sheets.length, strokes:cur().strokes.length, tool, busy, found:foundIn(cur(), depthNow()).filter(Boolean).length, words:wordsOf(cur().lay).length, line:cur().lay.lines.join(' '), memoryOnly } : null; },
+  get state(){ return G ? { sheets:G.sheets.length, strokes:cur().strokes.length, tool, busy, found:foundIn(cur(), depthNow()).filter(Boolean).length, words:wordsOf(cur().lay).length, line:cur().lay.lines.join(' '), unsaved, thumbs:G.sheets.filter(s => s.thumb).length } : null; },
+  inkAt:(u, v) => ictx.getImageData(Math.floor(u * TEX), Math.floor(v * TEX), 1, 1).data[3],
   words:() => wordsOf(cur().lay),
   toScreen:(u, v) => [OX + u * SQ, OY + v * SQ],
   turn:() => turn(false),
