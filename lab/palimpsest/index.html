@@ -945,11 +945,14 @@ void main(){
   /* fresh ground laid over it all: a thin coat lets what is under it through, a second hides it. Smoother and
      paler than the old skin, brushed the way the hand went, and its edge stands a little proud */
   float dried = 1. - exp(-uOwn / 10.);               // over days the ground dries, and draws back from its thin edges
-  float co = smoothstep(.04 + .28 * dried, 1.1, Ce);
+  /* ground is laid, not smudged: it stops at a painted edge (a little ragged, drawing in as it dries); one coat
+     still lets the writing through, a second hides it */
+  float edge = .24 + .16 * dried + (fbm(uv * 55. + 3.) - .5) * .16;
+  float co = smoothstep(edge, edge + .06, Ce) * mix(.6, 1., smoothstep(.55, 1.1, Ce));
   if(co > 0.){
     float thick = clamp(Ce / 2., 0., 1.);
     float br = pow(vn(vec2(across * 170., along * 6.)), 1.5) * .6 + vn(uv * 90. + 5.) * .25 + pow(vn(vec2(across * 900., along * 3.)), 3.) * .35;   // the brush's marks and its bristles, the way the hand went
-    vec3 gc = (vec3(.102, .094, .082) * (.9 + .14 * g) * (.78 + .44 * br) * (.93 + .14 * thick) + fib * .003 * (1. - thick)) * PW * stain;
+    vec3 gc = (vec3(.112, .103, .090) * (.9 + .14 * g) * (.78 + .44 * br) * (.93 + .14 * thick) + fib * .003 * (1. - thick)) * PW * stain;
     float craze = (1. - smoothstep(0., .022, abs(fbm(uv * 42. + 13.) - .5))) * smoothstep(.6, 1.7, Ce) * dried;   // a thick coat crazes
     float lift = smoothstep(.12, .45, Ce) * (1. - smoothstep(.55, .95, Ce)) * (step(.7, vn(uv * 320. + 2.)) + (1. - smoothstep(0., .03, abs(vn(uv * 120. + 6.) - .5))) * .8);   // thin, scraped back: it flakes and splits
     gc *= (1. - .38 * craze) * (1. - .3 * lift);
