@@ -11,17 +11,18 @@
 /* ============================================================
    Palimpsest — played alone, kept in this browser
    ------------------------------------------------------------
-   A sheet of old vellum, written over three times before you came:
-   three passages, one hand over another, in the same lines. The top
-   one reads. Scraping wears through it, and where a word goes the
-   word under it comes up in its place, so the passage you read is
-   made of all three at once, a sentence no one wrote. Covering lays
+   A sheet of old vellum, written over many times before you came:
+   up to twenty passages, one hand over another, in the same place. The
+   top one reads. Scraping wears through it a layer at a time, and where
+   a word goes the word under it comes up in its place, so the passage
+   you read is made of several at once, a sentence no one wrote. Under
+   the last of them lies the bare skin. Covering lays
    fresh ground over the skin: one coat lets the writing show through,
    a second hides it, and a scrape takes the ground off before it
    reaches the skin. There is no writing of your own: only taking
    away and hiding. Nothing is counted and nothing is won. A sheet
    turns when you turn it, or by itself when you have been away, and
-   the next lies over it, its own three passages the next in line.
+   the next lies over it, its own passages the next in line.
 
    The passages come from texts long in the public domain: Thomas
    De Quincey on the palimpsest of the brain and the inscriptions no
@@ -131,7 +132,7 @@ body:not(.begun) .tools{opacity:.9}
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 </head>
 <body>
-<div id="stage" tabindex="0" role="img" aria-label="A sheet of old vellum, written over three times. Drag to scrape it down, or to cover it with fresh ground."></div>
+<div id="stage" tabindex="0" role="img" aria-label="A sheet of old vellum, written over many times. Drag to scrape it down, or to cover it with fresh ground."></div>
 <div class="lens" aria-hidden="true"></div>
 <div id="ring" hidden aria-hidden="true"></div>
 <header class="bar" id="bar">
@@ -156,7 +157,8 @@ body:not(.begun) .tools{opacity:.9}
 /* ---------- the rules, in one place ---------- */
 const R = {
   pass:0.64,       // how deep one scrape goes at full bite where the skin gives most, in layers: on an average skin two unhurried passes take a layer off
-  maxD:3,          // under the old line lie the sheet before, and the one before that
+  strata:20,       // how many passages a sheet is laid with, one over another: under the last, the bare skin
+  DS:20,           // the deepest a scrape can go, in layers (depth is kept to 1/3000 of a layer)
   scrape:0.06,     // a scrape is this wide, as a share of the shorter side of the window
   pen:0.0021,      // a written line is about this wide, as a share of the sheet
   found:0.5,       // a word counts as found once this much of it has come up
@@ -183,7 +185,7 @@ const newSeed = () => (Math.random() * 2 ** 31) | 0;
    From works long in the public domain: Thomas De Quincey on the palimpsest of the mind, and on the inscriptions no veil can efface (Confessions of an English Opium-Eater,
    1821; Suspiria de Profundis, 1845), and Sir Thomas Browne on oblivion and memory (Hydriotaphia, Urne-Buriall,
    1658, ch. V), whom W. G. Sebald follows at length in The Rings of Saturn. English as printed, spelling modernised; the Korean is translated for this work.
-   Each sheet lays three in a row, top to bottom; the second of them lies on top of the next sheet. */
+   Each sheet lays them in a row, top to bottom, as many as fit; the second of them lies on top of the next sheet. */
 const FRAGS = [
   ['What else than a natural and mighty palimpsest is the human brain?', '인간의 뇌란, 자연이 빚은 거대한 팔림세스트가 아니고 무엇이겠는가?'],
   ['Such a palimpsest is my brain; such a palimpsest, O reader! is yours.', '나의 뇌가 그런 팔림세스트이고, 오 독자여, 그대의 뇌 또한 그러하다.'],
@@ -295,7 +297,7 @@ function layoutLine(text, r){
   const w = textWidth(lines, size), top = lo + size, bottom = hi - size * 1.5 * (lines.length - 1) - size * .3;
   return { lines, size, x:.5 - W / 2 + r() * Math.max(0, W - w), y:top + r() * Math.max(0, bottom - top), rot:(r() - 0.5) * 0.06 };
 }
-/* three passages, set in the same hand, line for line in the same place: where one is scraped through,
+/* the passages, set in the same hand, line for line in the same place: where one is scraped through,
    the next shows in its place, and the two read on as one */
 function wrapText(text, W, size){
   const out = []; let line = '';
@@ -310,19 +312,39 @@ function layoutStrata(n, r){
   const vw = innerWidth || 1, vh = innerHeight || 1, sw = screen.width || vw, sh = screen.height || vh;
   const A = Math.min(Math.min(vw, vh) / Math.max(vw, vh), Math.min(sw, sh) / Math.max(sw, sh)), px = 1 / Math.max(vw, vh);
   const W = clamp(A - 82 * px, .24, .5), lo = Math.max(.24, .5 - A / 2 + 48 * px), hi = Math.min(.76, .5 + A / 2 - 70 * px);
-  const f = [0, 1, 2].map(k => (n + k) % FRAGS.length), texts = f.map(i => FRAGS[i][KO ? 1 : 0]);
+  const f = Array.from({ length:Math.min(R.strata, FRAGS.length) }, (_, k) => (n + k) % FRAGS.length), texts = f.map(i => FRAGS[i][KO ? 1 : 0]);
+  /* the first three set the size, as they always did; the deeper hands are laid only where they fit under it,
+     so a sheet holds up to twenty, never smaller writing for one long passage far down */
+  const tall = l => size * 1.55 * (l.length - 1) + size * 1.3;
   let size = .036, layers;
   for(; size > .0215; size -= .001){
-    layers = texts.map(t => wrapText(t, W, size));
-    const nl = Math.max(...layers.map(l => l.length));
-    if(size * 1.55 * (nl - 1) + size * 1.3 <= hi - lo) break;
+    layers = texts.slice(0, 3).map(t => wrapText(t, W, size));
+    if(Math.max(...layers.map(tall)) <= hi - lo) break;
   }
+  const keep = [0, 1, 2];
+  for(let k = 3; k < texts.length; k++){ const l = wrapText(texts[k], W, size); if(tall(l) <= hi - lo){ layers.push(l); keep.push(k); } }
+  f.splice(0, f.length, ...keep.map(k => f[k]));
   const nl = Math.max(...layers.map(l => l.length)), wmax = Math.max(...layers.map(l => textWidth(l, size)));
   const hgt = size * 1.55 * (nl - 1) + size * 1.3;
   return { v:3, f, layers, size, x:.5 - wmax / 2 + (r() - .5) * Math.max(0, W - wmax) * .6, y:lo + size + r() * Math.max(0, hi - lo - hgt), rot:(r() - .5) * .04 };
 }
 /* each layer sits a hair off the one above, as a second hand never quite finds the first one's lines */
-const layerShift = k => [(k - 1) * .0016, (k - 1) * .0011, (k - 1) * .0035];
+const layerShift = k => {
+  if(k < 3) return [(k - 1) * .0016, (k - 1) * .0011, (k - 1) * .0035];   // the first three as they always lay
+  const h = a => { const v = Math.sin((k + 1) * a) * 43758.5453; return v - Math.floor(v) - .5; };
+  return [h(12.9) * .004, h(78.2) * .003, h(39.4) * .008];              // deeper hands each a little askew, never drifting off
+};
+/* how deep a sheet goes: its passages, then the bare skin; a sheet from before them, three */
+const maxDOf = sh => sh.lay.v === 3 ? sh.lay.layers.length : 3;
+/* depth is kept in two bytes, red high and green low */
+const depthOf = (d, i) => (d[i] * 256 + d[i + 1]) / 65535 * R.DS;
+const putDepth = (d, i, v) => { const q = Math.round(clamp(v / R.DS, 0, 1) * 65535); d[i] = q >> 8; d[i + 1] = q & 255; d[i + 2] = 0; };
+/* the part of the sheet the passages lie in, with room for their tilt, shift and blur */
+function textBox(lay){
+  const ws = wordsOf(lay), pad = lay.size * 1.4 + .02;
+  return [clamp(Math.min(...ws.map(w => w.cx - w.hw)) - pad, 0, 1), clamp(Math.min(...ws.map(w => w.cy - w.hh)) - pad, 0, 1),
+          clamp(Math.max(...ws.map(w => w.cx + w.hw)) + pad, 0, 1), clamp(Math.max(...ws.map(w => w.cy + w.hh)) + pad, 0, 1)];
+}
 function drawLayer(x, lay, k, S, alpha = 1, mirror = false){
   if(lay.v !== 3){ if(k === 0) drawLine(x, lay, S, alpha, mirror); return; }
   const [dx, dy, dr] = layerShift(k);
@@ -556,7 +578,8 @@ function resistOf(seed){
   rctx.putImageData(img, 0, 0); resistOf.seed = seed; resistOf.data = d;
 }
 const napClear = () => { nctx.globalCompositeOperation = 'source-over'; nctx.fillStyle = 'rgb(128,128,0)'; nctx.fillRect(0, 0, DT, DT); };
-const LAY = [mk(0), mk(0), mk(0)];                            // under it: the old line, the sheet before (from behind), the one before that;
+const [undC, ux0] = mk(0);   // the sheets before, from behind: red the one before (mirrored), green the one before that
+let builtMaxD = 3, builtNL = 1, txtBox = [0, 0, 1, 1];                            // under it: the old line, the sheet before (from behind), the one before that;
 const [workC, wctx] = mk(0);                                  // these hold pictures only while a sheet is built, then give their memory back
 const black = x => { x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1; x.fillStyle = '#000'; x.fillRect(0, 0, x.canvas.width, x.canvas.height); };
 
@@ -650,7 +673,7 @@ function dentStroke(st, back, x, S, grey){
 }
 /* a stroke's mask, put into the sheet, over its own box only. A scrape takes off any covering first and only
    then the skin, as hard as the skin there is; a cover lays fresh ground on top, two coats hiding all */
-function settleStroke(kind, m, d, cv, S, box){
+function settleStroke(kind, m, d, cv, S, box, maxD = builtMaxD){
   const x0 = clamp(Math.floor(box[0]), 0, S), y0 = clamp(Math.floor(box[1]), 0, S), x1 = clamp(Math.ceil(box[2]), 0, S), y1 = clamp(Math.ceil(box[3]), 0, S), w = x1 - x0, h = y1 - y0;
   if(w <= 0 || h <= 0){ black(m); return; }
   const M = m.getImageData(x0, y0, w, h), D = d.getImageData(x0, y0, w, h), C = cv.getImageData(x0, y0, w, h), md = M.data, dd = D.data, cd = C.data, rs = resistOf.data, q = DT / S;
@@ -663,7 +686,7 @@ function settleStroke(kind, m, d, cv, S, box){
       const ri = ((Math.min(DT - 1, Math.floor((y0 + y) * q)) * DT) + Math.min(DT - 1, Math.floor((x0 + x) * q))) * 4;
       const a = a0 * R.pass * (rs ? rs[ri] / 255 : 1), take = Math.min(c, a);
       c -= take;
-      const dv = Math.min(3, dd[i] / 255 * 4 + a - take); dd[i] = dd[i + 1] = dd[i + 2] = Math.round(dv / 4 * 255);
+      putDepth(dd, i, Math.min(maxD, depthOf(dd, i) + a - take));
     }
     cd[i] = cd[i + 1] = cd[i + 2] = Math.round(c / 2 * 255);
   }
@@ -671,13 +694,6 @@ function settleStroke(kind, m, d, cv, S, box){
   m.globalCompositeOperation = 'source-over'; m.fillStyle = '#000'; m.fillRect(x0, y0, w, h);
 }
 function strokeBox(pts, w, S){ let b = null; const pad = w * S * 1.6 + 3; for(const q of pts) b = grow(b, q[0] * S, q[1] * S, pad); return b; }
-function addMask(m = mctx, d = dctx){
-  const S = m.canvas.width;
-  m.globalCompositeOperation = 'multiply'; m.drawImage(resC, 0, 0, S, S); m.globalCompositeOperation = 'source-over';   // the hard places give less
-  d.globalCompositeOperation = 'lighter'; d.globalAlpha = R.pass / 4; d.drawImage(m.canvas, 0, 0);
-  d.globalAlpha = 1; d.globalCompositeOperation = 'source-over';
-  black(m);
-}
 /* the open sheet's scraping and writing worked out again from its strokes at any size: kept images are made this way,
    sharper than the canvases the screen is drawn from */
 function replayAt(n, want){
@@ -691,7 +707,7 @@ function replayAt(n, want){
       if(st.k !== 's' && st.k !== 'c') continue;
       const p = pointsOf(st);
       for(let i = 0; i < p.length; i++){ maskSeg(p[Math.max(0, i - 1)], p[i], st.w, mx, n); if(i && nx) napSeg(p[i - 1], p[i], st.w, nx, n, st.k === 'c'); }
-      settleStroke(st.k, mx, dx, cx, n, strokeBox(pointsOf(st), st.w, n));
+      settleStroke(st.k, mx, dx, cx, n, strokeBox(pointsOf(st), st.w, n), maxDOf(cur()));
     }
     mc.width = mc.height = 0;
     out.depth = dx; out.nap = nx; out.cover = cx;
@@ -735,7 +751,7 @@ function buildSheet(){
 }
 let builtV = 1;   // whether the sheet now built holds the stacked passages
 function buildFrom(sh, under1, under2){
-  builtV = sh.lay.v === 3 ? 1 : 0;
+  builtV = sh.lay.v === 3 ? 1 : 0; builtMaxD = maxDOf(sh); builtNL = sh.lay.v === 3 ? sh.lay.layers.length : 1;
   inkDirty = dentDirty = null; depthDirty = false;
   if(gl && (wet || fresh)){ wet = fresh = 0; wetHeld = false; black(wtx); upload(T.wet, wetC); }
   resistOf(sh.seed);
@@ -746,17 +762,24 @@ function buildFrom(sh, under1, under2){
     replayDepth(st);
   }
   if(under1) for(const st of under1.strokes) if(st.k === 'w') dentStroke(st, true); else backStroke(st);
-  /* each layer holds, in red, this sheet's own text at that depth, and in green, what the sheets under it carry */
   const tinted = (draw, col) => { const [c, x] = mk(TEX); draw(x); x.globalCompositeOperation = 'source-in'; x.fillStyle = col; x.fillRect(0, 0, TEX, TEX); return c; };
-  LAY.forEach(([c, x], k) => {
-    c.width = c.height = TEX; black(x); x.globalCompositeOperation = 'lighter';
-    const t = tinted(y => drawLayer(y, sh.lay, k, TEX), '#f00'); x.drawImage(t, 0, 0); t.width = 0;
-    const under = k === 1 ? under1 : k === 2 ? under2 : null;
-    if(under){ const u = tinted(y => sheetFace(under, y, k === 1), '#0f0'); x.drawImage(u, 0, 0); u.width = 0; }   // the sheet before from behind, and the one before that turned twice
-    x.globalCompositeOperation = 'source-over';
-  });
-  if(gl){ for(let k = 0; k < 3; k++) upload(T.lay[k], LAY[k][0], true); upload(T.ink, inkC); upload(T.dep, depC); upload(T.mask, maskC); upload(T.nap, napC); upload(T.dent, dentC); upload(T.res, resC); upload(T.cov, covC); }
-  for(const [c] of [...LAY, [workC]]) c.width = c.height = 0;
+  undC.width = undC.height = TEX; black(ux0); ux0.globalCompositeOperation = 'lighter';
+  for(const [under, col, mirror] of [[under1, '#f00', true], [under2, '#0f0', false]]) if(under){ const u = tinted(y => sheetFace(under, y, mirror), col); ux0.drawImage(u, 0, 0); u.width = 0; }
+  ux0.globalCompositeOperation = 'source-over';
+  /* the sheet's own passages, one to a layer of a stack, kept only over the part of the sheet they lie in */
+  const box = textBox(sh.lay); txtBox = [box[0], box[1], box[2] - box[0], box[3] - box[1]];
+  if(gl){
+    const bw = Math.max(8, Math.round(txtBox[2] * TEX)), bh = Math.max(8, Math.round(txtBox[3] * TEX)), [tc, tx] = mk(0); tc.width = bw; tc.height = bh;
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, T.txt);
+    gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.R8, bw, bh, builtNL, 0, gl.RED, gl.UNSIGNED_BYTE, null);
+    for(let k = 0; k < builtNL; k++){
+      black(tx); tx.save(); tx.translate(-box[0] * TEX, -box[1] * TEX); drawLayer(tx, sh.lay, k, TEX); tx.restore();
+      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, k, bw, bh, 1, gl.RED, gl.UNSIGNED_BYTE, tc);
+    }
+    gl.generateMipmap(gl.TEXTURE_2D_ARRAY); tc.width = tc.height = 0;
+    upload(T.und, undC, true); upload(T.ink, inkC); upload(T.dep, depC); upload(T.mask, maskC); upload(T.nap, napC); upload(T.dent, dentC); upload(T.res, resC); upload(T.cov, covC);
+  }
+  for(const c of [undC, workC]) c.width = c.height = 0;
   dirty = true;
 }
 
@@ -769,8 +792,11 @@ const VS = `#version 300 es
 in vec2 p; void main(){ gl_Position = vec4(p, 0., 1.); }`;
 const FS = `#version 300 es
 precision highp float;
-uniform sampler2D uInk, uDep, uMask, uL0, uL1, uL2, uNap, uDent, uRes, uFreshM, uWetM, uCov;
-uniform float uStrata;         // 1: the sheet's own three texts lie one under another; 0: a sheet from before, one old line over the sheets before
+uniform sampler2D uInk, uDep, uMask, uUnd, uNap, uDent, uRes, uFreshM, uWetM, uCov;
+uniform highp sampler2DArray uTxt;   // the sheet's passages, one to a layer, over the box they lie in
+uniform vec4 uBox;                   // that box on the sheet: left, top, width, height
+uniform float uNL, uMaxD;            // how many passages; how deep the sheet goes
+uniform float uStrata;         // 1: the sheet's own passages lie one under another; 0: a sheet from before, one old line over the sheets before
 uniform float uLive;           // the stroke under way lays ground (1) or scrapes (0)
 uniform vec4 uView;            // where the sheet sits: left, top, side, window height (device pixels)
 uniform float uPass;
@@ -781,6 +807,7 @@ uniform float uOwn;            // days since this sheet was begun: its own writi
 uniform float uFresh;          // a scrape just finished: its dust settles
 uniform float uWet;            // writing just made: wet, and shining, for a few seconds
 out vec4 o;
+float dep(vec2 p){ vec4 t = texture(uDep, p); return (t.r * 65280. + t.g * 255.) / 65535. * 20.; }   // two bytes: red high, green low
 float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
   return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + 1.), f.x), f.y); }
@@ -796,17 +823,46 @@ vec3 paper(float n, float g, float fib, float stain){
 }
 const vec3 HALO = vec3(.10, .062, .026);   // iron-gall bites into the skin around it, in a brown ring
 const vec3 TB = vec3(.78, .44, .32), TC = vec3(.66, .62, .54);   // the second hand's ink, redder; the third's, nearly gone grey
-float T0, T1, T2, S0, S1, S2;                                      // the sheet's three texts, sharp and blurred
+vec2 TU, TDX, TDY; float TIN, FV, G2; vec2 UV;                   // where in the box of passages, and the skin's grain, for the faces below
+float ok1(float n){ return step(-.5, n) * step(n, uNL - .5); }
+/* one passage, sharp (with the screen's own blur) or blurred */
+float tx(float n){ float ok = step(-.5, n) * step(n, uNL - .5); return ok * TIN * textureGrad(uTxt, vec3(TU, clamp(n, 0., uNL - 1.)), TDX, TDY).r; }
+float txl(float n, float lod){ float ok = step(-.5, n) * step(n, uNL - .5); return ok * TIN * textureLod(uTxt, vec3(TU, clamp(n, 0., uNL - 1.)), lod).r; }
+/* each hand its own ink, and the deeper the older: greyer */
+vec3 inkCol(float n){
+  float h = mod(n, 5.);
+  vec3 c = h < .5 ? C0 : h < 1.5 ? TB : h < 2.5 ? TC : h < 3.5 ? vec3(.76, .60, .42) : vec3(.66, .52, .50);
+  return mix(c, vec3(.56, .53, .49), smoothstep(2., 19., n) * .55);
+}
+/* a hand's ink as its years have left it: every other hand bled along the fibres; the deeper, the more it has broken up,
+   into specks where strokes were and stains where the ink sank in, until it is more surface than letter */
+float inkT(float n){
+  float raw = tx(n);
+  if(mod(n, 2.) > .5) raw = max(raw, ok1(n) * TIN * textureLod(uTxt, vec3(TU + vec2(.0011 * (FV - .5), 0.) / max(uBox.z, 1e-4), clamp(n, 0., uNL - 1.)), 1.4).r * .55 * smoothstep(.35, .85, FV));
+  float cor = n < 1.5 ? 0. : smoothstep(1.5, max(uNL - 1., 2.), n);
+  if(cor > 0.){
+    float br = smoothstep(.3, .58, fbm(UV * 380. + 8. + n * 1.7)) * (.75 + .25 * vn(UV * 1400. + n)) * (.5 + .5 * smoothstep(.15, .6, FV));
+    float S = txl(n, 3.4);
+    raw = mix(raw, raw * br, cor);
+    raw = max(raw, S * 1.6 * step(.9, h21(floor(UV * 650.) + n)) * .7 * cor);
+    raw = max(raw, S * smoothstep(.55, .9, fbm(UV * 60. + 21. + n)) * .35 * cor);
+  }
+  return raw;
+}
+vec3 faceS(float n, float g, float fib, float stain, float a1, float b1, float b2, float h1){
+  vec3 c = paper(n < 3. ? n : 3. + (n - 3.) * .04, g, fib, stain);
+  float t = .75 + .5 * g;
+  if(n < uNL - .5){
+    c += inkCol(n) * inkT(n) * (.82 - .06 * min(n, 2.) - .1 * smoothstep(2., 19., n)) * t;
+    c += inkCol(n + 1.) * txl(n + 1., 3.4) * .055;                      // the next hand down shows only as a blur
+    if(n > .5) c += inkCol(n - 1.) * txl(n - 1., 3.4) * REV * 1.3;      // the one above, scraped off, comes back faintly
+    if(n > uNL - 1.5) c += K1 * b1 * .12;
+  } else c += K1 * a1 * .5 * t + K2 * b2 * .1 + HALO * h1 + inkCol(n - 1.) * txl(n - 1., 3.4) * REV;   // the bare skin, and the sheet before pressed through
+  return c;
+}
 vec3 face(float n, float g, float fib, float stain, float a0, float a1, float a2, float b0, float b1, float b2, float h1, float h2){
   vec3 c = paper(n, g, fib, stain);
   float t = .75 + .5 * g;
-  if(uStrata > .5){
-    if(n < .5) c += C0 * T0 * .82 * t + TB * S1 * .05;
-    else if(n < 1.5) c += TB * T1 * .78 * t + TC * S2 * .06 + C0 * S0 * REV * 1.4;      // the text above, scraped off, comes back faintly
-    else if(n < 2.5) c += TC * T2 * .7 * t + K1 * b1 * .12 + TB * S1 * REV * 1.2;
-    else c += K1 * a1 * .5 * t + K2 * b2 * .1 + HALO * h1 + TC * S2 * REV;              // the bare skin, and the sheet before pressed through
-    return c;
-  }
   if(n < .5) c += C0 * b0 * .15 + K1 * b1 * .09 + K2 * b2 * .05;          // the surface: what is under it shows as a blur, never to be read
   else if(n < 1.5) c += C0 * a0 * .82 * t + K1 * b1 * .15 + K2 * b2 * .07;
   else if(n < 2.5) c += K1 * a1 * .62 * t + K2 * b2 * .14 + HALO * h1 + C0 * b0 * REV;   // the old line, scraped off, comes back faintly: iron in the skin
@@ -830,7 +886,7 @@ void main(){
   /* the stroke under way: a scrape takes any fresh ground off before it reaches the skin; a cover lays more on */
   float mk = texture(uMask, wu).r, cov = texture(uCov, wu).r * 2., cut = mk * uPass * res * (1. - uLive);
   float Ce = max(cov - cut, 0.) + mk * .6 * uLive;
-  float d = min(texture(uDep, wu).r * 4. + max(cut - cov, 0.), 3.);
+  float d = min(dep(wu) + max(cut - cov, 0.), uMaxD);
   float k = floor(d), f = d - k;
   vec3 nap = texture(uNap, uv).rgb;
   vec2 dv = nap.rg * 2. - 1.;
@@ -841,22 +897,22 @@ void main(){
   float rag = fbm(uv * 70. + 3.1) * .72 + tear * .4;
   float e = smoothstep(.3 + .5 * rag - .12, .3 + .5 * rag + .12, f);   // a scrape wears through raggedly, and a layer holds a while before the next one shows
   float stain = .86 + .3 * fbm(uv * 3.5 + 7.);
-  /* red: the sheet's own texts, one to a layer (or the old line); green: the sheets before, from behind */
-  vec4 l0 = texture(uL0, uv), l1 = texture(uL1, uv), l2 = texture(uL2, uv);
-  T0 = l0.r; T1 = l1.r; T2 = l2.r;
-  T1 = max(T1, textureLod(uL1, uv + vec2(.0011 * (fv - .5), 0.), 1.4).r * .55 * smoothstep(.35, .85, fv));
-  T2 *= smoothstep(.3, .58, fbm(uv * 380. + 8.)) * (.75 + .25 * vn(uv * 1400.)) * (.5 + .5 * smoothstep(.15, .6, fv));
-  T2 = max(T2, S2 * 1.6 * step(.9, h21(floor(uv * 650.))) * .7);                     // what is left of a stroke: specks where it was,
-  T2 = max(T2, S2 * smoothstep(.55, .9, fbm(uv * 60. + 21.)) * .35);                  // and a stain where the ink sank in
-  S0 = textureLod(uL0, uv, 3.4).r; S1 = textureLod(uL1, uv, 3.4).r; S2 = textureLod(uL2, uv, 3.4).r;
-  float a0 = l0.r, a1 = l1.g, a2 = l2.g;
-  a1 = mix(a1, max(a1, textureLod(uL1, uv, 1.7).g * 1.3), am.y);       // old ink creeps into the skin around it
-  a2 = mix(a2, max(a2, textureLod(uL2, uv, 1.7).g * 1.3), am.z);
+  /* the passages, in their box; the sheets before, from behind (red the one before, green the one before that) */
+  UV = uv; FV = fv;
+  TU = (uv - uBox.xy) / max(uBox.zw, vec2(1e-4)); TDX = dFdx(TU); TDY = dFdy(TU);
+  TIN = step(0., TU.x) * step(TU.x, 1.) * step(0., TU.y) * step(TU.y, 1.);
+  vec4 un = texture(uUnd, uv);
+  float a0 = tx(0.), a1 = un.r, a2 = un.g;
+  a1 = mix(a1, max(a1, textureLod(uUnd, uv, 1.7).r * 1.3), am.y);       // old ink creeps into the skin around it
+  a2 = mix(a2, max(a2, textureLod(uUnd, uv, 1.7).g * 1.3), am.z);
   vec3 late = 1. - exp(-uAge / 90.);                                     // and over months it fades, and haloes
   a1 *= 1. - .32 * late.y; a2 *= 1. - .32 * late.z;
-  float h1 = max(0., textureLod(uL1, uv, 3.3).g * 1.7 - a1) * am.y, h2 = max(0., textureLod(uL2, uv, 3.3).g * 1.7 - a2) * am.z;
-  float b0 = textureLod(uL0, uv, 4.6).r, b1 = textureLod(uL1, uv, 3.6).g, b2 = textureLod(uL2, uv, 4.).g;
-  vec3 c = mix(face(k, g, fib, stain, a0, a1, a2, b0, b1, b2, h1, h2), face(min(k + 1., 3.), g, fib, stain, a0, a1, a2, b0, b1, b2, h1, h2), e);
+  vec4 u33 = textureLod(uUnd, uv, 3.3);
+  float h1 = max(0., u33.r * 1.7 - a1) * am.y, h2 = max(0., u33.g * 1.7 - a2) * am.z;
+  float b0 = txl(0., 4.6), b1 = textureLod(uUnd, uv, 3.6).r, b2 = textureLod(uUnd, uv, 4.).g;
+  vec3 c = uStrata > .5
+    ? mix(faceS(k, g, fib, stain, a1, b1, b2, h1), faceS(min(k + 1., uMaxD), g, fib, stain, a1, b1, b2, h1), e)
+    : mix(face(k, g, fib, stain, a0, a1, a2, b0, b1, b2, h1, h2), face(min(k + 1., 3.), g, fib, stain, a0, a1, a2, b0, b1, b2, h1, h2), e);
   c *= 1. + (res - .7) * .12;                                            // hard skin is a little smoother, a little paler
   c += vec3(.030, .027, .022) * smoothstep(0., 1., e * (1. - e) * 4.) * step(.001, d) * (.6 + .8 * tear);   // the torn fibres at a scrape's edge
 
@@ -870,12 +926,12 @@ void main(){
   c *= mix(vec3(1.025, 1., .97), vec3(.97, .99, 1.03), smoothstep(.12, .6, rr));   // warmer at the heart of the skin, cooler at its edge
 
   /* a scrape is a hollow: its far wall catches the light, its near wall is in shade; the scraped floor is burnished */
-  if(d > .002 && d < 2.9){
+  if(d > .002 && d < uMaxD - .1){
     float ex = 1.5 / 512.;
-    float dx1 = texture(uDep, wu + vec2(ex, 0.)).r * 4. + texture(uMask, wu + vec2(ex, 0.)).r * uPass * (1. - uLive);
-    float dx0 = texture(uDep, wu - vec2(ex, 0.)).r * 4. + texture(uMask, wu - vec2(ex, 0.)).r * uPass * (1. - uLive);
-    float dy1 = texture(uDep, wu + vec2(0., ex)).r * 4. + texture(uMask, wu + vec2(0., ex)).r * uPass * (1. - uLive);
-    float dy0 = texture(uDep, wu - vec2(0., ex)).r * 4. + texture(uMask, wu - vec2(0., ex)).r * uPass * (1. - uLive);
+    float dx1 = dep(wu + vec2(ex, 0.)) + texture(uMask, wu + vec2(ex, 0.)).r * uPass * (1. - uLive);
+    float dx0 = dep(wu - vec2(ex, 0.)) + texture(uMask, wu - vec2(ex, 0.)).r * uPass * (1. - uLive);
+    float dy1 = dep(wu + vec2(0., ex)) + texture(uMask, wu + vec2(0., ex)).r * uPass * (1. - uLive);
+    float dy0 = dep(wu - vec2(0., ex)) + texture(uMask, wu - vec2(0., ex)).r * uPass * (1. - uLive);
     vec2 gd = vec2(dx1 - dx0, dy1 - dy0);
     float wall = clamp(length(gd) * 2.2, 0., 1.) * (.45 + .9 * vn(uv * 180.)), wl = dot(gd / (length(gd) + 1e-5), uLight);
     c *= 1. + wall * .42 * min(wl, 0.);
@@ -982,13 +1038,16 @@ function initGL(){
   glMax = Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), gl.getParameter(gl.MAX_VIEWPORT_DIMS)[0], 4096);
   const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
   const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-  for(const n of ['uInk', 'uDep', 'uMask', 'uL0', 'uL1', 'uL2', 'uNap', 'uDent', 'uRes', 'uFreshM', 'uWetM', 'uCov', 'uStrata', 'uLive', 'uView', 'uPass', 'uLight', 'uAge', 'uGhost', 'uOwn', 'uFresh', 'uWet']) U[n] = gl.getUniformLocation(prog, n);
+  for(const n of ['uInk', 'uDep', 'uMask', 'uTxt', 'uUnd', 'uNap', 'uDent', 'uRes', 'uFreshM', 'uWetM', 'uCov', 'uBox', 'uNL', 'uMaxD', 'uStrata', 'uLive', 'uView', 'uPass', 'uLight', 'uAge', 'uGhost', 'uOwn', 'uFresh', 'uWet']) U[n] = gl.getUniformLocation(prog, n);
   const tex = mips => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; };
-  T = { ink:tex(false), dep:tex(false), mask:tex(false), lay:[tex(true), tex(true), tex(true)], nap:tex(false), dent:tex(false), res:tex(false), fresh:tex(false), wet:tex(false), cov:tex(false) };
-  [T.ink, T.dep, T.mask, ...T.lay, T.nap, T.dent, T.res, T.fresh, T.wet, T.cov].forEach((t, k) => { gl.activeTexture(gl.TEXTURE0 + k); gl.bindTexture(gl.TEXTURE_2D, t); });
-  ['uInk', 'uDep', 'uMask', 'uL0', 'uL1', 'uL2', 'uNap', 'uDent', 'uRes', 'uFreshM', 'uWetM', 'uCov'].forEach((n, k) => gl.uniform1i(U[n], k));
+  const arr = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, arr);
+  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  T = { ink:tex(false), dep:tex(false), mask:tex(false), txt:arr, und:tex(true), nap:tex(false), dent:tex(false), res:tex(false), fresh:tex(false), wet:tex(false), cov:tex(false) };
+  const units = [['uInk', T.ink], ['uDep', T.dep], ['uMask', T.mask], ['uTxt', T.txt, true], ['uUnd', T.und], ['uNap', T.nap], ['uDent', T.dent], ['uRes', T.res], ['uFreshM', T.fresh], ['uWetM', T.wet], ['uCov', T.cov]];
+  units.forEach(([n, t, isArr], k) => { gl.activeTexture(gl.TEXTURE0 + k); gl.bindTexture(isArr ? gl.TEXTURE_2D_ARRAY : gl.TEXTURE_2D, t); gl.uniform1i(U[n], k); });
   gl.activeTexture(gl.TEXTURE0 + 15);   // uploads go through a unit no sampler reads from
   black(frx); upload(T.fresh, freshC); black(wtx); upload(T.wet, wetC);
 }
@@ -1013,7 +1072,7 @@ function ageDays(){
 function draw(x, y, side, h){
   gl.uniform4f(U.uView, x, y, side, h);
   gl.uniform1f(U.uPass, R.pass);
-  gl.uniform1f(U.uStrata, builtV); gl.uniform1f(U.uLive, stroke && stroke.k === 'c' ? 1 : 0);
+  gl.uniform1f(U.uStrata, builtV); gl.uniform4f(U.uBox, txtBox[0], txtBox[1], txtBox[2], txtBox[3]); gl.uniform1f(U.uNL, builtNL); gl.uniform1f(U.uMaxD, builtMaxD); gl.uniform1f(U.uLive, stroke && stroke.k === 'c' ? 1 : 0);
   gl.uniform2f(U.uLight, light[0], light[1]);
   const a = ageDays(); gl.uniform3f(U.uAge, a[0] * 14 / R.age, a[1] * 14 / R.age, a[2] * 14 / R.age);
   gl.uniform1f(U.uGhost, quiet ? 0 : ghostAmt);   // a kept picture never catches the glimpse
@@ -1146,7 +1205,7 @@ const flipC = document.createElement('canvas'), glowC = document.createElement('
 function transmitted(){
   const dd = dctx.getImageData(0, 0, DT, DT).data, [c, x] = mk(DT), o = x.createImageData(DT, DT), i0 = G.sheets.length - 1;
   for(let i = 0; i < dd.length; i += 4){
-    const t = Math.pow(clamp((dd[i] / 255 * 4 - .5) / 2.3, 0, 1), 1.5) * .62;
+    const t = Math.pow(clamp((depthOf(dd, i) - .5) / 2.3, 0, 1), 1.5) * .62;
     o.data[i] = 255 * t; o.data[i + 1] = 200 * t; o.data[i + 2] = 140 * t; o.data[i + 3] = 255;
   }
   x.putImageData(o, 0, 0);
@@ -1175,7 +1234,7 @@ function shownIn(sh, depthData, covData){
     let n = 0, m = 0;
     for(let a = 0; a < 14; a++) for(let c = 0; c < 4; c++){
       const u = b.cx + b.hw * ((a + .5) / 14 * 2 - 1) * .9, v = b.cy + b.hh * ((c + .5) / 4 * 2 - 1) * .8;
-      const i = (clamp(Math.floor(v * DT), 0, DT - 1) * DT + clamp(Math.floor(u * DT), 0, DT - 1)) * 4, d = depthData[i] / 255 * 4;
+      const i = (clamp(Math.floor(v * DT), 0, DT - 1) * DT + clamp(Math.floor(u * DT), 0, DT - 1)) * 4, d = depthOf(depthData, i);
       m++;
       if(covData && covData[i] / 255 * 2 > .7) continue;
       if(v3 ? d >= b.k - .45 && d < b.k + .55 : d >= .9) n++;
@@ -1306,7 +1365,8 @@ const sq = n => Math.min(n, glMax || 2048);
 const sheetImage = (N = XN) => fileOf(renderSquare(sq(N)), 'image/png');
 function depthImage(n = XN){
   const x = replayAt(n, { depth:true }).depth, img = x.getImageData(0, 0, n, n), d = img.data;
-  for(let i = 0; i < d.length; i += 4){ const v = Math.min(255, Math.round(d[i] * 4 / 3)); d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; }   // three layers deep is white
+  const md = maxDOf(cur());
+  for(let i = 0; i < d.length; i += 4){ const v = Math.min(255, Math.round(depthOf(d, i) / md * 255)); d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; }   // down to the bare skin is white
   x.putImageData(img, 0, 0);
   return fileOf(x.canvas, 'image/png');
 }
@@ -1319,7 +1379,7 @@ function grainImage(N = XN){
   r.nap.canvas.width = r.nap.canvas.height = 0;
   const o = ax.getImageData(0, 0, N, N), dp = o.data;
   for(let i = 0; i < n.length; i += 4){
-    const gx = n[i] / 127.5 - 1, gy = n[i + 1] / 127.5 - 1, len = Math.hypot(gx, gy), dep = dp[i] / 255 * 4;
+    const gx = n[i] / 127.5 - 1, gy = n[i + 1] / 127.5 - 1, len = Math.hypot(gx, gy), dep = depthOf(dp, i);
     let r = 0, g = 0, b = 0;
     if(len > .2 && dep > .01){
       const h = ((Math.atan2(gy, gx) / 2 + Math.PI) % Math.PI) / Math.PI * 6, v = .3 + .7 * clamp(dep / 1.6, 0, 1), sat = .55 + .25 * n[i + 2] / 255;
@@ -1598,7 +1658,7 @@ window.__pal = {
   age:days => { ageExtra = days * 864e5; dirty = true; },
   light:(x, y) => { light = [x, y]; dirty = true; },
   at:(u, v) => { const px = clamp(Math.floor(u * DT), 0, DT - 1), py = clamp(Math.floor(v * DT), 0, DT - 1);
-    return { cover:cvx.getImageData(px, py, 1, 1).data[0] / 255 * 2, depth:dctx.getImageData(px, py, 1, 1).data[0] / 255 * 4, nap:[...nctx.getImageData(px, py, 1, 1).data.slice(0, 3)], dent:ectx.getImageData(Math.floor(u * DN), Math.floor(v * DN), 1, 1).data[0] }; },
+    return { cover:cvx.getImageData(px, py, 1, 1).data[0] / 255 * 2, depth:depthOf(dctx.getImageData(px, py, 1, 1).data, 0), nap:[...nctx.getImageData(px, py, 1, 1).data.slice(0, 3)], dent:ectx.getImageData(Math.floor(u * DN), Math.floor(v * DN), 1, 1).data[0] }; },
   idbRaw:idb,
   keepPast:() => keepPast(),
   get keepNote(){ return $('keepNote').hidden ? '' : $('keepNote').textContent; },
@@ -1615,16 +1675,16 @@ window.__pal = {
   transmitted:() => transmitted().toDataURL('image/png'),
   /* n fresh lines laid for this window: the least room left between their words and each edge, here and with the window turned */
   fit:n => {
-    const m = { here:[1e9, 1e9, 1e9, 1e9], turned:[1e9, 1e9, 1e9, 1e9] }, sizes = [];
+    const m = { here:[1e9, 1e9, 1e9, 1e9], turned:[1e9, 1e9, 1e9, 1e9] }, sizes = [], counts = [];
     for(let k = 0; k < n; k++){
-      const r = rng(k * 7919 + 13), lay = layoutStrata(k, r); sizes.push(lay.size);
+      const r = rng(k * 7919 + 13), lay = layoutStrata(k, r); sizes.push(lay.size); counts.push(lay.layers.length);
       for(const b of wordsOf(lay)) for(const [key, w, h] of [['here', W, H], ['turned', H, W]]){
         const ox = (w - SQ) / 2, oy = (h - SQ) / 2, L = (b.cx - b.hw) * SQ + ox, Rr = (b.cx + b.hw) * SQ + ox, T0 = (b.cy - b.hh * 2.2) * SQ + oy, B0 = (b.cy + b.hh * 1.2) * SQ + oy;
         const e = m[key]; e[0] = Math.min(e[0], L); e[1] = Math.min(e[1], w - Rr); e[2] = Math.min(e[2], T0); e[3] = Math.min(e[3], h - B0);
       }
     }
     sizes.sort((a, b) => a - b);
-    return { here:m.here.map(Math.round), turned:m.turned.map(Math.round), minSize:+sizes[0].toFixed(3), medSize:+sizes[sizes.length >> 1].toFixed(3) };
+    return { here:m.here.map(Math.round), turned:m.turned.map(Math.round), minSize:+sizes[0].toFixed(3), medSize:+sizes[sizes.length >> 1].toFixed(3), layers:[Math.min(...counts), Math.max(...counts), +(counts.reduce((a, b) => a + b) / n).toFixed(1)] };
   },
   keepAs:k => keepAs(k),
   get unkept(){ return unkept; },
