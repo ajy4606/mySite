@@ -1328,7 +1328,10 @@ function openSheets(){
         ln.append(s, ' ');
       });
       /* the passages as they were laid on this sheet, kept with it: not re-read from the list, which may since have been corrected */
-      if(i < last || sh.strokes.length) ln.title = sh.lay.layers.map(l => l.join(' ')).join(' / ');
+      /* only the passages something has come up from, not all twenty */
+      if(i < last || sh.strokes.length){ const ws = wordsOf(sh.lay), half = new Set(i === last ? livePart : (sh.part || [])), ks = new Set([0]);
+        ws.forEach((w, j) => { if(found[j] || half.has(j)) ks.add(w.k); });
+        ln.title = [...ks].sort((x, y) => x - y).map(k => sh.lay.layers[k].join(' ')).join(' / '); }
     } else wordsOf(sh.lay).forEach((w, k) => {
       const s = document.createElement('span'); s.textContent = w.w;
       if(!found[k]){ s.className = 'un'; s.setAttribute('aria-hidden', 'true'); }
