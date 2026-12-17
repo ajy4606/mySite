@@ -801,7 +801,7 @@ uniform float uLive;           // the stroke under way lays ground (1) or scrape
 uniform vec4 uView;            // where the sheet sits: left, top, side, window height (device pixels)
 uniform float uPass;
 uniform float uGhost;          // how much of the sheet before shows through, pressed from behind: only at one angle of light, and briefly
-uniform vec2 uLight;           // the way to the light, across the sheet: it comes from where the hand is
+uniform vec2 uLight;           // the way to the light, across the sheet: one low light that stays where it is
 uniform vec3 uAge;             // days: the vellum itself, the sheet before, the one before that
 uniform float uOwn;            // days since this sheet was begun: its own writing dries, browns and spreads
 uniform float uFresh;          // a scrape just finished: its dust settles
@@ -917,7 +917,7 @@ void main(){
   c += vec3(.030, .027, .022) * smoothstep(0., 1., e * (1. - e) * 4.) * step(.001, d) * (.6 + .8 * tear);   // the torn fibres at a scrape's edge
 
   /* the skin is not flat: it cockles, and its fibres stand. Lit from one still, low light of its own,
-     so the ground never shifts under the hand; only scrapes and grooves answer the hand's light */
+     so the ground never shifts under the hand; scrapes and grooves take the same still light, and keep their shadows */
   float hgt = fbm(uv * 7. + 2.) * .14 + fv * .0009 + g * .0012;
   vec2 hg = vec2(dFdx(hgt), -dFdy(hgt)) * uView.z;
   float shade = clamp(-dot(hg, vec2(-.55, -.83)), -1., 1.);
@@ -1059,6 +1059,7 @@ function layout(){
   dirty = true;
 }
 const scrapeW = () => R.scrape * Math.min(W, H) / SQ;
+const LIGHT0 = [-.55, -.83];   // the still light the sheet is shaded by; light, below, is the side the hand is on: only the glimpse answers it
 let light = [-.55, -.83], ageExtra = 0, ageFix = null, ghostDir = [1, 0], ghostAmt = 0, ghostFade = 1, quiet = false;
 let fresh = 0, wet = 0, wetHeld = false;   // a scrape's dust, ink still wet: each passes in a moment
 /* what was just scraped, and what was just written, kept apart a moment to show it settling and drying */
@@ -1073,7 +1074,7 @@ function draw(x, y, side, h){
   gl.uniform4f(U.uView, x, y, side, h);
   gl.uniform1f(U.uPass, R.pass);
   gl.uniform1f(U.uStrata, builtV); gl.uniform4f(U.uBox, txtBox[0], txtBox[1], txtBox[2], txtBox[3]); gl.uniform1f(U.uNL, builtNL); gl.uniform1f(U.uMaxD, builtMaxD); gl.uniform1f(U.uLive, stroke && stroke.k === 'c' ? 1 : 0);
-  gl.uniform2f(U.uLight, light[0], light[1]);
+  gl.uniform2f(U.uLight, LIGHT0[0], LIGHT0[1]);   // shading never follows the hand: a stroke back and forth would swing every shadow with it
   const a = ageDays(); gl.uniform3f(U.uAge, a[0] * 14 / R.age, a[1] * 14 / R.age, a[2] * 14 / R.age);
   gl.uniform1f(U.uGhost, quiet ? 0 : ghostAmt);   // a kept picture never catches the glimpse
   gl.uniform1f(U.uOwn, a[3] * 14 / R.age);
