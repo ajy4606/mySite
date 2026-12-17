@@ -213,7 +213,7 @@ const FRAGS = [
   ['Man is a noble animal, splendid in ashes, and pompous in the grave.', '인간은 고귀한 동물이어서, 재가 되어서도 찬란하고 무덤 속에서도 거창하다.'],
   ['Life is a pure flame, and we live by an invisible sun within us.', '생명은 순수한 불꽃이며, 우리는 우리 안의 보이지 않는 태양으로 산다.']
 ];
-const SOURCES = 'Texts: Thomas De Quincey, Confessions of an English Opium-Eater (1821) and Suspiria de Profundis (1845); Sir Thomas Browne, Hydriotaphia, Urne-Buriall (1658). In the public domain; the Korean is translated for this work.';
+const SOURCES = 'Texts: Thomas De Quincey, Confessions of an English Opium-Eater (1821) and Suspiria de Profundis (1845); Sir Thomas Browne, Hydriotaphia, Urne-Buriall (1658). In the public domain. Excerpts have been lightly modernised in spelling and punctuation; the Korean translations were prepared for this work.';
 
 /* ---------- the old line of the first sheets, before the strata: kept so those sheets still read ---------- */
 const NOUN_KO = ['물결','문장','겨울','이름','빛','먼지','창문','손','목소리','오후','그림자','종이','숨','새벽','거리','얼굴','계절','무게','틈','잎','소금','강','실','유리','뼈','구름','잉크','숲','자리','편지','밤','바람','눈꺼풀','모서리','지도','방','온기','파도','흔적'];
@@ -309,7 +309,7 @@ function wrapText(text, W, size){
 function layoutStrata(n, r){
   const vw = innerWidth || 1, vh = innerHeight || 1, sw = screen.width || vw, sh = screen.height || vh;
   const A = Math.min(Math.min(vw, vh) / Math.max(vw, vh), Math.min(sw, sh) / Math.max(sw, sh)), px = 1 / Math.max(vw, vh);
-  const W = clamp(A - 82 * px, .3, .5), lo = Math.max(.24, .5 - A / 2 + 48 * px), hi = Math.min(.76, .5 + A / 2 - 70 * px);
+  const W = clamp(A - 82 * px, .24, .5), lo = Math.max(.24, .5 - A / 2 + 48 * px), hi = Math.min(.76, .5 + A / 2 - 70 * px);
   const f = [0, 1, 2].map(k => (n + k) % FRAGS.length), texts = f.map(i => FRAGS[i][KO ? 1 : 0]);
   let size = .036, layers;
   for(; size > .0215; size -= .001){
@@ -845,7 +845,9 @@ void main(){
   vec4 l0 = texture(uL0, uv), l1 = texture(uL1, uv), l2 = texture(uL2, uv);
   T0 = l0.r; T1 = l1.r; T2 = l2.r;
   T1 = max(T1, textureLod(uL1, uv + vec2(.0011 * (fv - .5), 0.), 1.4).r * .55 * smoothstep(.35, .85, fv));
-  T2 *= smoothstep(.3, .58, fbm(uv * 380. + 8.)) * (.75 + .25 * vn(uv * 1400.));
+  T2 *= smoothstep(.3, .58, fbm(uv * 380. + 8.)) * (.75 + .25 * vn(uv * 1400.)) * (.5 + .5 * smoothstep(.15, .6, fv));
+  T2 = max(T2, S2 * 1.6 * step(.9, h21(floor(uv * 650.))) * .7);                     // what is left of a stroke: specks where it was,
+  T2 = max(T2, S2 * smoothstep(.55, .9, fbm(uv * 60. + 21.)) * .35);                  // and a stain where the ink sank in
   S0 = textureLod(uL0, uv, 3.4).r; S1 = textureLod(uL1, uv, 3.4).r; S2 = textureLod(uL2, uv, 3.4).r;
   float a0 = l0.r, a1 = l1.g, a2 = l2.g;
   a1 = mix(a1, max(a1, textureLod(uL1, uv, 1.7).g * 1.3), am.y);       // old ink creeps into the skin around it
@@ -882,7 +884,10 @@ void main(){
   }
   /* what the blade pushed aside lies in crumbs just beyond the edge */
   float rim = smoothstep(.004, .03, d) * (1. - smoothstep(.07, .22, d));
-  if(rim > 0.) c += rim * step(.8, h21(floor(uv * 1500.))) * vn(uv * 260.) * vec3(.07, .063, .052);
+  if(rim > 0.){
+    c += rim * step(.8, h21(floor(uv * 1500.))) * vn(uv * 260.) * vec3(.07, .063, .052);
+    c += rim * (.4 + .6 * vn(vec2(across * 700., along * 40.))) * vec3(.018, .016, .013);   // the skin pushed up in a thin lip along each side
+  }
 
   /* the grain of a scrape: fine scratches the way the blade went; a quick one tears the nap up, and over a week the nap rises */
   float sv = smoothstep(.03, .3, d) * smoothstep(.2, .7, length(dv));
@@ -891,6 +896,9 @@ void main(){
     float rough = max(nap.b, .65 * (1. - exp(-uOwn / 7.)));
     c *= 1. + sv * (scr - .2) * (.75 - .35 * rough);
     if(rough > .02) c += sv * rough * vec3(.024, .021, .018) * pow(fbm(uv * 640. + 11.), 2.) * 2.2;
+    /* worked over and over, the floor takes a burnish: a sheen along the grain when the light lies the same way */
+    float al = abs(dot(dir, uLight / (length(uLight) + 1e-4)));
+    c += sv * smoothstep(.35, 1.6, d) * (1. - rough) * pow(al, 10.) * vec3(.03, .028, .024);
   }
   /* the dust of a scrape just made, settling */
   if(uFresh > 0.) c += texture(uFreshM, uv).r * uFresh * vec3(.06, .054, .046) * (.5 + fbm(uv * 480. + 5.));
@@ -940,10 +948,10 @@ void main(){
   float co = smoothstep(.04 + .28 * dried, 1.1, Ce);
   if(co > 0.){
     float thick = clamp(Ce / 2., 0., 1.);
-    float br = pow(vn(vec2(across * 170., along * 6.)), 1.5) * .7 + vn(uv * 90. + 5.) * .3;   // the brush's marks, the way the hand went
-    vec3 gc = (vec3(.102, .094, .082) * (.9 + .14 * g) * (.84 + .3 * br) * (.93 + .14 * thick) + fib * .003 * (1. - thick)) * PW * stain;
+    float br = pow(vn(vec2(across * 170., along * 6.)), 1.5) * .6 + vn(uv * 90. + 5.) * .25 + pow(vn(vec2(across * 900., along * 3.)), 3.) * .35;   // the brush's marks and its bristles, the way the hand went
+    vec3 gc = (vec3(.102, .094, .082) * (.9 + .14 * g) * (.78 + .44 * br) * (.93 + .14 * thick) + fib * .003 * (1. - thick)) * PW * stain;
     float craze = (1. - smoothstep(0., .022, abs(fbm(uv * 42. + 13.) - .5))) * smoothstep(.6, 1.7, Ce) * dried;   // a thick coat crazes
-    float lift = smoothstep(.12, .45, Ce) * (1. - smoothstep(.55, .95, Ce)) * step(.72, vn(uv * 320. + 2.));      // thin, scraped back: it flakes
+    float lift = smoothstep(.12, .45, Ce) * (1. - smoothstep(.55, .95, Ce)) * (step(.7, vn(uv * 320. + 2.)) + (1. - smoothstep(0., .03, abs(vn(uv * 120. + 6.) - .5))) * .8);   // thin, scraped back: it flakes and splits
     gc *= (1. - .38 * craze) * (1. - .3 * lift);
     vec2 cg = vec2(dFdx(co), -dFdy(co));
     float cl = clamp(dot(cg, uLight) * 9. * (.6 + thick), -1., 1.);          // its edge stands proud, more as coats build
@@ -1203,7 +1211,9 @@ function turn(animate, force){
   const sq = renderSquare(1024);
   sh.thumb = thumbOf(sq);
   pendingImage.set(pageId(sh), toBlob(sq, 'image/jpeg', .9));   // the sheet is kept whole, image and strokes, once the next one lies over it
-  const line = readingOf(sh, sh.found) || lineOf(sh.lay);
+  const line = (sh.lay.v === 3
+    ? readingParts(sh, sh.found, sh.part || []).map(q => q.gap ? (KO ? '판독 불가' : 'illegible') : q.w).join(' ')
+    : readingOf(sh, sh.found)) || (KO ? '가려진 장' : 'A covered sheet');
   if(animate && !reduced){
     render();
     flipC.width = glowC.width = view.width; flipC.height = glowC.height = view.height; flipC.getContext('2d').drawImage(view, 0, 0);
@@ -1247,9 +1257,16 @@ function openSheets(){
     const found = i === last ? liveFound : (sh.found || []);
     if(sh.lay.v === 3){                 // what the sheet reads now: whatever has come up, in the order it lies
       const parts = readingParts(sh, found, i === last ? livePart : (sh.part || []));
-      if(!parts.length) ln.textContent = '—';
-      parts.forEach(q => { const s = document.createElement('span'); s.textContent = q.w; if(q.gap){ s.className = 'gap'; s.setAttribute('aria-hidden', 'true'); } ln.append(s, ' '); });
-      if(i < last || sh.strokes.length) ln.title = sh.lay.f.map(k => FRAGS[k][KO ? 1 : 0]).join(' / ');
+      const sr = t => { const e = document.createElement('span'); e.className = 'sr'; e.textContent = t; return e; };
+      if(!parts.length){ const d = document.createElement('span'); d.textContent = '—'; d.setAttribute('aria-hidden', 'true'); ln.append(d, sr(KO ? '가려진 장' : 'Nothing can be read')); }
+      parts.forEach(q => {
+        const s = document.createElement('span');
+        if(q.gap){ s.className = 'gap'; const m = document.createElement('span'); m.textContent = q.w; m.setAttribute('aria-hidden', 'true'); s.append(m, sr(KO ? '판독 불가' : 'illegible')); }
+        else s.textContent = q.w;
+        ln.append(s, ' ');
+      });
+      /* the passages as they were laid on this sheet, kept with it: not re-read from the list, which may since have been corrected */
+      if(i < last || sh.strokes.length) ln.title = sh.lay.layers.map(l => l.join(' ')).join(' / ');
     } else wordsOf(sh.lay).forEach((w, k) => {
       const s = document.createElement('span'); s.textContent = w.w;
       if(!found[k]){ s.className = 'un'; s.setAttribute('aria-hidden', 'true'); }
