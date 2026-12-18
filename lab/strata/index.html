@@ -265,37 +265,7 @@ const SHAPES = {
 const THEMES = { street:['bench','bag','camera','tripod','lantern'], winter:['tree', 'snowman', 'gifts', 'sled', 'candles', 'wreath'], room:['chair', 'table', 'vase', 'door', 'stair', 'sitter', 'ball', 'ring'] };
 const TYPES = Object.keys(SHAPES);
 function vaseR(y){ return .13 + .1 * Math.sin(y * 3.4 + .4); }
-// A stratum seen whole from one place only: twelve short bars hang at different depths along the lines of sight
-// from that place, so from there, and only there, they close into one circle.
-function makeFrag(E){
-  const r = rng(E.seed), [az0, el0] = E.view, R0 = E.view[2] || ORB.r;   // the eye's distance is kept with the stratum
-  const eye = new THREE.Vector3(ORB.target.x + Math.sin(az0) * Math.cos(el0) * R0, ORB.target.y + Math.sin(el0) * R0, ORB.target.z + Math.cos(az0) * Math.cos(el0) * R0);
-  const dir = eye.clone().sub(ORB.target).normalize();
-  const u = new THREE.Vector3(0, 1, 0).cross(dir).normalize(), w = dir.clone().cross(u).normalize();
-  const C0 = new THREE.Vector3(0, .82, 0), RAD = .48;
-  const Q = th => C0.clone().addScaledVector(u, Math.cos(th) * RAD).addScaledVector(w, Math.sin(th) * RAD);
-  const prims = []; let bound = 0;
-  for(let k = 0; k < 12; k++){
-    const q0 = Q(k / 12 * 6.2832), q1 = Q((k + 1) / 12 * 6.2832);
-    let a, b, lam = 1;
-    for(let t = 0; t < 30; t++){
-      lam = .8 + r() * .4;
-      a = eye.clone().lerp(q0, lam); b = eye.clone().lerp(q1, lam);
-      if(Math.min(a.y, b.y) > .1 && Math.max(Math.hypot(a.x, a.z), Math.hypot(b.x, b.z)) < BX * .8) break;
-      lam = 1; a = q0.clone(); b = q1.clone();
-    }
-    // Near the top, two separate ends are already close when the visitor starts to turn.
-    if(E.guided && (k === 2 || k === 3)){
-      lam = 1 + (k === 2 ? -.08 : .08) / R0;
-      a = eye.clone().lerp(q0, lam); b = eye.clone().lerp(q1, lam);
-    }
-    prims.push([1, a.x, a.y, a.z, b.x, b.y, b.z, .032 * lam]);
-    bound = Math.max(bound, Math.hypot(a.x, a.z), Math.hypot(b.x, b.z));
-  }
-  return { type:'frag', seed:E.seed, prims, x:0, z:0, rot:0, s:1, on:1, eye, eyeR:R0, bound:bound + .25 };
-}
 function makeForm(E){
-  if(E.type === 'frag') return makeFrag(E);
   const r = rng(E.seed);
   const prims = SHAPES[E.type]();
   const f = { type:E.type, seed:E.seed, prims, x:(r() - .5) * .7, z:(r() - .5) * .5, rot:r() * 6.283, s:.95 + r() * .2, on:1 };
@@ -373,11 +343,6 @@ function makeSamples(){
   const out = [], r = rng(F.seed ^ 0x2545f491);
   for(let t = 0; t < 9000 && out.length < 300 * 3; t++){
     let x = F.x + (r() - .5) * 2.4 * F.s, y = r() * 1.7 * F.s, z = F.z + (r() - .5) * 2.4 * F.s;
-    if(F.type === 'frag'){
-      // near one of the bars
-      const P = F.prims[(r() * F.prims.length) | 0], q = r();
-      x = P[1] + (P[4] - P[1]) * q + (r() - .5) * .12; y = P[2] + (P[5] - P[2]) * q + r() * .08; z = P[3] + (P[6] - P[3]) * q + (r() - .5) * .12;
-    }
     let d = 0;
     for(let k = 0; k < 8; k++){ d = sdf(x, y, z); grad(x, y, z); x -= GRAD[0] * d; y -= GRAD[1] * d; z -= GRAD[2] * d; }
     if(Math.abs(sdf(x, y, z)) < .004 && y > .02 && GRAD[1] > -.35) out.push(x, y, z);
@@ -404,12 +369,9 @@ function pickType(prev){
   const pool = THEMES[S.theme || 'room'].filter(t => !recent.includes(t));
   return pool[Math.floor(Math.random() * pool.length)];
 }
-// The first stratum is always a chair, turned three-quarters to the first view, and the second is someone
-// sitting just where it was: from the front the person's back lies over what is left of the chair's, and only
-// turning the room sets the two apart. After that, whatever comes.
-// In winter the pair is a tree, and then a snowman standing just where it stood.
+// Every fresh visit opens with the Christmas tree and snowman pair.
 const FIRST = { type:'tree', x:.04, z:0, rot:1.2, s:1, staged:1 };
-const SECOND = { winter:'snowman', room:'sitter' };
+
 if(!S) S = { v:1, theme:'winter', eras:[{ ...FIRST, seed:(Math.random() * 2 ** 31) | 0 }], left:[], dust:'', t:Date.now() };
 // the street: S.at is the lamp the light stands under; what happened under every other lamp is kept in S.places.
 // The present place's own record stays where it always was (eras, left, rest, phase, shots), so older saves still open
@@ -533,7 +495,7 @@ const ERA_TINT = [[1, .96, .9], [.86, .88, .9], [.98, .84, .72], [.8, .84, .93],
 
 const U = {
   uReveal:{ value:1 }, uTime:{ value:0 }, uLight:{ value:new THREE.Vector3(0, 1.2, .8) }, uLCol:{ value:LCOL }, uLPow:{ value:0 }, uFallK:{ value:2.2 },
-  uProj:{ value:1 }, uAper:{ value:.016 }, uFocusD:{ value:5 }, uMaxPt:{ value:64 }, uStorm:{ value:0 }, uCoat:{ value:0 }, uFlash:{ value:0 }, uAlign:{ value:0 }, uFade:{ value:1 }, uFilm:{ value:1 },
+  uProj:{ value:1 }, uAper:{ value:.016 }, uFocusD:{ value:5 }, uMaxPt:{ value:64 }, uStorm:{ value:0 }, uCoat:{ value:0 }, uFlash:{ value:0 }, uTop:{ value:1 }, uFade:{ value:1 }, uFilm:{ value:1 },
   uKey:{ value:new THREE.Vector3(.35, 1, .25).normalize() }, uKeyPow:{ value:0 },
   uPA:{ value:Array.from({ length:12 }, () => new THREE.Vector4()) }, uPB:{ value:Array.from({ length:12 }, () => new THREE.Vector4()) },
   uPN:{ value:0 }, uForm:{ value:new THREE.Vector4() }, uFormS:{ value:1 }, uFormOn:{ value:0 },
@@ -743,13 +705,19 @@ const occMat = new THREE.ShaderMaterial({ uniforms:U, transparent:true, depthWri
   vertexShader:`varying vec3 vW, vN;
     void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }`,
   fragmentShader:`precision highp float;
-    uniform float uCoat, uReveal, uLPow, uFallK, uFade, uFormOn, uFilm; uniform vec3 uLight, uLCol;
+    uniform float uCoat, uReveal, uLPow, uFallK, uFade, uFormOn, uFilm, uTop; uniform vec3 uLight, uLCol;
     ${LAMP_GLSL}
     varying vec3 vW, vN;
     void main(){
       vec3 n = normalize(vN), v = normalize(cameraPosition - vW);
       if(dot(n, v) < 0.) n = -n;
-      float coat = pow(uCoat, 1.1) * uReveal * uFade * uFilm;
+      float veil = 1.;
+      if(uFormOn < 1.){
+        float edge = uFormOn * 1.35 - .32;
+        veil = 1. - smoothstep(edge, edge + .31, vW.y / uTop);
+        if(veil < .001) discard;
+      }
+      float coat = pow(uCoat, 1.1) * uReveal * uFade * uFilm * veil;
       vec3 toL = normalize(uLamp - vW);
       float lamp = max(dot(n, toL), 0.) * lampCone(toL) * uLampPow * lampShade(vW + n * .03) * (.55 + .45 * max(n.y, 0.));
       vec3 dl = uLight - vW; float dd = dot(dl, dl);
@@ -872,7 +840,7 @@ function buildOccluder(){
   // Each child owns its geometry. All children share occMat across strata.
   for(const mesh of occ.children) if(!mesh.userData.kept) mesh.geometry.dispose();
   occ.clear();
-  if(F.type !== 'frag' && F.type !== 'self'){
+  if(F.type !== 'self'){
     // a kind of thing is always the same shape: its surface is made once and kept
     // if its surface is not made yet it comes a moment later, from the worker: the thing is only just arriving,
     // with hardly any dust on it, so the moment does not show
@@ -899,8 +867,7 @@ function buildOccluder(){
   }
   occ.position.set(F.x, 0, F.z); occ.rotation.y = F.rot; occ.scale.setScalar(F.s);
   occ.visible = F.type !== 'self';   // round the light itself it must not hide the light
-  // scattered pieces that make a whole only from one place must not show as pieces: no film on them
-  U.uFilm.value = F.type === 'frag' || F.type === 'self' ? 0 : 1;
+  U.uFilm.value = F.type === 'self' ? 0 : 1;
   F.prims.forEach((P, i) => {
     U.uPA.value[i].set(P[1], P[2], P[3], P[0]);
     if(P[0] === 0) U.uPB.value[i].set(P[4], P[5], P[6], 0);
@@ -948,9 +915,9 @@ function bodies(from, count, glint){
 const VS = `
   precision highp float;
   attribute vec4 aSeed, aTint; attribute float aKick; attribute vec3 aNorm;
-  uniform float uReveal, uTime, uProj, uAper, uFocusD, uLPow, uFallK, uKeyPow, uMaxPt, uCoat, uFlash, uAlign, uStorm;
+  uniform float uReveal, uTime, uProj, uAper, uFocusD, uLPow, uFallK, uKeyPow, uMaxPt, uCoat, uFlash, uStorm;
   uniform vec3 uLight, uLCol, uKey;
-  uniform float uFormOn;
+  uniform float uFormOn, uTop;
   ${LAMP_GLSL}
   varying vec3 vCol; varying float vAlpha, vBlur, vRot, vTilt, vFit, vFilm, vKind;
   vec3 rot(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v*c + cross(k, v)*s + k*dot(k, v)*(1.-c); }
@@ -981,7 +948,12 @@ const VS = `
   #endif
     float kSize = vKind < .5 ? .75 : vKind < 1.2 ? 1. : vKind < 2. ? 1.55 : .8;
     float up = film * clamp(aNorm.y, 0., 1.);
-    float sz = aSeed.x * kSize * uProj / dist * (1. + film * (.45 + .5 * step(1.5, aTint.w) + .35 * up));   // the present coat widest, fullest on tops
+    float coatLife = step(1.5, aTint.w);
+    if(coatLife > .5 && uFormOn < 1.){
+      float edge = uFormOn * 1.35 - .32;
+      coatLife = 1. - smoothstep(edge, edge + .31, position.y / uTop);
+    }
+    float sz = aSeed.x * kSize * uProj / dist * (1. + film * (.45 + .5 * coatLife + .35 * up));   // the present coat widest, fullest on tops
     float flakes = uWeather.x * (1. - still0);
     float drops = uWeather.y * (1. - still0) * step(.42,aSeed.w);
     sz *= 1. + .38*flakes + .47*drops + film*(.12 + .2*up + .27*up*uWeather.z);
@@ -1018,7 +990,7 @@ const VS = `
       float ld = max(dot(n, tl), 0.), ls = pow(max(dot(n, normalize(tl + toC)), 0.), GLOSS);
       float back = pow(max(-dot(tl, toC), 0.), 5.);          // snow against the lamp glows
     #ifdef GLINT
-      lampC = uLampCol * lf * (ls * 4. + .05 + back * .5) * (1. + step(1.5, aTint.w) * 1.2);
+      lampC = uLampCol * lf * (ls * 4. + .05 + back * .5) * (1. + coatLife * 1.2);
     #else
       lampC = uLampCol * lf * (.06 + ld * .8 + ls * .5 + back * .35) * .7;
     #endif
@@ -1029,12 +1001,12 @@ const VS = `
   #else
     float tone = .75 + aSeed.w * .5;
     // the coat grows brighter as it closes, breathes when it is nearly whole, and flares as the thing leaves
-    float glow = 1. + cur * (uCoat * .55 + smoothstep(.78, 1., uCoat) * (.35 + .35 * sin(uTime * 2.4 + aSeed.y)) + uFlash * 3. + uAlign * uAlign * 1.4);
-    vCol = vec3(.03, .027, .024) * tone + tint * glow * (uLCol * fall * (.12 + diff * 1.1) * .7 + uLCol * spec * fall * .9 + (kd * (.2 + still * .3) + ks * .45 + still * .05) * uKeyPow) * tone + vec3(1., .55, .3) * aKick * fall * .45 + tint * glow * lampC * tone * (1. + cur * 1.8);
+    float glow = 1. + coatLife * (uCoat * .55 + smoothstep(.78, 1., uCoat) * (.35 + .35 * sin(uTime * 2.4 + aSeed.y)) + uFlash * 3.);
+    vCol = vec3(.03, .027, .024) * tone + tint * glow * (uLCol * fall * (.12 + diff * 1.1) * .7 + uLCol * spec * fall * .9 + (kd * (.2 + still * .3) + ks * .45 + still * .05) * uKeyPow) * tone + vec3(1., .55, .3) * aKick * fall * .45 + tint * glow * lampC * tone * (1. + coatLife * 1.8);
     // Only settled grains catch the grazing light. Leave the undiscovered shape dark.
     if(cur > .5){
       float rim = 1. - min(1., abs(dot(aNorm, toC)));
-      vCol += rim * rim * tint * (lampC * .82 + uLCol * fall * .34);
+      vCol += coatLife * rim * rim * tint * (lampC * .82 + uLCol * fall * .34);
       // Roll off the brightest facets together so the colour survives the highlights.
       float peak = max(vCol.r, max(vCol.g, vCol.b));
       vCol /= 1. + .84 * max(peak - .54, 0.);
@@ -1044,7 +1016,7 @@ const VS = `
   #endif
     vCol *= mix(vec3(1.),vec3(.89,1.03,1.19),max(flakes,film*up*uWeather.z));
     vAlpha *= mix(1., uReveal, cur);
-    vAlpha *= 1. + .12 * film * cur;
+    vAlpha *= 1. + .12 * film * coatLife;
     vFilm = film;
     vCol += vec3(.12, .125, .14) * uStorm * (1. - film) * (1. - cur);   // in a squall the air itself is full of grey
   #ifdef FLOORPASS
@@ -1796,7 +1768,7 @@ function movePose(dt){
 }
 
 /* ---------- eras ---------- */
-let coatAge = 0, coverage = 0, leaving = 0, toldGather = false, align = 0, alignHold = 0, ready = 0;
+let coatAge = 0, coverage = 0, leaving = 0, toldGather = false, ready = 0;
 let peakCov = 0, peakAt = 0, brushTime = 0, firstContact = -Infinity;
 const adhesion = { ball:1.65, camera:1.55, chair:1.4, bag:1.3, gifts:1.35, sled:1.2, door:1.25, vase:1.15, candles:.85 };
 function startEra(){
@@ -1805,13 +1777,13 @@ function startEra(){
   curEra = S.eras.length - 1;
   const E = S.eras[curEra];
   F = makeForm(E); setFormFrame();
-  buildOccluder(); makeSamples();
+  buildOccluder(); makeSamples(); U.uTop.value = fTop;
   U.uFormOn.value = 1;
   U.uReveal.value = 1;
   for(let i = 0; i < N; i++) paint(i);
   $('era').textContent = (Object.keys(S.order).length > 1 ? `Lamp ${S.order[S.at]} · ` : '') + M.era(curEra + 1);
   $('bar').classList.toggle('street', Object.keys(S.order).length > 1);
-  coverage = 0; toldGather = false; alignHold = 0; movingNow = false; ready = 0;
+  coverage = 0; toldGather = false; movingNow = false; ready = 0;
   U.uLampShK.value = .25;
 }
 function seedEdge(){
@@ -1885,7 +1857,7 @@ function arrive(){
     if(st[i] === 0) continue;
     const dx = px[i] - F.x, dz = pz[i] - F.z, r = Math.hypot(dx, dz) + 1e-4;
     const inside = sdf(px[i], py[i], pz[i]) < .02;
-    if(inside || (st[i] === 2 && r < fBound + .5 && F.type !== 'frag')){
+    if(inside || (st[i] === 2 && r < fBound + .5)){
       const push = inside ? 1.2 : 1.4 * (1 - r / (fBound + .5)) + .2;
       st[i] = 0; freeCount++; vx[i] = dx / r * push; vz[i] = dz / r * push; vy[i] = .5 + rnd() * .6; kick[i] = .6; paint(i);
     }
@@ -1928,7 +1900,7 @@ function measure(){
 const GOAL = .72, STICK = .34;
 // Some surfaces are narrow or hidden inside the form. Assist the remaining gaps
 // as the layer matures instead of lowering the threshold after only a few strokes.
-function coatGoal(){ return F.type === 'frag' ? .48 : GOAL; }
+function coatGoal(){ return GOAL; }
 function coatMin(){ return 76 + (F.seed >>> 0) % 10 - Math.min(20,brushTime * .7); }
 // the light draws far more dust to a thing than it once did: each grain it brings holds less often, so a thing still
 // takes as long to come out of the dark
@@ -1968,33 +1940,43 @@ function showCue(kind, message, button, duration = 6000){
 function announce(){
   // shown enough: from now on it will leave, whatever happens to its coat. It holds still a while, new dust
   // falls straight through it, and there is time to choose a last view, or keep a picture
-  ready = 8; U.uFlash.value = .35; bell(); say(T.ready, 6); warmNext();
-  if(everTouched && curEra === 0 && F.type === 'tree' && !S.shots?.[0]) showCue('keep', T.ready, $('keep'), 8000);
+  ready = REST_TIME; U.uFlash.value = .08; bell(); say(T.ready, 6); warmNext();
+  if(everTouched && curEra === 0 && F.type === 'tree' && !S.shots?.[0]) showCue('keep', T.ready, $('keep'), REST_TIME * 1000);
+}
+// Keep the coat intact while it rests. Release a small fraction on a
+// height-dependent schedule; the rest weathers into the previous layer.
+const REST_TIME = 16, FADE_TIME = 9;
+const releaseAt = new Float32Array(N);
+let carriedOut = 0;
+function exhale(i){
+  releaseAt[i] = 0;
+  const dx = px[i]-F.x, dz = pz[i]-F.z, radius = Math.hypot(dx,dz)+.001;
+  const speed = .09 + rnd()*.18;
+  st[i] = 0; freeCount++;
+  if(carriedOut < 140 && rnd() < .4){ carry[i] = 1; from[i] = placeTint(S.at)+1; carriedOut++; }
+  vx[i] = speed * (.35*dx/radius + .65*nx[i]/100);
+  vz[i] = speed * (.35*dz/radius + .65*nz[i]/100);
+  vy[i] = .13 + rnd()*.16 + speed*.32*ny[i]/100;
+  kick[i] = .32; paint(i);
 }
 function leave(){
   clearCue();
-  leaving = 7; U.uFlash.value = 1; carryAge = 0;
-  let carried = 0; for(let i = 0; i < N; i++) if(carry[i]) carried++;
-  // as it goes it breathes out: a part of its coat lifts off and drifts, the rest stays as the shell
+  leaving = FADE_TIME; U.uFlash.value = 0; carryAge = 0;
+  releaseAt.fill(0); carriedOut = 0;
   for(let i = 0; i < N; i++){
+    if(carry[i]) carriedOut++;
     if(st[i] !== 1 || era[i] !== curEra || ghost[i] || rnd() > .22) continue;
-    const dx = px[i] - F.x, dz = pz[i] - F.z, r = Math.hypot(dx, dz) + 1e-3, sp = .25 + rnd() * .45;
-    st[i] = 0; freeCount++;
-    // some of it the small light keeps, turning round it, coloured by this place: it goes where the light goes
-    if(carried < 140 && rnd() < .4){ carry[i] = 1; from[i] = placeTint(S.at) + 1; carried++; }
-    vx[i] = sp * (.35 * dx / r + .65 * nx[i] / 100);
-    vz[i] = sp * (.35 * dz / r + .65 * nz[i] / 100);
-    vy[i] = .15 + rnd() * .3 + sp * .45 * ny[i] / 100;
-    kick[i] = .9; paint(i);
+    const height = clamp(py[i]/fTop,0,1);
+    releaseAt[i] = FADE_TIME * (.06 + .65*height + .2*rnd());
   }
   const E = S.eras[curEra], name = NAMES_EN[F.type];
   // one line per stratum, in its own place, however often the page was left and opened again on the way
-  if(S.left.length === curEra) S.left.push(F.type === 'frag' ? M.lineFrag : E.moving ? M.lineMoving(name) : M.line(name));
+  if(S.left.length === curEra) S.left.push(E.moving ? M.lineMoving(name) : M.line(name));
   checkNight();
   save();
   say(T.left, 9);
   renderLog(); chime();
-  TR.call = 7;   // the next lamp down the street falters, as if something were there
+  TR.call = FADE_TIME;   // the next lamp down the street falters, as if something were there
   if(TR.stay >= 135 && !S.pick && (!everTouched || now - Lt.input > 150) && S.left.length >= 2 && (!everTouched || Math.random() < .7))
     TR.pending = S.places[S.at - 1] && Math.random() < .25 ? -1 : 1;
   $('logb').classList.add('new');   // what it was is told only in the record
@@ -2003,39 +1985,30 @@ function leave(){
 // during the farewell instead of in the moment it arrives.
 function planNext(){ return S.plan ||= { seed:(Math.random() * 2 ** 31) | 0, r:Math.random(), pick:pickType(S.eras) }; }
 function nextKind(){
-  const P = S.eras[S.eras.length - 1], n = S.eras.length, r = planNext().r;
+  const P = S.eras[S.eras.length - 1];
   if(S.pick) return S.pick;
   if(P.type === 'bench') return 'bag';
   if(P.type === 'camera') return 'tripod';
-  if(P.staged === 1) return SECOND[S.theme || 'room'] || 'sitter';
-  if((S.at === 0 && n === 2) || ((n > 4 || S.at !== 0) && n > 1 && r < .2 && P.type !== 'frag')) return 'frag';
-  return S.plan.pick;
+  if(P.staged === 1) return P.type === 'tree' ? 'snowman' : 'sitter';
+  return planNext().pick;
 }
 let warmTimer = 0;
 function warmNext(){
   clearTimeout(warmTimer);
   warmTimer = setTimeout(() => {
     const k = nextKind();
-    if(k && k !== 'frag' && k !== 'self' && SHAPES[k] && !MESHES.has(k)) meshFor(k);
+    if(k && k !== 'self' && SHAPES[k] && !MESHES.has(k)) meshFor(k);
   }, 1600);
 }
 function nextEra(){
   if(exposure) finishExposure();
   const plan = planNext(); delete S.plan;
   const P = S.eras[S.eras.length - 1], seed = plan.seed, n = S.eras.length, r = plan.r;
-  // after the pair: one seen whole from one place only, then one that moves; later, now and then, either again
-  // The first circle is a small turn from the entry view. Later ones range farther afield.
-  const frag = () => {
-    const first = !S.eras.some(e => e.type === 'frag');
-    const turn = first ? (.32 + Math.random() * .18) : Math.PI * (.75 + Math.random() * .5);
-    return { type:'frag', seed, guided:first, view:[ORB.az + turn, first ? ORB.el : .22 + Math.random() * .4, +(ORB.r * (first ? ORB.zoom : 1)).toFixed(3)] };
-  };
   const chosen = S.pick; delete S.pick;
   const follow = P.type === 'bench' ? 'bag' : P.type === 'camera' ? 'tripod' : null;
   S.eras.push(chosen ? { type:chosen, seed }
     : follow ? { type:follow, seed, x:F.x, z:F.z, rot:F.rot, s:F.s }
-    : P.staged === 1 ? { type:SECOND[S.theme || 'room'] || 'sitter', x:P.x, z:P.z, rot:P.rot, s:P.s, staged:2, seed }
-    : (S.at === 0 && n === 2) || ((n > 4 || S.at !== 0) && n > 1 && r < .2 && P.type !== 'frag') ? frag()
+    : P.staged === 1 ? { type:P.type === 'tree' ? 'snowman' : 'sitter', x:P.x, z:P.z, rot:P.rot, s:P.s, staged:2, seed }
     : (S.at === 0 && n === 3) || ((n > 4 || S.at !== 0) && r < .45 && !P.moving) ? { type:plan.pick, seed, moving:1 }
     : { type:plan.pick, seed });
   const incoming = S.eras[n];
@@ -2087,7 +2060,6 @@ function resize(){
 // even after the screen has turned or changed shape since
 function zoomRange(){
   let lo = .55, hi = 1.6;
-  if(F && F.eyeR && leaving === 0){ const z = F.eyeR / ORB.r; lo = Math.min(lo, z * .92); hi = Math.max(hi, z * 1.08); }
   return [lo, hi];
 }
 const setZoom = z => { const [lo, hi] = zoomRange(); ORB.zoom = clamp(z, lo, hi); };
@@ -2099,7 +2071,7 @@ function leanView(dt){
   if(framing && !TR.on && !orbSeconds && !NW.home) return;
   framing = false;
   if(TR.reachK || EDGE.near[0] > .2 || EDGE.near[1] > .2) return;   // a hand going for a lamp: the lamp holds still
-  const on = camera.aspect < 1 && !TR.on && XF.t < 0 && !reduced && F && F.type !== 'frag' ? .42 : 0;
+  const on = camera.aspect < 1 && !TR.on && XF.t < 0 && !reduced && F ? .42 : 0;
   const k = 1 - Math.exp(-dt * 1.1);
   LOOK.x += ((Lt.p.x - ORB.target.x) * on - LOOK.x) * k;
   LOOK.z += ((Lt.p.z - ORB.target.z) * on - LOOK.z) * k;
@@ -2224,7 +2196,7 @@ function restLight(dt){
 function moveSelf(){
   for(let i = 0; i < N; i++) if(st[i] === 1 && era[i] === curEra && !ghost[i]){ ghost[i] = 1; paint(i); }
   F.x = Lt.p.x; F.z = Lt.p.z; S.eras[curEra].x = F.x; S.eras[curEra].z = F.z;
-  setFormFrame(); buildOccluder(); makeSamples(); lampDirty = true; selfT = 0; measure();
+  setFormFrame(); buildOccluder(); makeSamples(); U.uTop.value = fTop; lampDirty = true; selfT = 0; measure();
 }
 // the long night, the light left alone: from the twentieth second it goes back down the street, to each place
 // behind that still holds something, lingers there going round what was left, and is home before the lamps return
@@ -2325,14 +2297,6 @@ function steerIdleOrb(dt){
   Lt.t.x += (F.x + tx - Lt.t.x) * approach;
   Lt.t.z += (F.z + tz - Lt.t.z) * approach;
   clampLight(Lt.t);
-  if(F.type === 'frag' && orbSeconds > 24 && !ready && !leaving){
-    const view = S.eras[curEra].view;
-    const delta = view[0] - ORB.az;
-    const glide = 1 - Math.exp(-dt * .18);
-    ORB.az += Math.atan2(Math.sin(delta), Math.cos(delta)) * glide;
-    ORB.el += (view[1] - ORB.el) * glide;
-    setZoom(ORB.zoom + (F.eyeR / ORB.r - ORB.zoom) * glide);
-  }
 }
 
 // Each gesture owns exactly one action. A second finger takes the camera
@@ -2516,7 +2480,7 @@ stage.addEventListener('keydown', e => {
     e.preventDefault(); ORB.el = clamp(ORB.el + (e.key === 'PageUp' ? .025 : -.025), .05, 1.1); looked(); return;
   }
   if(k && !e.shiftKey){ e.preventDefault(); Lt.t.x += (rx * k[0] + fx * k[1]) * .12; Lt.t.z += (rz * k[0] + fz * k[1]) * .12; clampLight(Lt.t); manual(steering || 'floor'); }
-  else if(k && e.shiftKey){ e.preventDefault(); if(k[0]) ORB.az -= k[0] * (F.type === 'frag' ? Math.min(.055, .22 / F.eyeR) : .12); if(k[1]) setZoom(ORB.zoom * (1 - k[1] * (F.type === 'frag' ? Math.min(.04, .2 / F.eyeR) : .08))); looked(); }
+  else if(k && e.shiftKey){ e.preventDefault(); if(k[0]) ORB.az -= k[0] * .12; if(k[1]) setZoom(ORB.zoom * (1 - k[1] * (F.type === 'frag' ? Math.min(.04, .2 / F.eyeR) : .08))); looked(); }
   if(e.key === 'R' && e.shiftKey && e.altKey){ try { localStorage.removeItem(KEY); } catch {} location.reload(); }
 });
 
@@ -2559,20 +2523,6 @@ function keepExposure(shots, era, image){
     if(photos.length === 2 && total === 13){ shots[e] = [photos[1]]; break; }
     total -= photos.length; delete shots[e];
   }
-}
-const arcEnd = new THREE.Vector3(), arcStart = new THREE.Vector3();
-function openArc(){
-  if(F.type !== 'frag' || leaving || ready || camera.position.distanceTo(F.eye) < .50) return false;
-  camera.updateMatrixWorld();
-  for(let k = 0; k < F.prims.length; k++){
-    const a = F.prims[k], b = F.prims[(k + 1) % F.prims.length];
-    if(!coatNear(a[4],a[5],a[6]) || !coatNear(b[1],b[2],b[3])) continue;
-    arcEnd.set(a[4],a[5],a[6]).project(camera);
-    arcStart.set(b[1],b[2],b[3]).project(camera);
-    if(Math.abs(arcEnd.x) >= .98 || Math.abs(arcEnd.y) >= .98 || Math.abs(arcEnd.z) >= 1) continue;
-    if(Math.hypot((arcEnd.x-arcStart.x)*V.w, (arcEnd.y-arcStart.y)*V.h) < 2 * Math.max(3, V.h*.012)) return true;
-  }
-  return false;
 }
 // The album print fades. Source JPEGs, comparison views and downloaded PNGs stay intact.
 function agePrint(image, photo, layer){
@@ -2788,7 +2738,7 @@ function capturePhoto(trail = null, seconds = 0){
       S.exposed[curEra] = true;
       const firstPair = !S.comparedStrata && !S.shots[curEra] && Object.keys(S.shots).length === 1;
       keepExposure(S.shots, curEra, { taken:Date.now(), seconds:+seconds.toFixed(1), src:tc.toDataURL('image/jpeg', .72),
-        arc:openArc(), view:{az:ORB.az, el:ORB.el, distance:ORB.r * ORB.zoom, center:_look.toArray()} });
+        view:{az:ORB.az, el:ORB.el, distance:ORB.r * ORB.zoom, center:_look.toArray()} });
       if(cueKind === 'keep') clearCue();
       if(firstPair){
         S.comparedStrata = true;
@@ -2830,20 +2780,6 @@ $('snd').addEventListener('click', () => {
   if(AC){ AC.resume?.(); rustle.master.gain.setTargetAtTime(soundOn ? .9 : 0, AC.currentTime, .08); }
   $('snd').textContent = soundOn ? M.soundOn : M.soundOff; $('snd').setAttribute('aria-pressed', String(soundOn));
 });
-let humO = null;
-function hum(){
-  if(!AC || !rustle) return;
-  const on = soundOn && F.type === 'frag' && leaving === 0;
-  if(!humO){
-    if(!on) return;
-    const g = AC.createGain(); g.gain.value = 0; g.connect(rustle.master);
-    const a = AC.createOscillator(), b = AC.createOscillator(); a.type = b.type = 'sine'; a.frequency.value = 220; b.frequency.value = 226;
-    a.connect(g); b.connect(g); a.start(); b.start(); humO = { g, b };
-  }
-  const t = AC.currentTime;
-  humO.g.gain.setTargetAtTime(on ? .012 + .05 * align * align : 0, t, .15);
-  humO.b.frequency.setTargetAtTime(220 + (1 - align) * 6, t, .1);
-}
 let lampO = null;
 function lampHum(){
   if(!AC || !rustle) return;
@@ -2884,6 +2820,30 @@ function chime(){
 
 /* ---------- save: only the dust resting on things; the air and the floor are made fresh ---------- */
 const REC = 11;
+// Keep album indices and completed entries stable, including old circle photographs.
+// Strip only the suspended bars from the packed dust at each visited lamp.
+function retireFragments(place){
+  const layers = place.eras;
+  if(!layers?.some(e=>e.type==='frag')) return;
+  if(place.rest){
+    try {
+      const raw = atob(place.rest), kept = [];
+      for(let o=0; o+REC<=raw.length; o+=REC){
+        if(layers[raw.charCodeAt(o+7)]?.type !== 'frag') kept.push(raw.slice(o,o+REC));
+      }
+      place.rest = btoa(kept.join(''));
+    } catch { place.rest = ''; }
+  }
+  const i = layers.length-1;
+  if(layers[i].type !== 'frag') return;
+  if(place.left.length > i || place.shots?.[i] || place.exposed?.[i]){
+    if(place.left.length === i) place.left.push(M.lineFrag);
+    layers.push({...FIRST,seed:layers[i].seed});
+  }else layers[i] = {...FIRST,seed:layers[i].seed};
+  place.phase = null; delete place.plan;
+}
+retireFragments(S);
+for(const place of Object.values(S.places)) retireFragments(place);
 function save(){
   let m = 0; for(let i = 0; i < N; i++) if(st[i] === 1) m++;
   const b = new Uint8Array(m * REC), dv = new DataView(b.buffer);
@@ -3141,7 +3101,7 @@ function step(dt, lampDt = dt){
   let pressing = false;
   for(let i = 0; i < parts; i++) pressing = moveLight(dt / parts) || pressing;
   // as a thing leaves the small light dims for a while, then slowly finds itself again
-  { const target = leaving > 2.5 ? .4 : 1; Lt.pow += clamp(target - Lt.pow, -dt * .9, dt * (leaving > 0 ? .25 : .5)); }
+  { const target = leaving > 0 ? 1 - .37 * Math.sin(Math.PI * leaving / FADE_TIME) : 1; Lt.pow += clamp(target - Lt.pow, -dt * .9, dt * (leaving > 0 ? .25 : .5)); }
   leanView(dt);
   driftView(dt);
   placeFoot();
@@ -3164,11 +3124,6 @@ function step(dt, lampDt = dt){
   if(lampDt > 0){ stepLamp(lampDt); lampHum(); }
   visitEcho();
   brushFloor(dt);
-  if(F.type === 'frag' && leaving === 0){
-    const a = clamp(1 - camera.position.distanceTo(F.eye) / 3.2, 0, 1);   // warmer from a long way off
-    align += (a - align) * Math.min(1, dt * 4);
-  } else align += (0 - align) * Math.min(1, dt * 2);
-  U.uAlign.value = F.type === 'frag' ? Math.sqrt(align) : align; hum();
   halo.position.copy(Lt.p); halo.quaternion.copy(camera.quaternion);
   if(!reduced){
     const g = orbExpression.glance;
@@ -3211,12 +3166,13 @@ function step(dt, lampDt = dt){
   for(let i = 0; i < N; i++){
     let x = px[i], y = py[i], z = pz[i];
     const dx = x - lx, dy = y - ly, dz = z - lz, d2 = dx * dx + dy * dy + dz * dz;
+    if(leaving > 0 && releaseAt[i] && leaving <= releaseAt[i] && st[i] === 1 && era[i] === curEra) exhale(i);
     const s = st[i];
     if(s !== 0){
       // resting dust: lifted by the light's edge; older shells crumble with time
       // the coat of the present thing gives way in the column of warm air right over the light, not all at once
       const undo = s === 1 && era[i] === curEra && !ghost[i]
-        ? F.type !== 'self' && dx * dx + dz * dz < NEAR2 && dy > -.4 && dy < 1.3 && rnd() < dt * 5 * linger
+        ? !ready && !leaving && F.type !== 'self' && dx * dx + dz * dz < NEAR2 && dy > -.4 && dy < 1.3 && rnd() < dt * 5 * linger
         : s === 2
           // dust on the floor gives way under the light along a ragged edge, so it leaves a swept track, not a ring
           ? d2 < .16 * (.72 + .56 * ((i * .6180339) % 1))
@@ -3326,8 +3282,7 @@ function step(dt, lampDt = dt){
     if(ready <= 0){ ready = 0; leave(); }
   } else if(leaving > 0){
     leaving -= dt;
-    U.uFlash.value = Math.max(0, U.uFlash.value - dt * .6);
-    U.uFormOn.value = Math.max(0, leaving - 5) / 2;
+    U.uFormOn.value = smooth01(leaving / FADE_TIME);
     if(U.uFormOn.value <= 0) occ.visible = false;
     if(leaving <= 0){ leaving = 0; if(TR.pending && !TR.on){ TR.look = 0; TR.lookK = TR.pending; } else nextEra(); TR.pending = 0; }
   } else if(TR.look >= 0){
@@ -3342,28 +3297,18 @@ function step(dt, lampDt = dt){
 
       } else if(F.type === 'self'){
         if(selfT > .8 && Lt.p.y < .56 && Math.hypot(Lt.p.x-F.x,Lt.p.z-F.z) < .3) tendSurface(.55, 5);
-      } else if(brushing && brushTime > 24 && F.type !== 'frag'){
+      } else if(brushing && brushTime > 24){
         tendSurface(.95, brushTime > 45 ? 10 : 6);
       }
     }
     U.uCoat.value = Math.min(1, coverage / goal);
     if(!toldGather && coverage > .14 && !S.left.length){ toldGather = true; say(T.gather, 8); }
     // Give a nearly complete but stalled coat a way out, with its own
-    // alignment or reveal gesture still required below.
+    // reveal gesture still required below.
     if(coverage > peakCov + .01){ peakCov = coverage; peakAt = now; }
     const settled = coatAge >= 105 && coverage >= goal * .85 && now - peakAt > 14;
     const full = mature && (coverage >= goal || settled);
-    if(F.type === 'frag'){
-      if(!orbSeconds && everTouched && !S.arcHint && !cueKind && $('logp').hidden && $('pickp').hidden && openArc()){
-        S.arcHint = true;
-        showCue('arc', KO ? '두 조각이 이어졌습니다. 이 구도를 남길 수 있어요.' : 'Two edges meet. You can keep this view.', $('keep'));
-      }
-      if(!orbSeconds && coverage >= goal && align < .86 && !S.circleHint && !document.hidden && $('pickp').hidden && $('logp').hidden){
-        S.circleHint = true; showCue('circle', turnHint()); save();
-      }
-      // shown enough, and seen from its one place for a moment: then it is complete
-      if(full && align > .86){ alignHold += .5; if(alignHold >= 1.5) announce(); } else alignHold = 0;
-    } else if(F.type === 'lantern'){
+    if(F.type === 'lantern'){
       if(full){
         if(U.uReveal.value > .8) announce();
         else if(!S.lanternHint && everTouched){
@@ -3531,7 +3476,7 @@ function showDebug(){
     `dpr ${devicePixelRatio} -> ${renderer.getPixelRatio().toFixed(2)}  level ${QL.level}  aspect ${camera.aspect.toFixed(3)}`,
     `geometries ${renderer.info.memory.geometries}  lamp ${S.lamp}  cone ${U.uLampSteps.value}  shadow ${U.uLampShK.value.toFixed(2)}  lamp map ${lampPasses}/s`,
     `frame ${(QL.avg * 1000).toFixed(1)}ms  step ${stepMs.toFixed(1)}ms  n ${N}`,
-    `stratum ${curEra + 1} ${F.type}${F.moving ? ' moving' : ''}  coverage ${coverage.toFixed(2)} / ${(coatGoal()).toFixed(2)}${F.type === 'frag' ? '  view ' + align.toFixed(2) : ''}`,
+    `stratum ${curEra + 1} ${F.type}${F.moving ? ' moving' : ''}  coverage ${coverage.toFixed(2)} / ${(coatGoal()).toFixed(2)}`,
     `weather ${WX.name}${wxTo ? ' → ' + wxTo.name : ''}   layer ${coatAge.toFixed(0)}s   lamp ${TR.stay.toFixed(0)}s`,
     `height ${Lt.p.y.toFixed(2)} → ${(Lt.h ?? GLIDE).toFixed(2)}  ${steering || 'auto'}  hold ${TR.reach.toFixed(2)}s`,
     `orb ${W.elapsed ? 'wandering ' + W.elapsed.toFixed(1) + 's' : 'waiting'}`,
@@ -3580,7 +3525,7 @@ function enterPlace(){
   placeCamera();
   // taken up where it was left: an announced thing still leaves, with the time it had left; one already leaving has gone
   if(PH && (PH.leaving || S.left.length > curEra)){ U.uFormOn.value = 0; occ.visible = false; nextEra(); }
-  else if(PH && PH.ready > 0){ ready = Math.max(1.5, PH.ready); U.uFlash.value = .2; }
+  else if(PH && PH.ready > 0){ ready = Math.max(1.5, PH.ready); U.uFlash.value = 0; }
   renderLog();
   buildClouds();
 }
@@ -3639,7 +3584,7 @@ window.__strata = {
   orbit:(az, el) => { ORB.az = az; if(el != null) ORB.el = el; },
   form:() => ({ x:F.x, z:F.z, type:F.type }),
   height:() => +Lt.p.y.toFixed(3),
-  align:() => ({ ready:+ready.toFixed(2), align:+align.toFixed(3), hold:alignHold, view:S.eras[curEra].view || null, moving:!!F.moving, movingNow, pose:[+F.x.toFixed(2), +F.z.toFixed(2), +F.rot.toFixed(2)] }),
+  align:() => ({ ready:+ready.toFixed(2), moving:!!F.moving, movingNow, pose:[+F.x.toFixed(2), +F.z.toFixed(2), +F.rot.toFixed(2)] }),
   zoom:z => { ORB.zoom = z; },
   airSh:v => { U.uAirSh.value = v; },
   airOff:() => { air.visible = false; },
