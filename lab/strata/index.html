@@ -41,8 +41,6 @@ body{background:var(--ground); color:var(--ink); font-family:var(--sans); overfl
 html,body{-webkit-user-select:none; user-select:none; -webkit-touch-callout:none}
 select,input,textarea{-webkit-user-select:auto; user-select:auto}
 #stage{position:fixed; inset:0; touch-action:none; cursor:crosshair; outline:none}
-#logb.unsaved::after{content:" !";color:#ffc993}
-#logp #storageNotice{color:#ffc993;margin-bottom:12px}
 #stage.grabbable{cursor:grab}
 #stage.orbiting{cursor:grabbing}
 #stage canvas{display:block; width:100%; height:100%}
@@ -131,7 +129,7 @@ body.quiet .bar button,body.quiet .bar a{pointer-events:none}
   <button type="button" id="keep"></button>
   <button type="button" id="snd" aria-pressed="false"></button>
 </header>
-<section id="logp" hidden><h2 id="logh"></h2><p id="storageNotice" role="status" hidden></p><details id="compare" hidden><summary id="compareLabel"></summary><div class="pair" id="pair"></div></details><p id="storyline"></p><ol id="logl"></ol></section>
+<section id="logp" hidden><h2 id="logh"></h2><details id="compare" hidden><summary id="compareLabel"></summary><div class="pair" id="pair"></div></details><p id="storyline"></p><ol id="logl"></ol></section>
 <section id="pickp" hidden><nav class="tabs routes" aria-label="Street"><button type="button" id="prevlamp">← Previous lamp</button><button type="button" id="nextlamp">Next lamp →</button></nav><h2 id="pickh"></h2><div id="pickt" class="tabs"></div><ul id="pickl"></ul><button type="button" id="resumeStory" hidden>Return to story</button><p id="pickn"></p><h2 id="lamph">Lamp</h2><div id="lampt" class="tabs"></div></section>
 <div id="shadow-test" hidden><button type="button" id="shadow-start"></button> <button type="button" id="cone-start"></button> <button type="button" id="far-start"></button><output id="shadow-result" aria-live="polite"></output></div>
 <p id="say" class="sr" aria-live="polite"></p>
@@ -156,7 +154,6 @@ const TK = {
   lineFrag:'한 자리에서만 원이었던 것', lineMoving:n => `움직이던 ${n}${jong(n) ? '이' : '가'} 있던 자리`,
   enter:'방에 다른 무언가가 들어왔습니다.', ready:'무언가가 곧 떠나려 합니다.',
   back:'먼지는 그사이에도 계속 내려앉았습니다.',
-  noSave:'이 브라우저에 저장할 수 없어, 창을 닫으면 진행이 사라집니다.',
   era:n => `지층 ${String(n).padStart(2, '0')}`,
   log:'기록', logh:'방에 있었던 것들', none:'아직 떠난 것이 없습니다.', unnamed:'아직 방에 있습니다.',
   soundOn:'● 소리', soundOff:'○ 소리', keep:'남기기', kept:'지금의 방을 이미지로 남겼습니다.',
@@ -175,7 +172,6 @@ const TE = {
   lineFrag:'what was a circle from one place only', lineMoving:n => `where ${n} ${/^(a|an|someone|the) /i.test(n) ? 'was' : 'were'}, moving`,
   enter:'Something else has come into the room.', ready:'Something is about to leave.',
   back:'The dust kept falling while you were away.',
-  noSave:'This browser cannot keep anything; progress is lost when the page is closed.',
   era:n => `Stratum ${String(n).padStart(2, '0')}`,
   log:'Record', logh:'What has been in the room', none:'Nothing has left yet.', unnamed:'Still in the room.',
   soundOn:'● Sound', soundOff:'○ Sound', keep:'Keep', kept:'The room as it is now was saved as an image.',
@@ -376,7 +372,34 @@ function* surfaceOf(F){
     const dx = out[k] - F.x, dz = out[k + 2] - F.z;
     samplesL[k] = fc * dx - fs * dz; samplesL[k + 1] = out[k + 1]; samplesL[k + 2] = fs * dx + fc * dz;
   }
-  return {samplesL,fTop};
+  return {samplesL,fTop,contact:yield* footprint(F)};
+
+}
+// A small local floor slice, built alongside the surface samples. Its contour
+// supplies the opening grains, and the same slice follows a moving object's pose.
+const FOOT=48, SPAN=2.4;
+const footTex=new THREE.DataTexture(new Uint8Array(FOOT*FOOT),FOOT,FOOT,THREE.RedFormat);
+footTex.minFilter=footTex.magFilter=THREE.LinearFilter;
+const footprints=new Map();
+function* footprint(form){
+  if(footprints.has(form.type)) return footprints.get(form.type);
+  const mask=new Uint8Array(FOOT*FOOT), rim=[];
+  if(form.type!=='self'){
+    for(let j=0;j<FOOT;j++){
+      if(j && !(j%4)) yield;
+      const z=((j+.5)/FOOT-.5)*SPAN;
+      for(let i=0;i<FOOT;i++){
+        const x=((i+.5)/FOOT-.5)*SPAN;
+        const d=sdfLocal(form.prims,x,.028,z);
+        mask[j*FOOT+i]=Math.round(255*(1-smooth01((d+.01)/.112)));
+        if(d>=-.012 && d<.027) rim.push([x,z]);
+      }
+    }
+  }
+  if(!rim.length) mask.fill(0);
+  const data={mask,rim};
+  footprints.set(form.type,data);
+  return data;
 }
 let pendingSurface=null;
 function prepareSurface(){
@@ -392,38 +415,25 @@ function makeSamples(cache){
   const work=cache?.work || surfaceOf(F);
   let data=cache?.data;
   while(!data) data=work.next().value;
+  F.rim=data.contact.rim;
+  footTex.image.data=data.contact.mask; footTex.needsUpdate=true;
   samplesL=data.samplesL; fTop=data.fTop;
   samples=new Float32Array(samplesL.length);
   placeSamples();
 }
 
-/* ---------- saved state ---------- */
-let memoryOnly = false;
-let S = (() => {
-  try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if(s && s.v === 1 && Array.isArray(s.eras) && s.eras.length) return s; } catch {}
-  return null;
-})();
-try { localStorage.setItem(KEY + ':probe', '1'); localStorage.removeItem(KEY + ':probe'); } catch { memoryOnly = true; }
-const fresh = !S;
-// Every fresh visit opens with the Christmas tree and snowman pair.
+/* ---------- this visit only ---------- */
+// Progress lives in this document, including return trips between lamps.
+// Never read or overwrite an older browser save.
 const FIRST = { type:'tree', x:.04, z:0, rot:1.2, s:1, part:0, staged:1 };
-
-if(!S) S = { v:1, theme:'winter', eras:[{ ...FIRST, seed:(Math.random() * 2 ** 31) | 0 }], left:[], dust:'', t:Date.now() };
-// the street: S.at is the lamp the light stands under; what happened under every other lamp is kept in S.places.
-// The present place's own record stays where it always was (eras, left, rest, phase, shots), so older saves still open
-S.at = S.at || 0; S.places = S.places || {}; S.order = S.order || { 0:1 };
-// Recent departures break ties between nearby memories. Older saves have only discovery order.
-if(!Array.isArray(S.recent)) S.recent = [];
+const S = {theme:'winter',eras:[{...FIRST,seed:(Math.random()*2**31)|0}],
+  left:[],at:0,places:{},order:{0:1},recent:[],t:Date.now()};
 // Keep the fact of an exposure after its thumbnail rolls out of the album.
 function rememberShots(place){
   place.exposed ||= {};
   for(const layer of Object.keys(place.shots || {})) place.exposed[layer] = true;
 }
 rememberShots(S);
-for(const place of Object.values(S.places)) rememberShots(place);
-// Discard obsolete stroke coordinates on the next normal save.
-delete S.paths; delete S.echoes;
-for(const place of Object.values(S.places)) delete place.paths;
 const PLACE_KEYS = ['resume','exposed', 'eras', 'left', 'rest', 'phase', 'shots', 'pick', 'plan', 'arcHint', 'circleHint', 'comparedStrata'];   // plan: what comes next under this lamp, settled here
 
 /* ---------- renderer ---------- */
@@ -538,6 +548,7 @@ const FAR_G = FAR_K.map(() => 1);   // each further lamp's strength: one calls b
 const ERA_TINT = [[1, .96, .9], [.86, .88, .9], [.98, .84, .72], [.8, .84, .93], [.96, .86, .88], [.9, .92, .8]];
 
 const U = {
+  uFootprint:{value:footTex},
   uReveal:{ value:1 }, uTime:{ value:0 }, uLight:{ value:new THREE.Vector3(0, 1.2, .8) }, uLCol:{ value:LCOL }, uLPow:{ value:0 }, uFallK:{ value:2.2 },
   uProj:{ value:1 }, uAper:{ value:.016 }, uFocusD:{ value:5 }, uMaxPt:{ value:64 }, uStorm:{ value:0 }, uCoat:{ value:0 }, uFlash:{ value:0 }, uTop:{ value:1 }, uFade:{ value:1 }, uFilm:{ value:1 },
   uKey:{ value:new THREE.Vector3(.35, 1, .25).normalize() }, uKeyPow:{ value:0 },
@@ -639,7 +650,7 @@ const floorMat = new THREE.ShaderMaterial({
   fragmentShader:`
     precision highp float;
     varying vec3 vW;
-    uniform vec3 uLight, uLCol; uniform float uLPow, uFallK, uKeyPow; uniform int uShSteps; uniform sampler2D uGround, uTrack; uniform float uStone; uniform vec2 uReach;
+    uniform vec3 uLight, uLCol; uniform float uLPow, uFallK, uKeyPow; uniform int uShSteps; uniform sampler2D uGround, uTrack, uFootprint; uniform float uStone; uniform vec2 uReach;
     ${SDF_GLSL}
     ${LAMP_GLSL}
     float shadow(vec3 ro, vec3 rd, float maxT){
@@ -683,6 +694,12 @@ const floorMat = new THREE.ShaderMaterial({
         vec3 nn = normalize(vec3(-gx * 6., 1., -gz * 6.));
         float gl = pow(max(dot(reflect(-lL, nn), toC), 0.), 14. + wet * 50.) * (.04 + wet * .5);
         c += uLampCol * lf * (albedo * (.55 + .9 * stain) * max(lL.y, 0.) * .72 + gl * .7);   // the ground under the lamp stays dim: the dust is what catches it
+      }
+      vec2 delta=(vW.xz-uForm.xy)/uFormS;
+      if(uFormOn>.001 && dot(delta,delta)<1.44){
+        float co=cos(uForm.w), si=sin(uForm.w);
+        vec2 uv=mat2(co,si,-si,co)*delta/${SPAN.toFixed(1)}+.5;
+        c*=1.-.66*uFormOn*texture2D(uFootprint,uv).r;
       }
       // Soft contact shadow under the orb, spreading and fading as it rises.
       float lift = max(0., uLight.y - .3);
@@ -1896,6 +1913,7 @@ let coatAge = 0, coverage = 0, leaving = 0, toldGather = false, ready = 0;
 let peakCov = 0, peakAt = 0, brushTime = 0, firstContact = -Infinity;
 const adhesion = { ball:1.65, camera:1.55, chair:1.4, bag:1.3, gifts:1.35, sled:1.2, door:1.25, vase:1.15, candles:.85 };
 function startEra(cache){
+  unsupported.fill(0); supportT=1.2;
   coatAge = 0; dustMark = null; lastSweep = -Infinity; peakCov = 0; peakAt = now; brushTime = selfT = 0; firstContact = -Infinity;
   resetIdle();
   curEra = S.eras.length - 1;
@@ -1917,12 +1935,21 @@ function seedEdge(stagger=false){
   if(F.type === 'self') return;
   const ns = samples.length / 3; if(!ns) return;
   const cx = camera.position.x - F.x, cz = camera.position.z - F.z, cl = Math.hypot(cx, cz) || 1;
+  const base=[];
+  if(F.rim.length){
+    // Distribute grains between separate feet and boxes rather than
+    // concentrating the opening patch on the tallest corner.
+    for(let j=0;j<16;j++){
+      const [x,z]=F.rim[Math.floor((j+.5)*F.rim.length/16)];
+      base.push([F.x+(fc*x+fs*z)*F.s,(.036+.013*(j%4))*F.s,F.z+(-fs*x+fc*z)*F.s]);
+    }
+  }
   let best = 0, bs = -1e9;
   for(let k = 0; k < ns; k++){
     const sx = samples[k * 3] - F.x, sy = samples[k * 3 + 1], sz = samples[k * 3 + 2] - F.z;
     const front = (sx * cx + sz * cz) / cl;
-    let v = sy * 1.2 + front;
-    if(F.type === 'tree') v = front - 4 * Math.abs(sy - .52 * F.s);
+    let v = base.length ? front-3*Math.abs(sy-.12*F.s) : sy * 1.2 + front;
+    if(F.type === 'tree') v = front - 4 * Math.abs(sy - .18 * F.s);
     if(F.type === 'wreath'){
       // Start on a side arc, halfway between its inner and outer edges.
       const localX = fc * sx - fs * sz;
@@ -1934,17 +1961,21 @@ function seedEdge(stagger=false){
   }
   const ax = samples[best * 3], ay = samples[best * 3 + 1], az = samples[best * 3 + 2];
   markDust(ax, ay, az);
-  // the nearest twelfth of the surface around that point, whatever the thing's size
-  const near = [];
-  for(let k = 0; k < ns; k++) near.push([(samples[k * 3] - ax) ** 2 + (samples[k * 3 + 1] - ay) ** 2 + (samples[k * 3 + 2] - az) ** 2, k]);
-  near.sort((a, b) => a[0] - b[0]);
-  let j = 0;
-  for(const [, k] of near.slice(0, Math.max(6, Math.round(ns / 12)))){
-    const sx = samples[k * 3], sy = samples[k * 3 + 1], sz = samples[k * 3 + 2];
-    if(stagger) edgeQueue.push(k);
-    else j += coatPatch(sx, sy, sz, 9);
+  const near=[];
+  for(let k=0;k<ns;k++) near.push([(samples[k*3]-ax)**2+(samples[k*3+1]-ay)**2+(samples[k*3+2]-az)**2,k]);
+  near.sort((a,b)=>a[0]-b[0]);
+  const patches=base.concat(near.slice(0,Math.max(6,Math.round(ns/12)-base.length)).map(([,k])=>k));
+  let j=0;
+  for(const patch of patches){
+    if(stagger) edgeQueue.push(patch);
+    else j+=seedPatch(patch);
   }
   return j;
+}
+function seedPatch(patch){
+  if(Array.isArray(patch)) return coatPatch(...patch,9);
+  const k=patch*3;
+  return coatPatch(samples[k],samples[k+1],samples[k+2],9);
 }
 // Restored and seeded grains can move after the main particle pass.
 function syncGrain(i){
@@ -1964,6 +1995,7 @@ function coatPatch(sx, sy, sz, count){
     if(i < 0) break;
     let x = sx + (rnd() - .5) * .05, y = sy + (rnd() - .5) * .05, z = sz + (rnd() - .5) * .05;
     for(let it = 0; it < 4; it++){ const d = sdf(x, y, z); grad(x, y, z); x -= GRAD[0] * d; y -= GRAD[1] * d; z -= GRAD[2] * d; }
+    y=Math.max(.006,y);
     grad(x, y, z);
     px[i] = x; py[i] = y; pz[i] = z; vx[i] = vy[i] = vz[i] = 0;
     st[i] = 1; era[i] = curEra; ghost[i] = 0; lay(i, GRAD[0], GRAD[1], GRAD[2]); kick[i] = .5 + rnd() * .4; paint(i); syncGrain(i); j++;
@@ -1996,8 +2028,7 @@ function unfold(dt){
   // Build the first edge in small patches over the first 1.6 seconds.
   const remaining=Math.max(0,Math.ceil((1.6-arrival)*Math.round(samples.length/36)/1.6));
   while(edgeQueue.length>remaining){
-    const k=edgeQueue.shift()*3;
-    coatPatch(samples[k],samples[k+1],samples[k+2],9);
+    seedPatch(edgeQueue.shift());
   }
   U.uFormOn.value=progress;
   U.uArriving.value=arrival<ARRIVAL_TIME ? 1 : 0;
@@ -2253,7 +2284,6 @@ function nextEra(){
     for(const attr of [a.position,a.aKick,a.aNorm,a.aTint]) attr.needsUpdate=true;
   }
   tintDirty=normDirty=false;
-  saveT=11.55; // snapshot on a later frame; pagehide still saves immediately
   renderLog();
   if(!$('pickp').hidden) renderPick();
   say(T.enter, 6);
@@ -2721,7 +2751,6 @@ stage.addEventListener('keydown', e => {
   }
   if(k && !e.shiftKey){ e.preventDefault(); Lt.t.x += (rx * k[0] + fx * k[1]) * .12; Lt.t.z += (rz * k[0] + fz * k[1]) * .12; clampLight(Lt.t); manual(steering || 'floor'); }
   else if(k && e.shiftKey){ e.preventDefault(); if(k[0]) ORB.az -= k[0] * .12; if(k[1]) setZoom(ORB.zoom * (1 - k[1] * (F.type === 'frag' ? Math.min(.04, .2 / F.eyeR) : .08))); looked(); }
-  if(e.key === 'R' && e.shiftKey && e.altKey){ try { localStorage.removeItem(KEY); } catch {} location.reload(); }
 });
 
 /* ---------- words ---------- */
@@ -3096,30 +3125,6 @@ function chime(){
 
 /* ---------- save: only the dust resting on things; the air and the floor are made fresh ---------- */
 const REC = 11;
-// Keep album indices and completed entries stable, including old circle photographs.
-// Strip only the suspended bars from the packed dust at each visited lamp.
-function retireFragments(place){
-  const layers = place.eras;
-  if(!layers?.some(e=>e.type==='frag')) return;
-  if(place.rest){
-    try {
-      const raw = atob(place.rest), kept = [];
-      for(let o=0; o+REC<=raw.length; o+=REC){
-        if(layers[raw.charCodeAt(o+7)]?.type !== 'frag') kept.push(raw.slice(o,o+REC));
-      }
-      place.rest = btoa(kept.join(''));
-    } catch { place.rest = ''; }
-  }
-  const i = layers.length-1;
-  if(layers[i].type !== 'frag') return;
-  if(place.left.length > i || place.shots?.[i] || place.exposed?.[i]){
-    if(place.left.length === i) place.left.push(M.lineFrag);
-    layers.push({...FIRST,seed:layers[i].seed});
-  }else layers[i] = {...FIRST,seed:layers[i].seed};
-  place.phase = null; delete place.plan;
-}
-retireFragments(S);
-for(const place of Object.values(S.places)) retireFragments(place);
 function save(){
   let m = 0; for(let i = 0; i < N; i++) if(st[i] === 1) m++;
   const b = new Uint8Array(m * REC), dv = new DataView(b.buffer);
@@ -3138,37 +3143,6 @@ function save(){
   const cg = []; for(let i = 0; i < N; i++) if(carry[i] && st[i] === 0) cg.push([+(px[i] - Lt.p.x).toFixed(3), +(py[i] - Lt.p.y).toFixed(3), +(pz[i] - Lt.p.z).toFixed(3), from[i]]);
   if(cg.length) S.carry = { age:+carryAge.toFixed(1), g:cg }; else delete S.carry;
   S.night = NIGHT.t >= 0 ? +NIGHT.t.toFixed(1) : -1;
-  // A storage error can be transient. Retry on the normal save cadence and on pagehide.
-  writeSave();
-}
-function storageStatus(failed){
-  const notice = $('storageNotice');
-  notice.hidden = !failed;
-  notice.textContent = failed ? T.noSave : '';
-  $('logb').classList.toggle('unsaved', failed);
-  if(failed && !memoryOnly) say(T.noSave);
-  memoryOnly = failed;
-}
-function writeSave(){
-  // when the browser's room runs short, what is written gives up half of what lay at the place furthest down the
-  // street, and again if need be. Only the written copy is thinned: the page keeps everything while it is open
-  let W = S;
-  for(let tries = 0; tries < 8; tries++){
-    try {
-      localStorage.setItem(KEY, JSON.stringify(W));
-      if(memoryOnly) storageStatus(false);
-      return;
-    }
-    catch { if(W === S) W = { ...S, places:{ ...S.places } }; if(!thinFarthest(W)) break; }
-  }
-  storageStatus(true);
-}
-function thinFarthest(W){
-  const ks = Object.keys(W.places).map(Number).filter(k => (W.places[k].rest || '').length > 600).sort((a, b) => Math.abs(b - W.at) - Math.abs(a - W.at));
-  if(!ks.length) return false;
-  const P = W.places[ks[0]], str = atob(P.rest), m = Math.floor(str.length / REC);
-  let out = ''; for(let i = 0; i < m; i += 2) out += str.slice(i * REC, (i + 1) * REC);
-  W.places[ks[0]] = { ...P, rest:btoa(out) }; return true;
 }
 function takeCargo(cargo){
   for(let i = N - 1, c = 0; i >= 0 && c < cargo.length; i--){
@@ -3365,6 +3339,31 @@ function moveLight(dt){
   if(!steering) Lt.v.y = 0;
   return pressing;
 }
+// Only retired shells can lose support. Flood occupied cells from the floor
+// and the live form, then release disconnected grains over several seconds.
+const cells=new Uint8Array(32**3), queue=new Uint16Array(cells.length);
+const unsupported=new Uint8Array(N);
+let supportT=0;
+function checkSupport(){
+  cells.fill(0); unsupported.fill(0);
+  let head=0,tail=0;
+  const key=i=>(16+Math.floor(px[i]/.14))+32*(16+Math.floor(pz[i]/.14))+1024*(1+Math.floor(Math.max(0,py[i])/.14));
+  for(let i=0;i<N;i++){
+    if(st[i]!==1) continue;
+    const k=key(i);
+    if(cells[k]===2) continue;
+    if(py[i]<.14 || (era[i]===curEra && !ghost[i])){ cells[k]=2; queue[tail++]=k; }
+    else cells[k]=1;
+  }
+  while(head<tail){
+    const k=queue[head++];
+    for(let y=-1024;y<=1024;y+=1024) for(let z=-32;z<=32;z+=32) for(let x=-1;x<=1;x++){
+      const q=k+y+z+x;
+      if(cells[q]===1){ cells[q]=2; queue[tail++]=q; }
+    }
+  }
+  for(let i=0;i<N;i++) if(st[i]===1 && cells[key(i)]===1) unsupported[i]=1;
+}
 function step(dt, lampDt = dt){
   const t0 = performance.now();
   time += dt; U.uTime.value = time;
@@ -3435,6 +3434,9 @@ function step(dt, lampDt = dt){
     selfT = linger > .9 ? selfT + dt : 0;
     if(selfT > 2 && Lt.p.y < .56 && Math.hypot(Lt.p.x - F.x, Lt.p.z - F.z) > .3 && coverage < .3) moveSelf();
   }
+  if(curEra && !TR.on && !leaving && (supportT-=dt)<=0){
+    checkSupport(); supportT=1.1;
+  }
   const teasing=leaving>0 && leaving<FADE_TIME-1.15 && !reduced;
   const pairedSnow = F.type === 'snowman' && S.eras[curEra].staged === 2;
   const fx = F.x, fz = F.z, fb2 = fBound * fBound, formOn = leaving === 0 && ready === 0;
@@ -3468,6 +3470,9 @@ function step(dt, lampDt = dt){
         const r = Math.sqrt(d2) + 1e-4;
         st[i] = 0; freeCount++; vx[i] = dx / r * 1.1 + lvx * .4; vy[i] = dy / r * 1.1 + .35 + lvy * .4; vz[i] = dz / r * 1.1 + lvz * .4;
         kick[i] = 1; e += 1; paint(i);
+      } else if(s===1 && era[i]<curEra && unsupported[i] && rnd()<dt*.42*erosionRate(era[i])){
+        st[i]=0; freeCount++; vx[i]=.025*Math.cos(ph[i]); vz[i]=.025*Math.sin(ph[i]);
+        vy[i]=-.045; kick[i]=0; paint(i);
       } else if(s === 1 && era[i] < curEra && rnd() < dt * .0012 * WX.erode * erosionRate(era[i]) * (curEra - era[i]) ** 1.6){
         st[i] = 0; freeCount++; vx[i] = vy[i] = vz[i] = 0; paint(i);
       } else if(s === 2) age[i] += dt;
@@ -3612,7 +3617,7 @@ function step(dt, lampDt = dt){
   }
   stepMs = stepMs * .9 + (performance.now() - t0) * .1;
 }
-let raf = 0, saveT = 0;
+let raf = 0;
 const QL = { level:0, scale:1, avg:1 / 60, t:0, good:0, tried:null, capped:false, noClimb:0, clock:0, climbAt:-1e9 };
 const LEVELS = coarse
   ? [[1, 64], [.8, 64], [.66, 40], [.66, 26], [.55, 18]]
@@ -3673,7 +3678,6 @@ function frame(){
   if(XF.want) holdFrame(); else drawDissolve(dt);
   updateRoutes();
   sampleExposure();
-  saveT += dt; if(saveT > 12){ saveT = 0; save(); }
   raf = requestAnimationFrame(frame);
 }
 
@@ -3847,16 +3851,14 @@ enterPlace();
 checkNight();
 if(S.carry && Array.isArray(S.carry.g)){ takeCargo(S.carry.g); carryAge = Math.min(89, S.carry.age || 0); }
 renderLog();
-if(memoryOnly){ storageStatus(true); say(T.noSave); }
-else if(fresh) say(coarse ? T.firstTouch : T.first, 12);
-else say(Date.now() - (S.t || 0) > 3600e3 ? T.back : T.enter, 6);
+say(coarse ? T.firstTouch : T.first, 12);
 addEventListener('resize', resize);
 visualViewport?.addEventListener('resize', resize);
 document.addEventListener('visibilitychange', () => { if(!document.hidden) resize(); });
 if('ResizeObserver' in window) new ResizeObserver(() => resize()).observe(stage);
-addEventListener('pagehide', save);
-document.addEventListener('visibilitychange', () => { if(document.hidden) save(); });
-if(fresh) setTimeout(() => {
+// A browser history restore reuses the whole document. A tab switch does not.
+addEventListener('pageshow',e=>{ if(e.persisted) location.reload(); });
+setTimeout(() => {
   if(!everTouched && curEra === 0 && !leaving && !ready && !document.hidden && $('pickp').hidden && $('logp').hidden)
     showCue('light', KO ? '빛을 옆으로 쓸어보세요.' : 'Sweep the light sideways.');
 }, 3500);
@@ -3872,9 +3874,9 @@ window.__strata = {
   lampInfo:() => ({ k:+U.uLampShK.value.toFixed(3), steps:U.uLampSteps.value, passes:lampPasses, moving:movingNow }),
   quality:() => ({ ...QL, maxPt:U.uMaxPt.value, dpr:renderer.getPixelRatio() }),
   probe:() => Object.fromEntries(Object.entries(U).filter(([, u]) => typeof u.value === 'number').map(([k, u]) => [k, +u.value.toFixed(4)]).concat([['TRt', +TR.t.toFixed(3)], ['TRon', TR.on], ['ql', QL.level], ['Lh', +Lt.h.toFixed(3)], ['Lpy', +Lt.p.y.toFixed(3)]])),
-  saved:() => (localStorage.getItem(KEY) || '').length,
+  saved:() => 0,
   state:() => { let rest = 0, flo = 0, held = 0; for(let i = 0; i < N; i++){ if(st[i] === 1){ rest++; if(era[i] === curEra) held++; } else if(st[i] === 2) flo++; }
-    return { held, era:curEra + 1, form:F.type, coverage:+coverage.toFixed(3), goal:coatGoal(), coatAge:+coatAge.toFixed(2), minAge:+coatMin().toFixed(2), leaving:+leaving.toFixed(2), n:N, free:freeCount, resting:rest, floor:flo, samples:samples.length / 3, stepMs:+stepMs.toFixed(2), left:S.left.length, light:Lt.p.toArray().map(v => +v.toFixed(2)), mem:memoryOnly }; },
+    return { held, era:curEra + 1, form:F.type, coverage:+coverage.toFixed(3), goal:coatGoal(), coatAge:+coatAge.toFixed(2), minAge:+coatMin().toFixed(2), leaving:+leaving.toFixed(2), n:N, free:freeCount, resting:rest, floor:flo, samples:samples.length / 3, stepMs:+stepMs.toFixed(2), left:S.left.length, light:Lt.p.toArray().map(v => +v.toFixed(2)), mem:true }; },
   fast:(sec, mode = 'idle') => {   // run the dust without drawing; mode 'guide' keeps the light circling the thing
     const dt = 1 / 30;
     for(let t = 0; t < sec; t += dt){
@@ -3934,7 +3936,7 @@ window.__strata = {
   restLens:() => Object.fromEntries(Object.entries(S.places).map(([k, P]) => [k, (P.rest || '').length])),
   lt:() => ({ p:Lt.p.toArray().map(v => +v.toFixed(2)), f:[+F.x.toFixed(2), +F.z.toFixed(2)], look:+TR.look.toFixed(2), on:TR.on, at:S.at, ready:+ready.toFixed(1), leaving:+leaving.toFixed(1), orb:+W.elapsed.toFixed(1), target:ORB.target.toArray().map(v => +v.toFixed(2)), type:F.type }),
   pools:() => { const r = stage.getBoundingClientRect(); return [1, -1].map(k => { const v = poolOf(k).project(camera); return { k, on:v.z > -1 && v.z < 1, x:Math.round(r.left + (v.x + 1) / 2 * r.width), y:Math.round(r.top + (1 - v.y) / 2 * r.height) }; }); },
-  streetStep:sec => { for(let t = 0; t < sec; t += 1 / 30) stepStreet(1 / 30); return { at:S.at, on:TR.on, reachK:TR.reachK, reach:+TR.reach.toFixed(2), night:+NIGHT.t.toFixed(1), nightDone:S.nightDone || 0, street:U.uStreet.value.toArray().map(v => +v.toFixed(2)), memoryOnly }; },
+  streetStep:sec => { for(let t = 0; t < sec; t += 1 / 30) stepStreet(1 / 30); return { at:S.at, on:TR.on, reachK:TR.reachK, reach:+TR.reach.toFixed(2), night:+NIGHT.t.toFixed(1), nightDone:S.nightDone || 0, street:U.uStreet.value.toArray().map(v => +v.toFixed(2)), memoryOnly:true }; },
   street:() => ({ why:TR.why, pending:TR.pending, at:S.at, order:{ ...S.order }, places:Object.keys(S.places).map(Number).sort((a, b) => a - b), on:TR.on, reach:+TR.reach.toFixed(2), reachK:TR.reachK, clouds:[...clouds.keys()], cloudN:[...clouds.values()].map(c => c.geometry.attributes.position.count), era:curEra, type:F.type }),
   lightScreen:() => { const v = Lt.p.clone().project(camera), r = stage.getBoundingClientRect(); return [Math.round(r.left + (v.x + 1) / 2 * r.width), Math.round(r.top + (1 - v.y) / 2 * r.height)]; },
   heldAt:() => { let x = 0, y = 0, z = 0, n = 0; for(let i = 0; i < N; i++) if(st[i] === 1 && era[i] === curEra && !ghost[i]){ x += px[i]; y += py[i]; z += pz[i]; n++; } return n ? [x / n, y / n, z / n, n] : null; },
