@@ -332,15 +332,18 @@ function sdfLocal(prims, x, y, z){
 }
 let F = null, fc = 1, fs = 0, fBound = 1;      // current form, its cos/sin, bounding radius
 function setFormFrame(){ fc = Math.cos(F.rot); fs = Math.sin(F.rot); fBound = F.bound || 1.35 * F.s; }
-function sdf(x, y, z){
+function sdf(x,y,z){ return distanceAt(F,fc,fs,x,y,z); }
+function distanceAt(F,fc,fs,x,y,z){
   const dx = x - F.x, dz = z - F.z;
   const lx = fc * dx - fs * dz, lz = fs * dx + fc * dz;
   return sdfLocal(F.prims, lx / F.s, y / F.s, lz / F.s) * F.s;
 }
 const GRAD = [0, 0, 0];
-function grad(x, y, z){
+function grad(x,y,z){ gradientAt(F,fc,fs,x,y,z); }
+function gradientAt(F,fc,fs,x,y,z){
   const e = .006;
-  const a = sdf(x + e, y - e, z - e), b = sdf(x - e, y - e, z + e), c = sdf(x - e, y + e, z - e), d = sdf(x + e, y + e, z + e);
+  const a = distanceAt(F,fc,fs,x + e, y - e, z - e), b = distanceAt(F,fc,fs,x - e, y - e, z + e);
+  const c = distanceAt(F,fc,fs,x - e, y + e, z - e), d = distanceAt(F,fc,fs,x + e, y + e, z + e);
   let gx = a - b - c + d, gy = -a - b + c + d, gz = -a + b - c + d;
   const l = Math.hypot(gx, gy, gz) || 1; GRAD[0] = gx / l; GRAD[1] = gy / l; GRAD[2] = gz / l;
 }
@@ -354,21 +357,44 @@ function placeSamples(){
     samples[k] = F.x + fc * lx + fs * lz; samples[k + 1] = samplesL[k + 1]; samples[k + 2] = F.z - fs * lx + fc * lz;
   }
 }
-function makeSamples(){
+// Project a few points per tick while the old form is still in view.
+function* surfaceOf(F){
+  const fc=Math.cos(F.rot), fs=Math.sin(F.rot);
+  const sdf=(x,y,z)=>distanceAt(F,fc,fs,x,y,z);
+  const grad=(x,y,z)=>gradientAt(F,fc,fs,x,y,z);
   const out = [], r = rng(F.seed ^ 0x2545f491);
   for(let t = 0; t < 9000 && out.length < 300 * 3; t++){
+    if(t && t%12===0) yield;
     let x = F.x + (r() - .5) * 2.4 * F.s, y = r() * 1.7 * F.s, z = F.z + (r() - .5) * 2.4 * F.s;
     let d = 0;
     for(let k = 0; k < 8; k++){ d = sdf(x, y, z); grad(x, y, z); x -= GRAD[0] * d; y -= GRAD[1] * d; z -= GRAD[2] * d; }
     if(Math.abs(sdf(x, y, z)) < .004 && y > .02 && GRAD[1] > -.35) out.push(x, y, z);
   }
-  samples = new Float32Array(out);
-  fTop = .5; for(let k = 1; k < out.length; k += 3) if(out[k] > fTop) fTop = out[k];
-  samplesL = new Float32Array(out.length);
+  let fTop = .5; for(let k = 1; k < out.length; k += 3) if(out[k] > fTop) fTop = out[k];
+  const samplesL = new Float32Array(out.length);
   for(let k = 0; k < out.length; k += 3){
     const dx = out[k] - F.x, dz = out[k + 2] - F.z;
     samplesL[k] = fc * dx - fs * dz; samplesL[k + 1] = out[k + 1]; samplesL[k + 2] = fs * dx + fc * dz;
   }
+  return {samplesL,fTop};
+}
+let pendingSurface=null;
+function prepareSurface(){
+  if(TR.pending) return;
+  if(!pendingSurface){
+    const entry=upcoming((Math.random()*2**31)|0);
+    pendingSurface={entry,work:surfaceOf(makeForm(entry))};
+    if(entry.type!=='self') meshFor(entry.type);
+  }
+  if(!pendingSurface.data) pendingSurface.data=pendingSurface.work.next().value;
+}
+function makeSamples(cache){
+  const work=cache?.work || surfaceOf(F);
+  let data=cache?.data;
+  while(!data) data=work.next().value;
+  samplesL=data.samplesL; fTop=data.fTop;
+  samples=new Float32Array(samplesL.length);
+  placeSamples();
 }
 
 /* ---------- saved state ---------- */
@@ -508,7 +534,7 @@ const U = {
   uProj:{ value:1 }, uAper:{ value:.016 }, uFocusD:{ value:5 }, uMaxPt:{ value:64 }, uStorm:{ value:0 }, uCoat:{ value:0 }, uFlash:{ value:0 }, uTop:{ value:1 }, uFade:{ value:1 }, uFilm:{ value:1 },
   uKey:{ value:new THREE.Vector3(.35, 1, .25).normalize() }, uKeyPow:{ value:0 },
   uPA:{ value:Array.from({ length:12 }, () => new THREE.Vector4()) }, uPB:{ value:Array.from({ length:12 }, () => new THREE.Vector4()) },
-  uPN:{ value:0 }, uForm:{ value:new THREE.Vector4() }, uFormS:{ value:1 }, uFormOn:{ value:0 },
+  uPN:{ value:0 }, uForm:{ value:new THREE.Vector4() }, uFormS:{ value:1 }, uFormOn:{ value:0 }, uArriving:{ value:0 },
   uAir:{ value:1 }, uAirSh:{ value:1 },
   uLamp:{ value:LAMP.head }, uLampDir:{ value:LAMP.dir }, uLampCol:{ value:new THREE.Color(.84, .89, 1) }, uLampPow:{ value:0 },
   uLampSh:{ value:null }, uNight:{ value:0 }, uFar:{ value:FAR_LAMPS }, uFarPow:{ value:0 }, uFarG:{ value:FAR_G }, uFarW:{ value:[0, 0, 0, 0, 0, 0] }, uFarAir:{ value:6 }, uView:{ value:new THREE.Vector3() }, uStreet:{ value:new THREE.Vector2() }, uSky:{ value:new THREE.Vector3(...CLOCK.sky) }, uWeather:{ value:new THREE.Vector3(WX.snow,WX.rain,0) }, uWet:{ value:WX.wet }, uFog:{ value:WX.fog }, uLampShK:{ value:.25 }, uLampSteps:{ value:CONE_STEPS }, uShSteps:{ value:Q.shadowSteps }, uGround:{ value:null }
@@ -927,7 +953,7 @@ const VS = `
   attribute vec4 aSeed, aTint; attribute float aKick; attribute vec3 aNorm;
   uniform float uReveal, uTime, uProj, uAper, uFocusD, uLPow, uFallK, uKeyPow, uMaxPt, uCoat, uFlash, uStorm;
   uniform vec3 uLight, uLCol, uKey;
-  uniform float uFormOn, uTop;
+  uniform float uFormOn, uTop, uArriving;
   ${LAMP_GLSL}
   varying vec3 vCol; varying float vAlpha, vBlur, vRot, vTilt, vFit, vFilm, vKind;
   vec3 rot(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v*c + cross(k, v)*s + k*dot(k, v)*(1.-c); }
@@ -1026,6 +1052,7 @@ const VS = `
   #endif
     vCol *= mix(vec3(1.),vec3(.89,1.03,1.19),max(flakes,film*up*uWeather.z));
     vAlpha *= mix(1., uReveal, cur);
+    if(uArriving>.5 && cur>.5) vAlpha *= mix(uFormOn,coatLife,.62);
     vAlpha *= 1. + .12 * film * coatLife;
     vFilm = film;
     vCol += vec3(.12, .125, .14) * uStorm * (1. - film) * (1. - cur);   // in a squall the air itself is full of grey
@@ -1913,22 +1940,23 @@ function readHands(){
   echoGeo.setDrawRange(0,i); writing.visible=i>0;
 }
 
-function startEra(){
+function startEra(cache){
   coatAge = 0; dustMark = null; lastSweep = -Infinity; peakCov = 0; peakAt = now; brushTime = selfT = 0; firstContact = -Infinity;
   resetIdle();
   curEra = S.eras.length - 1; readHands();
   const E = S.eras[curEra];
   F = makeForm(E); setFormFrame();
-  buildOccluder(); makeSamples(); U.uTop.value = fTop;
+  buildOccluder(); makeSamples(cache); U.uTop.value = fTop;
   U.uFormOn.value = 1;
   U.uReveal.value = 1;
-  for(let i = 0; i < N; i++) paint(i);
+  for(let i = 0; i < N; i++) if(st[i]!==2) paint(i);
   $('era').textContent = (Object.keys(S.order).length > 1 ? `Lamp ${S.order[S.at]} · ` : '') + M.era(curEra + 1);
   $('bar').classList.toggle('street', Object.keys(S.order).length > 1);
   coverage = 0; toldGather = false; movingNow = false; ready = 0;
   U.uLampShK.value = .25;
 }
-function seedEdge(){
+let edgeQueue=[];
+function seedEdge(stagger=false){
   // a thing never arrives wholly unseen: one edge, on the side facing the viewer, already holds a little dust.
   // Not under the empty lamp: there is nothing there until the light itself is still
   if(F.type === 'self') return;
@@ -1958,9 +1986,15 @@ function seedEdge(){
   let j = 0;
   for(const [, k] of near.slice(0, Math.max(6, Math.round(ns / 12)))){
     const sx = samples[k * 3], sy = samples[k * 3 + 1], sz = samples[k * 3 + 2];
-    j += coatPatch(sx, sy, sz, 9);
+    if(stagger) edgeQueue.push(k);
+    else j += coatPatch(sx, sy, sz, 9);
   }
   return j;
+}
+// Restored and seeded grains can move after the main particle pass.
+function syncGrain(i){
+  const a=(i<NM ? gM : gG).attributes, j=i<NM ? i : i-NM;
+  a.position.setXYZ(j,px[i],py[i],pz[i]); a.aKick.array[j]=kick[i];
 }
 function coatPatch(sx, sy, sz, count){
   let j = 0;
@@ -1977,7 +2011,7 @@ function coatPatch(sx, sy, sz, count){
     for(let it = 0; it < 4; it++){ const d = sdf(x, y, z); grad(x, y, z); x -= GRAD[0] * d; y -= GRAD[1] * d; z -= GRAD[2] * d; }
     grad(x, y, z);
     px[i] = x; py[i] = y; pz[i] = z; vx[i] = vy[i] = vz[i] = 0;
-    st[i] = 1; era[i] = curEra; ghost[i] = 0; lay(i, GRAD[0], GRAD[1], GRAD[2]); kick[i] = .5 + rnd() * .4; paint(i); j++;
+    st[i] = 1; era[i] = curEra; ghost[i] = 0; lay(i, GRAD[0], GRAD[1], GRAD[2]); kick[i] = .5 + rnd() * .4; paint(i); syncGrain(i); j++;
   }
   return j;
 }
@@ -1993,16 +2027,35 @@ function tendSurface(range = Infinity, grains = 5){
   }
   if(best >= 0) coatPatch(samples[best], samples[best+1], samples[best+2], grains);   // slow enough to watch a shape come
 }
+const ARRIVAL_TIME=4;
+let arrival=ARRIVAL_TIME, departureStrength=1;
 function arrive(){
-  U.uCoat.value = 0; U.uFlash.value = 0;
-  for(let i = 0; i < N; i++){
-    if(st[i] === 0) continue;
-    const dx = px[i] - F.x, dz = pz[i] - F.z, r = Math.hypot(dx, dz) + 1e-4;
-    const inside = sdf(px[i], py[i], pz[i]) < .02;
-    if(inside || (st[i] === 2 && r < fBound + .5)){
-      const push = inside ? 1.2 : 1.4 * (1 - r / (fBound + .5)) + .2;
-      st[i] = 0; freeCount++; vx[i] = dx / r * push; vz[i] = dz / r * push; vy[i] = .5 + rnd() * .6; kick[i] = .6; paint(i);
-    }
+  arrival=0; sinceMeasure=0; edgeQueue.length=0;
+  U.uFormOn.value=0; U.uArriving.value=1;
+  U.uCoat.value=0; U.uFlash.value=0;
+}
+function unfold(dt){
+  const first=Math.floor(N*smooth01(arrival/ARRIVAL_TIME));
+  arrival=Math.min(ARRIVAL_TIME,arrival+dt);
+  const progress=smooth01(arrival/ARRIVAL_TIME);
+  // Build the first edge in small patches over the first 1.6 seconds.
+  const remaining=Math.max(0,Math.ceil((1.6-arrival)*Math.round(samples.length/36)/1.6));
+  while(edgeQueue.length>remaining){
+    const k=edgeQueue.shift()*3;
+    coatPatch(samples[k],samples[k+1],samples[k+2],9);
+  }
+  U.uFormOn.value=progress;
+  U.uArriving.value=arrival<ARRIVAL_TIME ? 1 : 0;
+  // Interleave floor and shell indices. Leave the incoming coat untouched.
+  const stop=Math.floor(N*progress);
+  for(let j=first;j<stop;j++){
+    const i=(j*8191)%N;
+    if(!st[i] || (st[i]===1 && era[i]===curEra)) continue;
+    const dx=px[i]-F.x, dz=pz[i]-F.z, r=Math.hypot(dx,dz)+1e-4;
+    if(st[i]===2 ? r>=fBound+.5 : sdf(px[i],py[i],pz[i])>=.02) continue;
+    const push=.12+.32*Math.max(0,1-r/(fBound+.5));
+    st[i]=0; freeCount++; vx[i]=dx/r*push; vz[i]=dz/r*push;
+    vy[i]=.18+rnd()*.28; kick[i]=.14; paint(i);
   }
 }
 const occGrid = { cell:.03, nx:0, ny:0, nz:0, a:null };
@@ -2103,6 +2156,9 @@ function exhale(i){
 }
 function leave(){
   clearCue();
+  // A second menu choice can interrupt an arrival.
+  departureStrength=U.uFormOn.value;
+  arrival=ARRIVAL_TIME;
   leaving = FADE_TIME; U.uFlash.value = 0; carryAge = 0;
   releaseAt.fill(0); carriedOut = 0;
   for(let i = 0; i < N; i++){
@@ -2143,17 +2199,19 @@ function resumeCoat(bookmark){
   if(F.moving && phase.mt) setPose(phase.mt);
   // Reuse old points first, then floor and air. Keep other shells and carried grains.
   const raw=atob(bookmark.coat);
-  const data=new DataView(Uint8Array.from(raw,c=>c.charCodeAt(0)).buffer);
+  const bytes=new Uint8Array(raw.length);
+  for(let j=0;j<raw.length;j++) bytes[j]=raw.charCodeAt(j);
+  const data=new DataView(bytes.buffer);
   let o=0;
   for(const pass of [1,2,0]){
     for(let i=0;i<N;i++){
       if(st[i]!==pass || (pass===1 && era[i]!==bookmark.index) || carry[i]) continue;
       if(o+REC>data.byteLength){
         if(pass!==1) break;
-        spawnTop(i); freeCount++; paint(i); continue;
+        spawnTop(i); freeCount++; syncGrain(i); continue;
       }
       if(pass===0) freeCount--;
-      restoreGrain(data,o,i,curEra); kick[i]=0; paint(i); o+=REC;
+      restoreGrain(data,o,i,curEra); kick[i]=0; paint(i); syncGrain(i); o+=REC;
     }
   }
   measure(); U.uCoat.value=Math.min(1,coverage/coatGoal());
@@ -2180,7 +2238,9 @@ function warmNext(){
 function nextEra(){
   if(exposure) finishExposure();
   const n=S.eras.length, P=S.eras[n-1], bookmark=!S.pick && S.resume;
-  S.eras.push(upcoming((Math.random()*2**31)|0));
+  const cache=pendingSurface;
+  pendingSurface=null;
+  S.eras.push(upcoming(cache?.entry.seed ?? ((Math.random()*2**31)|0)));
   delete S.pick; delete S.plan;
   if(bookmark) delete S.resume;
   const incoming = S.eras[n];
@@ -2194,10 +2254,17 @@ function nextEra(){
     }
     if(weight){ incoming.x += clamp(dx / weight, -.24, .24); incoming.z += clamp(dz / weight, -.24, .24); }
   }
-  startEra(); arrive();
+  startEra(cache?.entry.type===incoming.type && cache.entry.seed===incoming.seed ? cache : null);
+  arrive();
   if(bookmark) resumeCoat(bookmark);
-  else seedEdge();
-  save(); thud(); renderLog();
+  else seedEdge(true);
+  for(const g of [gM,gG]){
+    const a=g.attributes;
+    for(const attr of [a.position,a.aKick,a.aNorm,a.aTint]) attr.needsUpdate=true;
+  }
+  tintDirty=normDirty=false;
+  saveT=11.55; // snapshot on a later frame; pagehide still saves immediately
+  thud(); renderLog();
   if(!$('pickp').hidden) renderPick();
   say(T.enter, 6);
   if(everTouched && S.eras[curEra].staged === 2 && F.type === 'snowman'){
@@ -2813,6 +2880,7 @@ function choose(t){
   if(TR.on) return;
   S.homeward=false;
   pauseStory();
+  pendingSurface=null;
   S.pick = t; S.theme = pickTheme; if(ready > 0 || leaving > 0) warmNext();
   TR.pending = 0;
   // what is in the room now leaves at once; if it is already going, the chosen one simply comes next
@@ -3255,7 +3323,9 @@ function moveLight(dt){
     if(d >= CLEAR) continue;
     grad(Lt.p.x, Lt.p.y, Lt.p.z);
     const gx = GRAD[0], gy = steering ? GRAD[1] : Math.max(0,GRAD[1]), gz = GRAD[2];
-    Lt.p.x += gx * (CLEAR - d); Lt.p.y += gy * (CLEAR - d); Lt.p.z += gz * (CLEAR - d);
+    // Ease a light left inside the new volume out instead of snapping it away.
+    const correction=arrival<ARRIVAL_TIME ? Math.min(CLEAR-d, dt/slices*(.35+arrival)) : CLEAR-d;
+    Lt.p.x += gx * correction; Lt.p.y += gy * correction; Lt.p.z += gz * correction;
     const vn = Lt.v.x * gx + Lt.v.y * gy + Lt.v.z * gz;
     if(vn < 0){ Lt.v.x -= gx * vn; if(steering) Lt.v.y -= gy * vn; Lt.v.z -= gz * vn; }
     if(gy > .7) onTop = true;
@@ -3277,6 +3347,7 @@ function moveLight(dt){
 function step(dt, lampDt = dt){
   const t0 = performance.now();
   time += dt; U.uTime.value = time;
+  if(arrival<ARRIVAL_TIME) unfold(dt);
   followHand();
   holdLift(dt);
   steerIdleOrb(dt);
@@ -3420,7 +3491,7 @@ function step(dt, lampDt = dt){
       }
       x += vx[i] * dt; y += vy[i] * dt; z += vz[i] * dt;
       // touching the thing in the room
-      if(formOn){
+      if(formOn && (arrival>=ARRIVAL_TIME || y<fTop*U.uFormOn.value*1.35)){
         const ex = x - fx, ez = z - fz;
         if(ex * ex + ez * ez < fb2 && y < 1.9){
           const d = sdf(x, y, z);
@@ -3474,8 +3545,9 @@ function step(dt, lampDt = dt){
     ready -= dt; U.uFlash.value = Math.max(0, U.uFlash.value - dt * .3);
     if(ready <= 0){ ready = 0; leave(); }
   } else if(leaving > 0){
+    prepareSurface();
     leaving -= dt;
-    U.uFormOn.value = smooth01(leaving / FADE_TIME);
+    U.uFormOn.value = departureStrength*smooth01(leaving / FADE_TIME);
     if(U.uFormOn.value <= 0) occ.visible = false;
     if(leaving <= 0){ leaving = 0; if(TR.pending && !TR.on){ TR.look = 0; TR.lookK = TR.pending; } else nextEra(); TR.pending = 0; }
   } else if(TR.look >= 0){
@@ -3689,6 +3761,7 @@ const grainTile = (() => {
 
 /* ---------- the street: a place under each lamp ---------- */
 function enterPlace(){
+  pendingSurface=null; edgeQueue.length=0; arrival=ARRIVAL_TIME; U.uArriving.value=0;
   lastStroke = null;
   ink.clearRect(0,0,128,128);
   trackMap.needsUpdate = true;
