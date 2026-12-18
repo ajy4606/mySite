@@ -421,7 +421,10 @@ function rememberShots(place){
 }
 rememberShots(S);
 for(const place of Object.values(S.places)) rememberShots(place);
-const PLACE_KEYS = ['paths', 'resume','exposed', 'eras', 'left', 'rest', 'phase', 'shots', 'pick', 'plan', 'arcHint', 'circleHint', 'comparedStrata'];   // plan: what comes next under this lamp, settled here
+// Discard obsolete stroke coordinates on the next normal save.
+delete S.paths; delete S.echoes;
+for(const place of Object.values(S.places)) delete place.paths;
+const PLACE_KEYS = ['resume','exposed', 'eras', 'left', 'rest', 'phase', 'shots', 'pick', 'plan', 'arcHint', 'circleHint', 'comparedStrata'];   // plan: what comes next under this lamp, settled here
 
 /* ---------- renderer ---------- */
 const stage = $('stage');
@@ -960,7 +963,7 @@ const VS = `
   uniform vec3 uLight, uLCol, uKey;
   uniform float uFormOn, uTop, uArriving, uAfterglow;
   ${LAMP_GLSL}
-  varying vec3 vCol; varying float vAlpha, vBlur, vRot, vTilt, vFit, vFilm, vKind;
+  varying vec3 vCol; varying float vAlpha, vBlur, vRot, vTilt, vFit, vFilm, vKind, vSpark, vSnow;
   vec3 rot(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v*c + cross(k, v)*s + k*dot(k, v)*(1.-c); }
   void main(){
     // dust lying on the floor is drawn in a pass of its own before the thing is: the thing is invisible, so
@@ -1013,10 +1016,29 @@ const VS = `
     if(still > .5 && dot(aNorm, aNorm) > .25) n = normalize(aNorm + n * .3);
     vec3 toC = normalize(cameraPosition - position);
     if(dot(n, toC) < 0.) n = -n;
-    vec3 Lv = uLight - position; float d2 = dot(Lv, Lv); vec3 toL = Lv * inversesqrt(d2);
+    vec3 Lv = uLight - position; float d2 = dot(Lv, Lv); vec3 toL = Lv * inversesqrt(max(d2,1.e-7));
     float fall = uLPow / (1. + d2 * uFallK);
     float diff = max(dot(n, toL), 0.);
-    float spec = pow(max(dot(n, normalize(toL + toC)), 0.), GLOSS);
+    vec3 halfDir = toL + toC;
+    float facet = clamp(dot(n,halfDir)*inversesqrt(max(dot(halfDir,halfDir),1.e-6)),0.,1.);
+    float spec = pow(facet,GLOSS);
+    // A rotating facet catches the orb only inside its pool. Resting grains
+    // hold their normals until the viewing or lighting angle changes.
+    vSnow = flakes*(1.-drops);
+    float pool = (1.-smoothstep(.0324,1.21,d2))*min(1.,fall);
+    float catchLight = smoothstep(.944,.999,facet);
+    vSpark = pool*catchLight*catchLight*(1.-vBlur)*(.64+.36*diff)*(1.-drops);
+    vSpark *= ${reduced ? '.25' : '1.'};
+  #ifdef FLOORPASS
+    vSpark *= .36;
+  #endif
+  #ifdef GLINT
+    // Let small reflections cover a pixel even on a phone.
+    gl_PointSize += vSpark*min(4.,uProj*.004);
+    vFit = gl_PointSize / max(1.,s+vSpark*1.45);
+  #else
+    vSpark *= .24+.5*vSnow+.22*step(.7,kind);
+  #endif
     float kd = max(dot(n, uKey), 0.), ks = pow(max(dot(n, normalize(uKey + toC)), 0.), GLOSS);
     vRot = spin * .7; vTilt = max(abs(dot(n, toC)), .2);
     vTilt = mix(vTilt,.93,flakes);
@@ -1076,7 +1098,7 @@ const VS = `
 const FS = `
   precision highp float;
   uniform float uFade;
-  varying vec3 vCol; varying float vAlpha, vBlur, vRot, vTilt, vFit, vFilm, vKind;
+  varying vec3 vCol; varying float vAlpha, vBlur, vRot, vTilt, vFit, vFilm, vKind, vSpark, vSnow;
   void main(){
     vec2 p = (gl_PointCoord - .5) * vFit;
     float c = cos(vRot), s = sin(vRot);
@@ -1085,15 +1107,28 @@ const FS = `
     if(vKind > 1.2 && vKind < 2.) m = max(abs(q.x) * .55 + .22, abs(q.y) * 3.2);   // a fibre: long and thin
     float sq = 1. - smoothstep(.5 - (.08 + .2 * vFilm) * vFit, .5, m);
     if(vKind < .5) sq = 1. - smoothstep(.18, .5, length(q));                        // fine grit: soft and round
+    // Soft grit, bevelled flecks and ice with a six-sided edge.
+    if(vSnow>.02 && vBlur<.99){
+      vec2 h=abs(q);
+      float hexDist=max(h.y,dot(h,vec2(.8660254,.5)));
+      float ice=1.-smoothstep(.29,.47,hexDist);
+      sq=mix(sq,ice*(.8+.2*smoothstep(.05,.32,hexDist)),vSnow);
+    }else if(vKind>.5 && vKind<1.2){
+      sq*=1.-smoothstep(.61,.84,abs(q.x)+abs(q.y));
+    }
     float r = length(p);
     float disc = (1. - smoothstep(.44, .5, r)) * (.85 + .3 * smoothstep(.25, .48, r));
     float a = mix(sq, disc, vBlur) * vAlpha * uFade;
-    if(a < .01) discard;
+    float pin = max(0.,1.-8.*dot(p,p));
+    float gleam = vSpark*pin*pin*vAlpha*uFade;
+    if(a+gleam < .01) discard;
+    vec3 silver = mix(vec3(1.,.97,.91),vec3(.84,.94,1.),vSnow);
   #ifdef GLINT
-    gl_FragColor = vec4(vCol * a, 1.);
+    gl_FragColor = vec4(vCol*a + silver*(gleam*2.8), 1.);
   #else
     // a lying flake is darker at its rim, where it meets what it lies on
-    gl_FragColor = vec4(vCol * mix(1., .6 + .4 * (1. - m * 2.), vFilm * .5), a);
+    vec3 body=vCol*mix(1.,.6+.4*(1.-m*2.),vFilm*.5);
+    gl_FragColor = vec4(body+silver*(gleam*1.65),max(a,gleam));
   #endif
   }`;
 const matteMat = new THREE.ShaderMaterial({ uniforms:U, vertexShader:VS, fragmentShader:FS, defines:{ GLOSS:'26.' }, transparent:true, depthWrite:false });
@@ -1429,7 +1464,6 @@ function startTravel(k){
   say(KO ? '빛이 다음 가로등으로 갑니다.' : 'The light goes on to the next lamp.', 6);
 }
 function packPlace(){
-  archiveHand();
   save();
   const P = {}; for(const key of PLACE_KEYS) if(S[key] !== undefined){ P[key] = S[key]; delete S[key]; }
   P.t = Date.now();
@@ -1861,98 +1895,10 @@ function movePose(dt){
 let coatAge = 0, coverage = 0, leaving = 0, toldGather = false, ready = 0;
 let peakCov = 0, peakAt = 0, brushTime = 0, firstContact = -Infinity;
 const adhesion = { ball:1.65, camera:1.55, chair:1.4, bag:1.3, gifts:1.35, sled:1.2, door:1.25, vase:1.15, candles:.85 };
-// One short 3D stroke history per layer. Store centimetres, never screen or device coordinates.
-// Sliding, lifting and keyboard sweeps call manual(). A moving camera or an idle orb cannot write.
-const strokeLimit=192, pathLimit=24;
-let nextSample=0, echoAge=0;
-S.paths ||= [];
-S.echoes ||= [];
-function sampleHand(){
-  if(TR.on || TR.look>=0 || leaving || orbSeconds || time>handUntil || !steering ||
-     time<nextSample || !$('pickp').hidden || !$('logp').hidden) return;
-  nextSample=time+.1;
-  const p=Lt.p;
-  let line=S.paths.at(-1);
-  if(!line || line.layer!==curEra){
-    line={layer:curEra,xyz:[]}; S.paths.push(line);
-    if(S.paths.length>4) S.paths.shift();
-  }
-  const a=line.xyz, n=a.length;
-  const x=Math.round(p.x*100), y=Math.round(p.y*100), z=Math.round(p.z*100);
-  if(n && Math.hypot(x-a[n-3],y-a[n-2],z-a[n-1])<4) return;
-  if(n>=strokeLimit*3) a.splice(0,3);
-  a.push(x,y,z);
-}
-function archiveHand(){
-  const line=S.paths.at(-1);
-  if(!line || line.layer!==curEra || line.xyz.length<6) return;
-  // Leaving a lamp manually and returning to finish it updates the same stroke.
-  S.echoes=S.echoes.filter(p=>p.at!==S.at || p.layer!==curEra);
-  S.echoes.push({at:S.at,layer:curEra,xyz:line.xyz.slice()});
-  if(S.echoes.length>pathLimit) S.echoes.shift();
-}
-// A single additive dust pass. Older gestures settle lower and cooler.
-// The moving glint reads back sample order without steering the player's light.
-const maxEcho=strokeLimit*12*3;
-const echoGeo=new THREE.BufferGeometry();
-const echoPos=new THREE.BufferAttribute(new Float32Array(maxEcho*3),3);
-const echoAttr=new THREE.BufferAttribute(new Float32Array(maxEcho*3),3);
-echoGeo.setAttribute('position',echoPos); echoGeo.setAttribute('memory',echoAttr);
-const echoU={uOrb:U.uLight,uProj:U.uProj,uTime:U.uTime,uEase:{value:0},uNightGlow:NIGHT.glow,uMotion:{value:reduced?0:1}};
-const traceMaterial=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,uniforms:echoU,
-  vertexShader:`attribute vec3 memory; uniform vec3 uOrb; uniform float uProj,uTime,uEase,uNightGlow,uMotion;
-    varying vec3 lightDust;
-    void main(){
-      vec3 p=position;
-      float wave=fract(uTime*.079-memory.x+memory.z);
-      float pulse=uMotion*pow(1.-wave,14.);
-      float nearHand=1.-smoothstep(.05,.48,distance(p,uOrb));
-      p.y+=uMotion*(.01*sin(uTime*.8+memory.x*6.28)+.022*pulse)+uNightGlow*.28;
-      vec4 v=modelViewMatrix*vec4(p,1.);
-      gl_Position=projectionMatrix*v;
-      gl_PointSize=clamp((.022+.012*pulse)*uProj/max(.2,-v.z),1.6,11.);
-      lightDust=mix(vec3(.38,.59,.83),vec3(1.,.71,.39),memory.y)
-         *uEase*memory.y*(.34+.65*pulse+.44*uNightGlow+.75*nearHand);
-    }`,
-  fragmentShader:`varying vec3 lightDust;
-    void main(){ float r=length(gl_PointCoord-.5);
-      gl_FragColor=vec4(lightDust,1.-smoothstep(.04,.5,r)); }`});
-const writing=new THREE.Points(echoGeo,traceMaterial);
-writing.name='Hand traces'; writing.renderOrder=2; writing.frustumCulled=false; scene.add(writing);
-function readHands(){
-  S.paths ||= [];
-  nextSample=0; echoAge=0; echoU.uEase.value=0;
-  const id=S.order[S.at], count=(id>=9 || (S.nightDone && !S.at)) ? 12 : id===8 ? 5 : 1;
-  const local=S.paths.filter(p=>p.layer<curEra).map(p=>({...p,at:S.at}));
-  const others=S.echoes.filter(p=>p.at!==S.at);
-  // Reserve a line per visited lamp before filling remaining slots with recent gestures.
-  const latest=new Map();
-  for(const p of others) latest.set(p.at,p);
-  const distinct=[...latest.values()];
-  const past=count===1 ? others.slice(-1) : [...others.filter(p=>latest.get(p.at)!==p),...distinct].slice(-count);
-  const lines=[...past,...local].slice(-12).reverse();
-  let i=0;
-  lines.forEach(({at,layer,xyz},j)=>{
-    const random=rng((at*7919+layer*71+53)|0);
-    const k=(at===S.at || id>=8 ? .94 : .55)*Math.pow(.87,j);
-    const offset=lines.length>1 ? j/lines.length : 0;
-    for(let n=0;n+2<xyz.length && i+3<=maxEcho;n+=3){
-      const x=xyz[n]/100, y=xyz[n+1]/100, z=xyz[n+2]/100;
-      for(let q=0;q<3;q++){
-        const width=q===0?.008:.055;
-        echoPos.setXYZ(i,x+(random()-.5)*width,Math.max(.025,y*(.84-.047*j)+(random()-.5)*width),z+(random()-.5)*width);
-        echoAttr.setXYZ(i++,n/xyz.length,k,offset);
-      }
-    }
-  });
-  echoPos.needsUpdate=echoAttr.needsUpdate=true;
-  echoGeo.setDrawRange(0,i); writing.visible=i>0;
-}
-
 function startEra(cache){
   coatAge = 0; dustMark = null; lastSweep = -Infinity; peakCov = 0; peakAt = now; brushTime = selfT = 0; firstContact = -Infinity;
   resetIdle();
-  curEra = S.eras.length - 1; readHands();
+  curEra = S.eras.length - 1;
   const E = S.eras[curEra];
   F = makeForm(E); setFormFrame();
   buildOccluder(); makeSamples(cache); U.uTop.value = fTop;
@@ -2210,7 +2156,6 @@ function leave(){
   const E = S.eras[curEra], name = NAMES_EN[F.type];
   // one line per stratum, in its own place, however often the page was left and opened again on the way
   if(S.left.length === curEra) S.left.push(E.moving ? M.lineMoving(name) : M.line(name));
-  archiveHand();
   checkNight();
   say(T.left, 9);
   renderLog(); chime();
@@ -3437,8 +3382,6 @@ function step(dt, lampDt = dt){
   const parts = Math.max(1, Math.ceil(dt * 30 - 1e-6));
   let pressing = false;
   for(let i = 0; i < parts; i++) pressing = moveLight(dt / parts) || pressing;
-  sampleHand();
-  echoAge+=dt; echoU.uEase.value=smooth01(echoAge/2.8);
   // as a thing leaves the small light dims for a while, then slowly finds itself again
   { const target = leaving > 0 ? 1 - .37 * Math.sin(Math.PI * leaving / FADE_TIME) : 1; Lt.pow += clamp(target - Lt.pow, -dt * .9, dt * (leaving > 0 ? .25 : .5)); }
   leanView(dt);
@@ -3968,7 +3911,7 @@ window.__strata = {
   fall:() => ({ k:+FALL.k.toFixed(2), storm:+FALL.storm.toFixed(2), t:+FALL.t.toFixed(1), next:+(FALL.next - time).toFixed(0), air:freeCount }),
   geo:on => { const n = new THREE.MeshNormalMaterial(); occ.children.forEach(m => { m.material = on ? n : occMat; }); occ.visible = true; return occ.children.map(m => [m.geometry.attributes.position.count, m.geometry.index ? m.geometry.index.count / 3 : 0, Math.round(F.meshMs || 0)]); },
   nightAt:t => { NIGHT.t = t; },
-  story:()=>({chapter:chapter()[0],guest:!!S.eras.at(-1).guest,next:nextKind(),paused:S.resume?.index??null, paths:S.paths.length, archived:S.echoes.length, grains:echoGeo.drawRange.count, homeward:!!S.homeward}),
+  story:()=>({chapter:chapter()[0],guest:!!S.eras.at(-1).guest,next:nextKind(),paused:S.resume?.index??null, homeward:!!S.homeward}),
   world:() => { let carried = 0, foreign = 0; for(let i = 0; i < N; i++){ if(carry[i]) carried++; if(st[i] === 1 && from[i]) foreign++; } return { carried, foreign, clock:CLOCK.name, weather:WX.name, nextWeather:wxTo?.name || null, frost:+frost.toFixed(2), damp:+damp.toFixed(2), night:+NIGHT.t.toFixed(1), glow:+NIGHT.glow.value.toFixed(2), self:F.type === 'self' ? [+F.x.toFixed(2), +F.z.toFixed(2)] : null, selfSeen:!!S.selfSeen }; },
   spreadTest:(wait) => {   // wait without pressing, then press once at the first coated point: how far dust moved, how deep it lies
     const idx = []; for(let i = 0; i < N && idx.length < 4000; i++) if(st[i] === 1 && era[i] === curEra && !ghost[i]) idx.push(i);
