@@ -460,7 +460,7 @@ const SHW = 6.4;
 // the street runs across the first look, not away from it: from where the visitor first stands no other lamp is in
 // sight. Turning the room round (or tipping it up) brings them in, one to each side, far enough off to be another place
 const STEP = new THREE.Vector3(Math.cos(.6), 0, -Math.sin(.6)).multiplyScalar(8);
-// the hour of the visitor's clock tints the night a little; the date brings its own weather (the same all day)
+// the hour of the visitor's clock tints the night a little; the date seeds a sequence of passing weather
 function clockAt(h){
   // the tint is kept near black: it should be felt across a long look, not seen at once
   return h >= 4 && h < 7 ? { name:'dawn', sky:[.008, .01, .015], lamp:.8, warm:0 }
@@ -470,29 +470,51 @@ function clockAt(h){
     : { name:'night', sky:[.005, .006, .008], lamp:1, warm:0 };
 }
 const CLOCK = clockAt(new Date().getHours());
+// Local, deterministic weather. A new front sometimes arrives midway through a layer.
+// Query overrides pin a scene for comparison. No geolocation or remote service.
 const WX_Q = new URLSearchParams(location.search).get('weather');
-const WX_FORCED = ['clear', 'snow', 'rain', 'fog', 'wind'].includes(WX_Q) ? WX_Q : null;
-function weatherFor(d){
-  const q = WX_FORCED;
-  const key = d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
-  const x = Math.sin(key * 12.9898) * 43758.5453, u = x - Math.floor(x);
-  const name = ['clear', 'snow', 'rain', 'fog', 'wind'].includes(q) ? q : u < .34 ? 'clear' : u < .56 ? 'snow' : u < .72 ? 'rain' : u < .87 ? 'fog' : 'wind';
-  return { name,
-    fall:name === 'snow' ? .6 : name === 'rain' ? 1.8 : 1,        // how fast dust comes down
-    flutter:name === 'snow' ? 1.5 : 1,                              // how much it drifts as it falls
-    wind:name === 'wind' ? .22 : 0,                                  // a steady push one way
-    tops:name === 'snow' ? 1.3 : 1,                                  // snow lies thick on what faces up
-    stick:name === 'rain' ? 1.15 : 1,                                // wet dust clings
-    wet:name === 'rain' ? .45 : 0, fog:name === 'fog' ? 1 : 0,
-    erode:name === 'wind' ? 3 : 1 };                                 // old shells wear faster in wind
+const fronts = {
+  clear:{},
+  snow:{snow:1,fall:.68,flutter:1.65,tops:1.55,stick:1.15,fog:.21},
+  rain:{rain:1,fall:2.2,flutter:.48,stick:1.18,wet:.86,fog:.28},
+  fog:{fog:1,fall:.86,flutter:.75,wet:.22},
+  wind:{wind:.21,flutter:1.55,erode:1.8},
+  sleet:{snow:.47,rain:.64,wind:-.12,fall:1.45,wet:.63,fog:.36,tops:1.28},
+  flurry:{snow:1,wind:-.18,flutter:2.1,fall:.81,fog:.54,tops:1.6,stick:1.14}
+};
+const WX_FORCED = Object.hasOwn(fronts,WX_Q) ? WX_Q : null;
+const fair = {fall:1,flutter:1,wind:0,tops:1,stick:1,wet:0,fog:0,erode:1,rain:0,snow:0};
+const WX_KEYS = Object.keys(fair);
+const frontOrder = ['clear','snow','flurry','fog','rain','sleet','wind'];
+const dateNow = new Date();
+const climate = rng(dateNow.getFullYear()*10000+(dateNow.getMonth()+1)*100+dateNow.getDate());
+let front = Math.floor(climate()*frontOrder.length);
+const weatherAt = name => ({...fair,...fronts[name],name});
+const WX = weatherAt(WX_FORCED || frontOrder[front]);
+let clockTo = null, wxTo = null, wxFrom, wxAge = 0, wxSpan = 43 + climate()*14;
+let frost = 0, damp = WX.wet;
+function weatherStep(dt){
+  if(!WX_FORCED){
+    wxAge += dt;
+    if(!wxTo && wxAge >= wxSpan){
+      front = (front+1)%frontOrder.length;
+      wxFrom = {...WX}; wxTo = weatherAt(frontOrder[front]); wxAge = 0;
+    }
+    if(wxTo){
+      const u = smooth01(wxAge / 17);
+      for(const key of WX_KEYS) WX[key] = wxFrom[key]+(wxTo[key]-wxFrom[key])*u;
+      if(u===1){ Object.assign(WX,wxTo); wxTo=null; wxAge=0; wxSpan=38+climate()*23; }
+    }
+  }
+  // Water dries slowly. A thin layer of snow lingers after the sky clears.
+  damp += (WX.wet-damp)*(1-Math.exp(-dt/(WX.wet>damp?6:42)));
+  frost += (WX.snow-frost)*(1-Math.exp(-dt/(WX.snow>frost?18:WX.rain>.4?9:53)));
+  U.uWeather.value.set(WX.snow,WX.rain,frost);
+  U.uWet.value=Math.min(1,damp+lampOf(S.at).damp);
+  U.uFog.value=Math.min(1,WX.fog+.75*FALL.storm);
 }
-const WX = weatherFor(new Date());
-const WX_KEYS = ['fall', 'flutter', 'wind', 'tops', 'stick', 'wet', 'fog', 'erode'];
-// left on for hours, the night follows the clock: when the hour or the day turns, light and weather ease into the next
-let clockTo = null, wxTo = null;
 setInterval(() => {
   const c = clockAt(new Date().getHours()); if(c.name !== CLOCK.name) clockTo = c;
-  if(!WX_FORCED){ const w = weatherFor(new Date()); if(w.name !== WX.name) wxTo = w; }
 }, 60000);
 const FAR_K = [1, -1, 2, -2, 3, 4];   // nearest first: a struggling device keeps the near glows
 const FAR_LAMPS = FAR_K.map(k => LAMP.head.clone().addScaledVector(STEP, k));
@@ -517,14 +539,14 @@ const U = {
   uPN:{ value:0 }, uForm:{ value:new THREE.Vector4() }, uFormS:{ value:1 }, uFormOn:{ value:0 },
   uAir:{ value:1 }, uAirSh:{ value:1 },
   uLamp:{ value:LAMP.head }, uLampDir:{ value:LAMP.dir }, uLampCol:{ value:new THREE.Color(.84, .89, 1) }, uLampPow:{ value:0 },
-  uLampSh:{ value:null }, uNight:{ value:0 }, uFar:{ value:FAR_LAMPS }, uFarPow:{ value:0 }, uFarG:{ value:FAR_G }, uFarW:{ value:[0, 0, 0, 0, 0, 0] }, uFarAir:{ value:6 }, uView:{ value:new THREE.Vector3() }, uStreet:{ value:new THREE.Vector2() }, uSky:{ value:new THREE.Vector3(...CLOCK.sky) }, uWet:{ value:WX.wet }, uFog:{ value:WX.fog }, uLampShK:{ value:.25 }, uLampSteps:{ value:CONE_STEPS }, uShSteps:{ value:Q.shadowSteps }, uGround:{ value:null }
+  uLampSh:{ value:null }, uNight:{ value:0 }, uFar:{ value:FAR_LAMPS }, uFarPow:{ value:0 }, uFarG:{ value:FAR_G }, uFarW:{ value:[0, 0, 0, 0, 0, 0] }, uFarAir:{ value:6 }, uView:{ value:new THREE.Vector3() }, uStreet:{ value:new THREE.Vector2() }, uSky:{ value:new THREE.Vector3(...CLOCK.sky) }, uWeather:{ value:new THREE.Vector3(WX.snow,WX.rain,0) }, uWet:{ value:WX.wet }, uFog:{ value:WX.fog }, uLampShK:{ value:.25 }, uLampSteps:{ value:CONE_STEPS }, uShSteps:{ value:Q.shadowSteps }, uGround:{ value:null }
 };
 // how the lamp's light reaches a point: through a cone, falling off, and stopped by the thing. The floor's shadow
 // is worked out once per pose into a small map: red is the soft shadow on the floor, green how far up the ray
 // toward the lamp the thing begins, so a point in the air is dark only below that.
 const LAMP_GLSL = `
   uniform vec3 uLamp, uLampDir, uLampCol; uniform float uLampPow, uNight, uLampShK; uniform sampler2D uLampSh;
-  uniform vec3 uFar[6]; uniform float uFarPow; uniform float uFarG[6], uFarW[6]; uniform int uFarAir; uniform vec3 uView; uniform vec2 uStreet; uniform vec3 uSky; uniform float uWet, uFog;
+  uniform vec3 uFar[6]; uniform float uFarPow; uniform float uFarG[6], uFarW[6]; uniform int uFarAir; uniform vec3 uView; uniform vec2 uStreet; uniform vec3 uSky; uniform float uWet, uFog; uniform vec3 uWeather;
   float lampCone(vec3 toL){ float c = smoothstep(.8, .985, dot(-toL, uLampDir)); return c * c; }
   float lampShade(vec3 p){
     float dy = uLamp.y - p.y; if(dy < .05) return 1.;
@@ -636,6 +658,7 @@ const floorMat = new THREE.ShaderMaterial({
       float albedo = .085 + mott * .045 + stain * .03 + (fib - .5) * .018;
       float trail = texture2D(uTrack, vW.xz * .25 + .5).a * (1. - smoothstep(1.8, 2., length(vW.xz)));
       albedo *= mix(.87 + .26 * mott, .8 + .42 * fib, uStone) * (1. - trail * .52);
+      albedo += .085 * uWeather.z * smoothstep(.18,.76,mott+.14*stain) * (1.-trail);
       float sh = 1.;
       if(uFormOn > .01 && fall * lam > .01) sh = mix(1., shadow(vW + vec3(0., .002, 0.), L / dl, max(dl - .22, .01)), uFormOn * uLampShK);   // stops short of the light: over nothing the thing is round the light
       vec2 kq = vW.xz - uView.xz - vec2(.3, -.2); float ks = 1. / (1. + dot(kq, kq) * .25);
@@ -959,6 +982,9 @@ const VS = `
     float kSize = vKind < .5 ? .75 : vKind < 1.2 ? 1. : vKind < 2. ? 1.55 : .8;
     float up = film * clamp(aNorm.y, 0., 1.);
     float sz = aSeed.x * kSize * uProj / dist * (1. + film * (.45 + .5 * step(1.5, aTint.w) + .35 * up));   // the present coat widest, fullest on tops
+    float flakes = uWeather.x * (1. - still0);
+    float drops = uWeather.y * (1. - still0) * step(.42,aSeed.w);
+    sz *= 1. + .38*flakes + .47*drops + film*(.12 + .2*up + .27*up*uWeather.z);
     float coc = uAper * uProj * abs(dist - uFocusD) / dist;
     float s = min(max(sz, coc), uMaxPt);
     vBlur = smoothstep(sz * .9, sz * 2.6 + 1.5, coc);
@@ -978,6 +1004,10 @@ const VS = `
     float spec = pow(max(dot(n, normalize(toL + toC)), 0.), GLOSS);
     float kd = max(dot(n, uKey), 0.), ks = pow(max(dot(n, normalize(uKey + toC)), 0.), GLOSS);
     vRot = spin * .7; vTilt = max(abs(dot(n, toC)), .2);
+    vTilt = mix(vTilt,.93,flakes);
+    vTilt = mix(vTilt,.17,drops);
+    vRot = mix(vRot,1.47,drops);
+    if(max(drops,flakes)>.5) vKind=0.;
     float area = clamp((sz * sz + 1.) / (s * s + 1.), .04, 1.);
     vec3 tint = aTint.rgb;
     vec3 lampC = vec3(0.);
@@ -1012,7 +1042,9 @@ const VS = `
     vAlpha = mix(1., clamp(area * 1.8, .05, 1.), vBlur) * mix(1., .6 + .3 * up, film);
     if(vKind > 2.) vCol += uLCol * tint * pow(max(dot(n, normalize(toL + toC)), 0.), 90.) * fall * 5. + tint * lampC * 1.5;   // a speck of mica
   #endif
+    vCol *= mix(vec3(1.),vec3(.89,1.03,1.19),max(flakes,film*up*uWeather.z));
     vAlpha *= mix(1., uReveal, cur);
+    vAlpha *= 1. + .12 * film * cur;
     vFilm = film;
     vCol += vec3(.12, .125, .14) * uStorm * (1. - film) * (1. - cur);   // in a squall the air itself is full of grey
   #ifdef FLOORPASS
@@ -1258,7 +1290,7 @@ function stepLamp(dt){
   if(S.lamp === 'off'){ U.uLampPow.value = 0; U.uFarPow.value = 0; return; }
   // now and then it falters, the way old lamps do, and for a moment only the small light is left
   if(!flick.next) flick.next = now + 25 + Math.random() * 40;
-  if(flick.t < 0 && now > flick.next && !reduced){ flick.t = 0; flick.next = now + 45 + Math.random() * 70; }
+  if(!TR.on && XF.t < 0 && flick.t < 0 && now > flick.next && !reduced){ flick.t = 0; flick.next = now + 45 + Math.random() * 70; }
   let v = 1;
   if(flick.t >= 0){
     flick.t += dt;
@@ -1266,6 +1298,7 @@ function stepLamp(dt){
     v = k < .08 ? .15 : k < .2 ? .9 : k < .27 ? .1 : k < .9 ? .02 : k < 1.05 ? .6 : k < 1.12 ? .05 : Math.min(1, .3 + (k - 1.12) * 1.5);
     if(k > 1.6) flick.t = -1;
   }
+  if(TR.on || XF.t >= 0) v = 1;
   flick.v = v;
   const here = lampOf(S.at);
   U.uLampPow.value = (LAMP_POW[S.lamp] || 1) * v * TR.gain * here.gain * (here.dead ? .45 : 1) * CLOCK.lamp * NIGHT.lamp(0) * (1 - .2 * FALL.storm);
@@ -1282,7 +1315,7 @@ const NIGHT = { t:-1, OFF:{ 1:3.5, 2:5.2, 3:6.8, 4:8.3, '-1':10.5, '-2':12.5, 0:
     const off = this.OFF[k] ?? 15, on = 135 + (18 - off) * .9;
     return this.t < on ? 1 - smooth01((this.t - off) / 1.4) : smooth01((this.t - on) / 2);
   } };
-const TR = { look:-1, lookK:0, on:false, k:0, t:0, dur:3.8, snapped:false, gain:1, reach:0, reachK:0, call:0, pending:0, lt0:new THREE.Vector3(), tg0:new THREE.Vector3(0, .55, 0) };
+const TR = { stay:0, look:-1, lookK:0, on:false, k:0, t:0, dur:5.6, snapped:false, gain:1, reach:0, reachK:0, call:0, pending:0, lt0:new THREE.Vector3(), tg0:new THREE.Vector3(0, .55, 0) };
 const _sv = new THREE.Vector3();
 const _pool = new THREE.Vector3();
 function poolOf(k){ return _pool.copy(LAMP.head).addScaledVector(STEP, k).addScaledVector(STEP_N, lampOf(S.at + k).shift).setY(0); }
@@ -1401,6 +1434,7 @@ function arriveAt(k){
   clearTimeout(warmTimer);   // what was being readied belonged to the lamp left behind
   const cargo = [];
   for(let i = 0; i < N; i++) if(carry[i] && st[i] === 0) cargo.push([px[i] - Lt.p.x, py[i] - Lt.p.y, pz[i] - Lt.p.z, from[i]]);
+  TR.stay = 0;
   const was = S.at, P0 = packPlace();
   S.places[was] = P0;
   S.at = was + k;
@@ -1420,6 +1454,11 @@ function arriveAt(k){
   placeLamps(); QL.capped = false;
   handOver(k);
   enterPlace();
+  // Refresh the new lamp and coat before exposing any part of the first live frame.
+  U.uLight.value.copy(Lt.p);
+  U.uCoat.value = Math.min(1,coverage / coatGoal());
+  U.uFlash.value = 0;
+  lampDirty = true;
   // what the light carried comes with it, still turning
   takeCargo(cargo);
   carryAge = 0;
@@ -1432,6 +1471,7 @@ function arriveAt(k){
   save();
 }
 function stepStreet(dt){
+  if(!TR.on && XF.t < 0) TR.stay += dt;
   // calling and answering lamps
   // Ease the held light away as the camera follows it. An idle crossing has no hand cue.
   const cue = U.uReach.value;
@@ -1466,12 +1506,7 @@ function stepStreet(dt){
     U.uSky.value.set(...CLOCK.sky); placeLamps();
     if(Math.abs(CLOCK.lamp - clockTo.lamp) + Math.abs(CLOCK.warm - clockTo.warm) + Math.abs(CLOCK.sky[0] - clockTo.sky[0]) < .002){ Object.assign(CLOCK, clockTo, { sky:[...clockTo.sky] }); clockTo = null; }
   }
-  if(wxTo){
-    const a = Math.min(1, dt / 30);
-    for(const key of WX_KEYS) WX[key] += (wxTo[key] - WX[key]) * a;
-    if(WX_KEYS.every(key => Math.abs(WX[key] - wxTo[key]) < .003)){ Object.assign(WX, wxTo); wxTo = null; }
-  }
-  U.uWet.value = Math.min(1, WX.wet + lampOf(S.at).damp); U.uFog.value = Math.min(1, WX.fog + .75 * FALL.storm);
+  weatherStep(dt);
   NIGHT.glow.value = 1 - NIGHT.lamp(0); NIGHT.orb.value.copy(Lt.p);
   if(TR.reachK && !litRoute(TR.reachK)) setReach(0);
   if(EDGE.k && !pts.size){ if(TR.reachK === EDGE.k) setReach(0); EDGE.k = 0; }
@@ -1485,25 +1520,25 @@ function stepStreet(dt){
   }
   if(!TR.on){ TR.gain = Math.min(1, TR.gain + dt * 1.2); U.uFade.value = Math.min(1, U.uFade.value + dt * 1.5); U.uView.value.copy(ORB.target); return; }
   TR.t += dt;
-  const u = smooth01(TR.t / (TR.dur - .3));
+  const u = smooth01(TR.t / TR.dur);
   _sv.copy(STEP).multiplyScalar(TR.k);
   ORB.target.copy(TR.tg0).lerp(STREET_CENTER, u).addScaledVector(_sv, u);
   // the light goes a little ahead of the view
-  const ul = smooth01(TR.t / (TR.dur - .9));
+  const ul = smooth01(TR.t / (TR.dur - .55));
   Lt.t.copy(TR.lt0).addScaledVector(_sv, ul); Lt.t.y = GLIDE; Lt.h = GLIDE;
   // no going dark: the lamps and the dust stay as they are to the end. The last look of the way is held (XF), the
   // place is swapped under it in the next frame, and that look dissolves over the new place
   TR.gain = 1; U.uFade.value = 1;
-  if(!TR.snapped && TR.t > TR.dur - .2){
-    if(!XF.want) XF.want = true;   // this frame is drawn and kept
-    else { TR.snapped = true; XF.want = false; arriveAt(TR.k); TR.on = false; XF.t = 0; thud(); }
+  if(TR.t >= TR.dur){
+    if(!TR.snapped) XF.want = true;   // wait for a rendered frame, even with several physics steps
+    else { XF.want = false; arriveAt(TR.k); TR.on = false; XF.t = 0; thud(); }
   }
   U.uView.value.copy(ORB.target);
   placeCamera();
 }
 function smooth01(x){ x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); }
 /* the crossing's last frame, kept and laid over the new place while it dissolves */
-const XF = { tex:null, t:-1, dur:.9, want:false, scene:new THREE.Scene(), cam:new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), size:new THREE.Vector2(),
+const XF = { tex:null, t:-1, dur:1.55, want:false, scene:new THREE.Scene(), cam:new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), size:new THREE.Vector2(),
   mat:new THREE.ShaderMaterial({ uniforms:{ uTex:{ value:null }, uA:{ value:0 } }, depthTest:false, depthWrite:false, transparent:true,
     vertexShader:`varying vec2 vU; void main(){ vU = uv; gl_Position = vec4(position.xy, 0., 1.); }`,
     fragmentShader:`precision mediump float; uniform sampler2D uTex; uniform float uA; varying vec2 vU; void main(){ gl_FragColor = vec4(texture2D(uTex, vU).rgb, uA); }` }) };
@@ -1515,11 +1550,12 @@ function holdFrame(){
     XF.tex = new THREE.FramebufferTexture(XF.size.x, XF.size.y); XF.mat.uniforms.uTex.value = XF.tex;
   }
   renderer.copyFramebufferToTexture(XF.tex);
+  TR.snapped = true;
 }
 function drawDissolve(dt){
   if(XF.t < 0) return;
-  XF.t += dt;
   const a = 1 - smooth01(XF.t / XF.dur);
+  XF.t += dt;
   if(a <= 0 || !XF.tex){ XF.t = -1; return; }
   XF.mat.uniforms.uA.value = a;
   renderer.autoClear = false; renderer.render(XF.scene, XF.cam); renderer.autoClear = true;
@@ -1760,11 +1796,11 @@ function movePose(dt){
 }
 
 /* ---------- eras ---------- */
-let coverage = 0, leaving = 0, toldGather = false, align = 0, alignHold = 0, ready = 0;
+let coatAge = 0, coverage = 0, leaving = 0, toldGather = false, align = 0, alignHold = 0, ready = 0;
 let peakCov = 0, peakAt = 0, brushTime = 0, firstContact = -Infinity;
 const adhesion = { ball:1.65, camera:1.55, chair:1.4, bag:1.3, gifts:1.35, sled:1.2, door:1.25, vase:1.15, candles:.85 };
 function startEra(){
-  dustMark = null; lastSweep = -Infinity; peakCov = 0; peakAt = now; brushTime = selfT = 0; firstContact = -Infinity;
+  coatAge = 0; dustMark = null; lastSweep = -Infinity; peakCov = 0; peakAt = now; brushTime = selfT = 0; firstContact = -Infinity;
   resetIdle();
   curEra = S.eras.length - 1;
   const E = S.eras[curEra];
@@ -1818,6 +1854,10 @@ function coatPatch(sx, sy, sz, count){
     // borrow dust lying far out on the floor
     let i = -1;
     for(let t = 0; t < 60; t++){ const q = (rnd() * N) | 0; if(st[q] === 2 && Math.hypot(px[q] - F.x, pz[q] - F.z) > Math.min(fBound, 1.2) + .4){ i = q; break; } }
+    if(i < 0 && coatAge > 80){
+      // Late layers may have very little dust left on the ground.
+      for(let t=0;t<40;t++){ const q=(rnd()*N)|0; if(st[q]===0 && !carry[q] && py[q]>1.9){ i=q; freeCount--; break; } }
+    }
     if(i < 0) break;
     let x = sx + (rnd() - .5) * .05, y = sy + (rnd() - .5) * .05, z = sz + (rnd() - .5) * .05;
     for(let it = 0; it < 4; it++){ const d = sdf(x, y, z); grad(x, y, z); x -= GRAD[0] * d; y -= GRAD[1] * d; z -= GRAD[2] * d; }
@@ -1830,10 +1870,12 @@ function coatPatch(sx, sy, sz, count){
 // Manual assistance is local to the brush. Idle tending can cover the whole form.
 function tendSurface(range = Infinity, grains = 5){
   let best = -1, score = range * range;
+  const spread = coatAge > 80 && range === Infinity;
   for(let i = 0; i < samples.length; i += 3){
     const x = samples[i], y = samples[i+1], z = samples[i+2];
     const d = (x-Lt.p.x)**2 + (z-Lt.p.z)**2 + .35*(y-Lt.p.y)**2;
-    if(d < score && !coatNear(x,y,z,COAT)){ best = i; score = d; }
+    const rank = spread ? d * .12 + rnd() : d;
+    if(rank < score && !coatNear(x,y,z,COAT)){ best = i; score = rank; }
   }
   if(best >= 0) coatPatch(samples[best], samples[best+1], samples[best+2], grains);   // slow enough to watch a shape come
 }
@@ -1850,7 +1892,7 @@ function arrive(){
   }
 }
 const occGrid = { cell:.03, nx:0, ny:0, nz:0, a:null };
-const COAT = 6;   // bodies needed around a point of the surface before it counts as coated
+const COAT = 8;   // bodies needed around a point of the surface before it counts as coated
 // is there coat already right here? (read from the last measurement)
 function coatNear(x, y, z, minimum = 2){
   const g = occGrid, c = g.cell; if(!g.a) return false;
@@ -1883,10 +1925,14 @@ function measure(){
   }
   coverage = ns ? hit / ns : 0;
 }
-const GOAL = .5, STICK = .3;
+const GOAL = .72, STICK = .34;
+// Some surfaces are narrow or hidden inside the form. Assist the remaining gaps
+// as the layer matures instead of lowering the threshold after only a few strokes.
+function coatGoal(){ return F.type === 'frag' ? .48 : GOAL; }
+function coatMin(){ return 76 + (F.seed >>> 0) % 10 - Math.min(20,brushTime * .7); }
 // the light draws far more dust to a thing than it once did: each grain it brings holds less often, so a thing still
 // takes as long to come out of the dark
-const MAG_STICK = .42;
+const MAG_STICK = .47;
 // dust the visitor's own light carries holds better than what the wandering light carries: a hand is quicker than waiting
 let HAND = 1.5, handStick = 1;
 // dust settles as dust does: thick on what faces up, thin and broken on walls, hardly at all underneath
@@ -1931,7 +1977,7 @@ function leave(){
   let carried = 0; for(let i = 0; i < N; i++) if(carry[i]) carried++;
   // as it goes it breathes out: a part of its coat lifts off and drifts, the rest stays as the shell
   for(let i = 0; i < N; i++){
-    if(st[i] !== 1 || era[i] !== curEra || ghost[i] || rnd() > .3) continue;
+    if(st[i] !== 1 || era[i] !== curEra || ghost[i] || rnd() > .22) continue;
     const dx = px[i] - F.x, dz = pz[i] - F.z, r = Math.hypot(dx, dz) + 1e-3, sp = .25 + rnd() * .45;
     st[i] = 0; freeCount++;
     // some of it the small light keeps, turning round it, coloured by this place: it goes where the light goes
@@ -1949,7 +1995,7 @@ function leave(){
   say(T.left, 9);
   renderLog(); chime();
   TR.call = 7;   // the next lamp down the street falters, as if something were there
-  if(!S.pick && (!everTouched || now - Lt.input > 150) && S.left.length >= 2 && (!everTouched || Math.random() < .7))
+  if(TR.stay >= 135 && !S.pick && (!everTouched || now - Lt.input > 150) && S.left.length >= 2 && (!everTouched || Math.random() < .7))
     TR.pending = S.places[S.at - 1] && Math.random() < .25 ? -1 : 1;
   $('logb').classList.add('new');   // what it was is told only in the record
 }
@@ -2053,7 +2099,7 @@ function leanView(dt){
   if(framing && !TR.on && !orbSeconds && !NW.home) return;
   framing = false;
   if(TR.reachK || EDGE.near[0] > .2 || EDGE.near[1] > .2) return;   // a hand going for a lamp: the lamp holds still
-  const on = camera.aspect < 1 && !TR.on && !reduced && F && F.type !== 'frag' ? .42 : 0;
+  const on = camera.aspect < 1 && !TR.on && XF.t < 0 && !reduced && F && F.type !== 'frag' ? .42 : 0;
   const k = 1 - Math.exp(-dt * 1.1);
   LOOK.x += ((Lt.p.x - ORB.target.x) * on - LOOK.x) * k;
   LOOK.z += ((Lt.p.z - ORB.target.z) * on - LOOK.z) * k;
@@ -2851,7 +2897,7 @@ function save(){
   delete S.dust;
   S.rest = btoa(str); S.t = Date.now();
   // where the present stratum is: watched, announced (and how long is left), or leaving; and a moving thing's clock
-  S.phase = { era:curEra, dustMark, ready:+ready.toFixed(2), leaving:leaving > 0 ? 1 : 0, mt:F && F.moving ? +F.mt.toFixed(2) : 0 };
+  S.phase = { era:curEra, coatAge:+coatAge.toFixed(2), brushed:+brushTime.toFixed(2), dustMark, ready:+ready.toFixed(2), leaving:leaving > 0 ? 1 : 0, mt:F && F.moving ? +F.mt.toFixed(2) : 0 };
   // what the light is carrying, where round it, and how long it has carried it
   const cg = []; for(let i = 0; i < N; i++) if(carry[i] && st[i] === 0) cg.push([+(px[i] - Lt.p.x).toFixed(3), +(py[i] - Lt.p.y).toFixed(3), +(pz[i] - Lt.p.z).toFixed(3), from[i]]);
   if(cg.length) S.carry = { age:+carryAge.toFixed(1), g:cg }; else delete S.carry;
@@ -2936,7 +2982,7 @@ function stepFall(dt){
 function respawn(dt){
   // keep some of the dust in the air, as much as the fall wants just now: the oldest dust on the floor is lifted
   // again, and when the floor is bare, the oldest shells give some up (never more than an ordinary fall would take)
-  const want = clamp(.42 * FALL.k, .1, .74);
+  const want = clamp((.42 + .075 * WX.snow) * FALL.k, .1, .74);
   let need = Math.min(N * want - freeCount, N * .05 * dt * (.6 + .7 * FALL.k));
   while(need > 0 && qHead < qTail){
     const i = floorQ[qHead % N]; qHead++;
@@ -3087,6 +3133,7 @@ function step(dt, lampDt = dt){
   restLight(dt);
   const brushing = !TR.on && !orbSeconds && !ready && !leaving && time - lastSweep < .55 &&
     Math.hypot(Lt.p.x - F.x, Lt.p.z - F.z) < fBound + .65;
+  if(!TR.on && TR.look < 0 && !ready && !leaving) coatAge += dt;
   if(brushing) brushTime += dt;
   handStick = orbSeconds ? 1 : HAND * (brushing ? adhesion[F.type] || 1 : 1);
   if(F.moving && leaving === 0 && ready === 0) movePose(dt);
@@ -3111,7 +3158,7 @@ function step(dt, lampDt = dt){
   spreadAtContact(dt, pressing);
   U.uLight.value.copy(Lt.p); U.uKeyPow.value = Lt.pow;
   // Both lights cast faint shadows until the dust shows the thing.
-  U.uLampShK.value += ((leaving > 0 ? U.uLampShK.value : .25 + .75 * Math.min(1, Math.max(0, coverage - .12) / ((F.type === 'frag' ? GOAL * .6 : GOAL) - .12))) - U.uLampShK.value) * Math.min(1, dt * 1.5);
+  U.uLampShK.value += ((leaving > 0 ? U.uLampShK.value : .25 + .75 * Math.min(1, Math.max(0, coverage - .12) / ((coatGoal()) - .12))) - U.uLampShK.value) * Math.min(1, dt * 1.5);
   // The street uses a rendered frame to hand off between lamps. Never advance
   // both halves of that handoff before the old view has been captured.
   if(lampDt > 0){ stepLamp(lampDt); lampHum(); }
@@ -3155,7 +3202,8 @@ function step(dt, lampDt = dt){
   const fx = F.x, fz = F.z, fb2 = fBound * fBound, formOn = leaving === 0 && ready === 0;
   const drag = 1 - Math.exp(-2.4 * dt), kdec = Math.exp(-1.3 * dt);
   stepFall(dt);
-  const gwx = WX.wind + FALL.gust * Math.cos(FALL.dir) * 1.25, gwz = WX.wind * .4 + FALL.gust * Math.sin(FALL.dir) * 1.25;
+  const gust = WX.wind * (1 + .4*Math.sin(time*.67) + .17*Math.sin(time*1.71));
+  const gwx = gust + FALL.gust * Math.cos(FALL.dir) * 1.25, gwz = gust * .4 + FALL.gust * Math.sin(FALL.dir) * 1.25;
   const flut = WX.flutter * (1 + 1.4 * FALL.storm), fallV = -.16 * WX.fall * (1 - .2 * FALL.storm), loose = .05 + .05 * FALL.storm;
   const posM = gM.attributes.position.array, posG = gG.attributes.position.array;
   const kM = gM.attributes.aKick.array, kG = gG.attributes.aKick.array;
@@ -3284,22 +3332,27 @@ function step(dt, lampDt = dt){
     if(leaving <= 0){ leaving = 0; if(TR.pending && !TR.on){ TR.look = 0; TR.lookK = TR.pending; } else nextEra(); TR.pending = 0; }
   } else if(TR.look >= 0){
     lookBack(dt);
-  } else if(sinceMeasure > .5){
+  } else if(!TR.on && sinceMeasure > .5){
     sinceMeasure = 0; measure();
-    if(orbSeconds > 3) tendSurface();
-    else if(F.type === 'self'){
-      if(selfT > .8 && !TR.on && Lt.p.y < .56 && Math.hypot(Lt.p.x-F.x,Lt.p.z-F.z) < .3) tendSurface(.55, 3);
-    } else if(brushing && brushTime > 24 && coverage < GOAL && F.type !== 'frag'){
-      tendSurface(.95, brushTime > 45 ? 7 : 4);
+    const goal = coatGoal(), minAge = coatMin();
+    const mature = coatAge >= minAge;
+    if(coverage < goal){
+      if(orbSeconds > 3 || (mature && !reduced)){
+        tendSurface(Infinity, mature ? 12 : 8);
+
+      } else if(F.type === 'self'){
+        if(selfT > .8 && Lt.p.y < .56 && Math.hypot(Lt.p.x-F.x,Lt.p.z-F.z) < .3) tendSurface(.55, 5);
+      } else if(brushing && brushTime > 24 && F.type !== 'frag'){
+        tendSurface(.95, brushTime > 45 ? 10 : 6);
+      }
     }
-    const goal = F.type === 'frag' ? GOAL * .6 : GOAL;
     U.uCoat.value = Math.min(1, coverage / goal);
     if(!toldGather && coverage > .14 && !S.left.length){ toldGather = true; say(T.gather, 8); }
-    // A watched room can tell its own story; a hand taking over restores the normal coat goal.
-    // ...but only once the thing has shown itself well enough to be seen
-    const unattended = orbSeconds >= 90 && coverage >= goal * .7;
+    // Give a nearly complete but stalled coat a way out, with its own
+    // alignment or reveal gesture still required below.
     if(coverage > peakCov + .01){ peakCov = coverage; peakAt = now; }
-    const settled = brushTime >= 18 && !orbSeconds && coverage >= goal * .74 && now - peakAt > 12;
+    const settled = coatAge >= 105 && coverage >= goal * .85 && now - peakAt > 14;
+    const full = mature && (coverage >= goal || settled);
     if(F.type === 'frag'){
       if(!orbSeconds && everTouched && !S.arcHint && !cueKind && $('logp').hidden && $('pickp').hidden && openArc()){
         S.arcHint = true;
@@ -3309,16 +3362,16 @@ function step(dt, lampDt = dt){
         S.circleHint = true; showCue('circle', turnHint()); save();
       }
       // shown enough, and seen from its one place for a moment: then it is complete
-      if((coverage >= goal || unattended || settled) && align > .86){ alignHold += .5; if(alignHold >= 1.5) announce(); } else alignHold = 0;
+      if(full && align > .86){ alignHold += .5; if(alignHold >= 1.5) announce(); } else alignHold = 0;
     } else if(F.type === 'lantern'){
-      if(coverage >= GOAL || unattended || settled){
+      if(full){
         if(U.uReveal.value > .8) announce();
         else if(!S.lanternHint && everTouched){
           S.lanternHint = true;
           say(KO ? '빛을 등불에서 조금 멀리 옮겨보세요.' : 'Move the light away from the lantern.');
         }
       }
-    } else if((coverage >= GOAL || unattended || settled) && (!F.moving || F.mt > 20)) announce();   // a moving thing is seen to move at least once
+    } else if(full && (!F.moving || F.mt > 20)) announce();   // a moving thing is seen to move at least once
   }
   stepMs = stepMs * .9 + (performance.now() - t0) * .1;
 }
@@ -3478,7 +3531,8 @@ function showDebug(){
     `dpr ${devicePixelRatio} -> ${renderer.getPixelRatio().toFixed(2)}  level ${QL.level}  aspect ${camera.aspect.toFixed(3)}`,
     `geometries ${renderer.info.memory.geometries}  lamp ${S.lamp}  cone ${U.uLampSteps.value}  shadow ${U.uLampShK.value.toFixed(2)}  lamp map ${lampPasses}/s`,
     `frame ${(QL.avg * 1000).toFixed(1)}ms  step ${stepMs.toFixed(1)}ms  n ${N}`,
-    `stratum ${curEra + 1} ${F.type}${F.moving ? ' moving' : ''}  coverage ${coverage.toFixed(2)} / ${(F.type === 'frag' ? GOAL * .6 : GOAL).toFixed(2)}${F.type === 'frag' ? '  view ' + align.toFixed(2) : ''}`,
+    `stratum ${curEra + 1} ${F.type}${F.moving ? ' moving' : ''}  coverage ${coverage.toFixed(2)} / ${(coatGoal()).toFixed(2)}${F.type === 'frag' ? '  view ' + align.toFixed(2) : ''}`,
+    `weather ${WX.name}${wxTo ? ' → ' + wxTo.name : ''}   layer ${coatAge.toFixed(0)}s   lamp ${TR.stay.toFixed(0)}s`,
     `height ${Lt.p.y.toFixed(2)} → ${(Lt.h ?? GLIDE).toFixed(2)}  ${steering || 'auto'}  hold ${TR.reach.toFixed(2)}s`,
     `orb ${W.elapsed ? 'wandering ' + W.elapsed.toFixed(1) + 's' : 'waiting'}`,
     `hand ${everTouched ? Math.round(now - firstHand) + 's since first' : 'not yet'}  leaving ${ready > 0 ? 'announced, ' + ready.toFixed(1) + 's' : leaving > 0 ? 'now' : 'no'}`
@@ -3506,6 +3560,8 @@ function enterPlace(){
   startEra();
   // a moving thing is put back where it was in its own time, so its coat and the dust it shed still fit it
   PH = S.phase && S.phase.era === curEra ? S.phase : null;
+  if(Number.isFinite(PH?.coatAge)) coatAge = Math.max(0,PH.coatAge);
+  if(Number.isFinite(PH?.brushed)) brushTime = Math.max(0,PH.brushed);
   if(PH && F.moving && PH.mt) setPose(PH.mt);
   restore();
   placeCamera();
@@ -3566,7 +3622,7 @@ window.__strata = {
   probe:() => Object.fromEntries(Object.entries(U).filter(([, u]) => typeof u.value === 'number').map(([k, u]) => [k, +u.value.toFixed(4)]).concat([['TRt', +TR.t.toFixed(3)], ['TRon', TR.on], ['ql', QL.level], ['Lh', +Lt.h.toFixed(3)], ['Lpy', +Lt.p.y.toFixed(3)]])),
   saved:() => (localStorage.getItem(KEY) || '').length,
   state:() => { let rest = 0, flo = 0, held = 0; for(let i = 0; i < N; i++){ if(st[i] === 1){ rest++; if(era[i] === curEra) held++; } else if(st[i] === 2) flo++; }
-    return { held, era:curEra + 1, form:F.type, coverage:+coverage.toFixed(3), goal:GOAL, leaving:+leaving.toFixed(2), n:N, free:freeCount, resting:rest, floor:flo, samples:samples.length / 3, stepMs:+stepMs.toFixed(2), left:S.left.length, light:Lt.p.toArray().map(v => +v.toFixed(2)), mem:memoryOnly }; },
+    return { held, era:curEra + 1, form:F.type, coverage:+coverage.toFixed(3), goal:coatGoal(), coatAge:+coatAge.toFixed(2), minAge:+coatMin().toFixed(2), leaving:+leaving.toFixed(2), n:N, free:freeCount, resting:rest, floor:flo, samples:samples.length / 3, stepMs:+stepMs.toFixed(2), left:S.left.length, light:Lt.p.toArray().map(v => +v.toFixed(2)), mem:memoryOnly }; },
   fast:(sec, mode = 'idle') => {   // run the dust without drawing; mode 'guide' keeps the light circling the thing
     const dt = 1 / 30;
     for(let t = 0; t < sec; t += dt){
@@ -3603,7 +3659,7 @@ window.__strata = {
   fall:() => ({ k:+FALL.k.toFixed(2), storm:+FALL.storm.toFixed(2), t:+FALL.t.toFixed(1), next:+(FALL.next - time).toFixed(0), air:freeCount }),
   geo:on => { const n = new THREE.MeshNormalMaterial(); occ.children.forEach(m => { m.material = on ? n : occMat; }); occ.visible = true; return occ.children.map(m => [m.geometry.attributes.position.count, m.geometry.index ? m.geometry.index.count / 3 : 0, Math.round(F.meshMs || 0)]); },
   nightAt:t => { NIGHT.t = t; },
-  world:() => { let carried = 0, foreign = 0; for(let i = 0; i < N; i++){ if(carry[i]) carried++; if(st[i] === 1 && from[i]) foreign++; } return { carried, foreign, clock:CLOCK.name, weather:WX.name, night:+NIGHT.t.toFixed(1), glow:+NIGHT.glow.value.toFixed(2), self:F.type === 'self' ? [+F.x.toFixed(2), +F.z.toFixed(2)] : null, selfSeen:!!S.selfSeen }; },
+  world:() => { let carried = 0, foreign = 0; for(let i = 0; i < N; i++){ if(carry[i]) carried++; if(st[i] === 1 && from[i]) foreign++; } return { carried, foreign, clock:CLOCK.name, weather:WX.name, nextWeather:wxTo?.name || null, frost:+frost.toFixed(2), damp:+damp.toFixed(2), night:+NIGHT.t.toFixed(1), glow:+NIGHT.glow.value.toFixed(2), self:F.type === 'self' ? [+F.x.toFixed(2), +F.z.toFixed(2)] : null, selfSeen:!!S.selfSeen }; },
   spreadTest:(wait) => {   // wait without pressing, then press once at the first coated point: how far dust moved, how deep it lies
     const idx = []; for(let i = 0; i < N && idx.length < 4000; i++) if(st[i] === 1 && era[i] === curEra && !ghost[i]) idx.push(i);
     if(!idx.length) return null;
