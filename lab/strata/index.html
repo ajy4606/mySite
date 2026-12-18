@@ -86,6 +86,7 @@ body.quiet .bar button,body.quiet .bar a{pointer-events:none}
   background:rgba(8,8,8,.86); -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); border:1px solid var(--line-soft); padding:16px 18px; box-sizing:border-box}
 #logp.more,#pickp.more{-webkit-mask-image:linear-gradient(#000 calc(100% - 46px), transparent); mask-image:linear-gradient(#000 calc(100% - 46px), transparent)}
 #logp h2,#pickp h2{margin:0 0 12px; font-family:var(--mono); font-weight:400; font-size:var(--t-label); letter-spacing:.08em; text-transform:uppercase; color:var(--ink-3)}
+#storyline{margin:0 0 14px;font:italic 15px/1.5 var(--serif);color:var(--ink-2)}
 #logp ol{margin:0; padding:0; list-style:none; font-family:var(--serif); font-size:15px; line-height:1.7; color:var(--ink-2)}
 #logp li{display:flex; gap:12px}
 #logp li span{font-family:var(--mono); font-size:var(--t-label); color:var(--ink-3); padding-top:4px; min-width:2.2em}
@@ -129,7 +130,7 @@ body.quiet .bar button,body.quiet .bar a{pointer-events:none}
   <button type="button" id="keep"></button>
   <button type="button" id="snd" aria-pressed="false"></button>
 </header>
-<section id="logp" hidden><h2 id="logh"></h2><p id="storageNotice" role="status" hidden></p><details id="compare" hidden><summary id="compareLabel"></summary><div class="pair" id="pair"></div></details><ol id="logl"></ol></section>
+<section id="logp" hidden><h2 id="logh"></h2><p id="storageNotice" role="status" hidden></p><details id="compare" hidden><summary id="compareLabel"></summary><div class="pair" id="pair"></div></details><p id="storyline"></p><ol id="logl"></ol></section>
 <section id="pickp" hidden><nav class="tabs routes" aria-label="Street"><button type="button" id="prevlamp">← Previous lamp</button><button type="button" id="nextlamp">Next lamp →</button></nav><h2 id="pickh"></h2><div id="pickt" class="tabs"></div><ul id="pickl"></ul><p id="pickn"></p><h2 id="lamph">Lamp</h2><div id="lampt" class="tabs"></div></section>
 <div id="shadow-test" hidden><button type="button" id="shadow-start"></button> <button type="button" id="cone-start"></button> <button type="button" id="far-start"></button><output id="shadow-result" aria-live="polite"></output></div>
 <p id="say" class="sr" aria-live="polite"></p>
@@ -185,7 +186,7 @@ const TE = {
 };
 const T = KO ? TK : TE;   // what is read out to screen readers follows the site's language
 const M = TE;              // the menus and the record are always in English
-const NAMES_EN = { chair:'a chair', table:'a table', vase:'a vase', door:'a door frame', stair:'a stair', sitter:'someone sitting', ball:'a ball', ring:'a ring',
+const NAMES_EN = { raisedVase:'a vase', pair:'two facing chairs', cups:'two cups', shoes:'a pair of shoes', coat:'an empty coat', chair:'a chair', table:'a table', vase:'a vase', door:'a door frame', stair:'a stair', sitter:'someone sitting', ball:'a ball', ring:'a ring',
   tree:'a Christmas tree', snowman:'a snowman', gifts:'presents', sled:'a sled', candles:'candles', wreath:'a wreath', bench:'a bench', bag:'a bag', camera:'a camera', tripod:'a tripod', lantern:'a lantern', self:'the small light itself' };
 const LABEL_EN = { chair:'Chair', table:'Table', vase:'Vase', door:'Door frame', stair:'Stair', sitter:'Someone sitting', ball:'Ball', ring:'Ring',
   tree:'Christmas tree', snowman:'Snowman', gifts:'Presents', sled:'Sled', candles:'Candles', wreath:'Wreath', bench:'Bench', bag:'Bag', camera:'Camera', tripod:'Tripod', lantern:'Fading lantern', self:'The light' };
@@ -216,6 +217,19 @@ const ball = (cx, cy, cz, r) => [2, cx, cy, cz, 0, 0, 0, r];
 // type 6: a tier of a fir, a cone whose edge splits into boughs (n lobes, turned by the last value)
 const bough = (y0, h, r1, r2, turn) => [6, 0, y0, 0, h, r1, r2, turn];
 const SHAPES = {
+  // Face each other across an empty strip. Only boxes here, so reverse z on the far chair.
+  raisedVase:() => [[4,0,.73,0,.77,0,0,0]],
+  pair:() => [-1,1].flatMap(side=>SHAPES.chair().map(p=>{
+    const q=p.slice(); q[3]=side*(.49-p[3]); return q;
+  })),
+  cups:() => [-1,1].flatMap(side=>[
+    cone(.29*side,0,0,.31,.103,.152),
+    [3,.452*side,.163,0,.077,0,0,.021],cone(.29*side,0,0,.035,.19,.184)]),
+  shoes:() => [-1,1].flatMap(side=>[
+    cap(.135*side,.074,-.135,.135*side,.074,.15,.083),
+    cone(.135*side,.08,-.11,.133,.094,.081)]),
+  coat:() => [cone(0,.2,0,.87,.318,.215),ball(0,1.1,0,.189),
+    ...[-1,1].map(side=>cap(.18*side,1,0,.324*side,.476,.072,.094))],
   bench:() => [
     box(0,.44,0,.69,.045,.23), box(0,.8,-.2,.69,.12,.04),
     ...[-.51,.51].flatMap(x => [box(x,.21,0,.05,.21,.19), box(x,.57,-.2,.035,.27,.035)])],
@@ -385,7 +399,7 @@ function rememberShots(place){
 }
 rememberShots(S);
 for(const place of Object.values(S.places)) rememberShots(place);
-const PLACE_KEYS = ['exposed', 'eras', 'left', 'rest', 'phase', 'shots', 'pick', 'plan', 'arcHint', 'circleHint', 'comparedStrata'];   // plan: what comes next under this lamp, settled here
+const PLACE_KEYS = ['paths', 'manual','exposed', 'eras', 'left', 'rest', 'phase', 'shots', 'pick', 'plan', 'arcHint', 'circleHint', 'comparedStrata'];   // plan: what comes next under this lamp, settled here
 
 /* ---------- renderer ---------- */
 const stage = $('stage');
@@ -1379,27 +1393,45 @@ function startTravel(k){
   say(KO ? '빛이 다음 가로등으로 갑니다.' : 'The light goes on to the next lamp.', 6);
 }
 function packPlace(){
+  archiveHand();
   save();
   const P = {}; for(const key of PLACE_KEYS) if(S[key] !== undefined){ P[key] = S[key]; delete S[key]; }
   P.t = Date.now();
   return P;
 }
+// Lamp numbers follow discovery order, including when walking left.
+const chapters = [
+  ['Expectation','A present waits beneath the last snow.', 'tree','snowman','gifts'],
+  ['Daily life','The table goes. The vase stays at its height.', 'table','vase'],
+  ['Company','Two chairs face each other. Two cups cool between them.', 'pair','cups'],
+  ['Departure','Someone has taken the last bus.', 'bench','bag'],
+  ['Absence','The coat hangs above a pair of shoes.', 'coat','shoes'],
+  ['Forgetting','Only the stand remembers where the camera looked.', 'camera','tripod'],
+  ['Repetition','The tree returns, smaller than you remember.', 'tree','wreath'],
+  ['Observer','The light finds the places where you paused.', 'self','lantern'],
+  ['Residue','Your crossings gather on the stairs.', 'stair','door'],
+  ['Now','A flame stays where your hand lets go.', 'candles','lantern']
+];
+function chapter(){ return chapters[(S.order[S.at]-1)%chapters.length]; }
+function chapterForm(index,seed){
+  const c=chapter(), part=index%(c.length-2), type=c[2+part];
+  const e={type,seed,x:0,z:0,s:1,rot:.42,part};
+  if(c===chapters[0] && !part) Object.assign(e,FIRST,{seed});
+  if(c===chapters[0] && part===1) Object.assign(e,{staged:2,x:.04,rot:1.2});
+  if(c===chapters[1] && part===1) e.type='raisedVase';
+  if(c===chapters[2]) e.rot=1.15;
+  if(c===chapters[3] && part===1) e.z=.34;
+  if(c===chapters[6] && !part){ e.s=.78; e.rot=-.86; }
+  return e;
+}
 function newPlace(){
-  // once, past the first few lamps, one stands over nothing at all
-  if(!S.selfSeen && Object.keys(S.order).length >= 3){
-    S.selfSeen = 1;
-    return { eras:[{ type:'self', x:0, z:0, rot:0, s:1, seed:(Math.random() * 2 ** 31) | 0 }], left:[], rest:'', phase:null, shots:{} };
-  }
-  // a lamp not yet visited: something from the same season, not what stands under the lamps beside it
-  const near = [S.places[S.at - 1], S.places[S.at + 1]].flatMap(P => P ? P.eras.map(e => e.type) : []);
-  const pool = THEMES[S.theme || 'room'].filter(t => !near.includes(t));
-  const type = pool[Math.floor(Math.random() * pool.length)] || THEMES[S.theme || 'room'][0];
-  return { eras:[{ type, x:(Math.random() - .5) * .3, z:(Math.random() - .5) * .3, rot:Math.random() * 6.283, s:.9 + Math.random() * .2, seed:(Math.random() * 2 ** 31) | 0 }], left:[], rest:'', phase:null, shots:{} };
+  const first=chapterForm(0,(Math.random()*2**31)|0);
+  if(first.type==='self') S.selfSeen=1;
+  return {eras:[first],left:[],rest:'',phase:null,shots:{}};
 }
 function checkNight(){
-  if(S.nightDone || NIGHT.t >= 0 || Object.keys(S.order).length < 5) return;
-  const count = Object.values(S.places).reduce((n, place) => n + place.left.length, S.left.length);
-  if(count >= 10) NIGHT.t = 0;
+  if(S.nightDone || NIGHT.t>=0 || S.order[S.at]!==10 || S.left.length<2) return;
+  NIGHT.t=0;
 }
 function arriveAt(k){
   if(exposure) finishExposure();
@@ -1425,6 +1457,13 @@ function arriveAt(k){
   clampLight(Lt.t); Lt.p.x = Lt.t.x; Lt.p.z = Lt.t.z;
   placeLamps(); QL.capped = false;
   handOver(k);
+  if(S.homeward && S.at===0){
+    S.homeward=false;
+    // A fresh tree follows the recorded layers without erasing earlier photographs.
+    if(S.left.length===S.eras.length && !S.manual){
+      S.eras.push(chapterForm(0, (Math.random()*2**31)|0)); S.phase=null; delete S.plan;
+    }
+  }
   enterPlace();
   // Refresh the new lamp and coat before exposing any part of the first live frame.
   U.uLight.value.copy(Lt.p);
@@ -1444,6 +1483,10 @@ function arriveAt(k){
 }
 function stepStreet(dt){
   if(!TR.on && XF.t < 0) TR.stay += dt;
+  if(S.homeward && !TR.on && XF.t<0 && !pts.size && !ready && !leaving && TR.stay>3){
+    if(!S.at) S.homeward=false;
+    else if($('pickp').hidden && $('logp').hidden){ TR.why='home'; startTravel(-Math.sign(S.at)); }
+  }
   // calling and answering lamps
   // Ease the held light away as the camera follows it. An idle crossing has no hand cue.
   const cue = U.uReach.value;
@@ -1467,7 +1510,7 @@ function stepStreet(dt){
     if(ORB.target.distanceTo(NW.home) < .01){ ORB.target.copy(NW.home); NW.home = null; }
     clampLight(Lt.t);
   }
-  if(NIGHT.t >= 0){ NIGHT.t += dt; if(NIGHT.t > NIGHT.END){ NIGHT.t = -1; S.nightDone = 1; save(); } }
+  if(NIGHT.t >= 0){ NIGHT.t += dt; if(NIGHT.t > NIGHT.END){ NIGHT.t = -1; S.nightDone = 1; S.homeward = !reduced && now-Lt.input>12; save(); } }
   // the neighbours' dust is lit by its own lamp: as that lamp goes out in the long night, or calls, so does what lies under it
   for(const [k, c] of clouds){ const j = FAR_K.indexOf(k); c.material.uniforms.uGain.value = j >= 0 ? FAR_G[j] : 1; }
   // the hour and the weather, when they turn, turn slowly
@@ -1560,7 +1603,7 @@ function driftView(dt){
   }else{
     VD.own = false;
     if(TR.call > 0 && !handNow && !reduced && leaving >= 0){
-      const k = TR.pending || 1, u = 1 - TR.call / 7;
+      const k = TR.pending || 1, u = 1 - TR.call / FADE_TIME;
       az = -k * .2 * Math.sin(Math.PI * clamp(u * 1.25, 0, 1));
       rate = 1.2;
     }
@@ -1576,7 +1619,7 @@ function driftView(dt){
 const _cg = new THREE.Vector3(), CG = { home:null };
 function callGlance(dt){
   if(!(TR.call > 0) || TR.on || TR.look >= 0 || !F || reduced || pts.size || now - Lt.input < 3){ CG.home = null; return; }
-  const k = TR.pending || 1, u = 1 - TR.call / 7;
+  const k = TR.pending || 1, u = 1 - TR.call / FADE_TIME;
   if(u < .08) return;
   if(!CG.home) CG.home = [Lt.t.x - F.x, Lt.t.z - F.z];   // where it was, to come back to
   const bump = Math.sin(Math.PI * clamp((u - .08) / .84, 0, 1));
@@ -1771,10 +1814,98 @@ function movePose(dt){
 let coatAge = 0, coverage = 0, leaving = 0, toldGather = false, ready = 0;
 let peakCov = 0, peakAt = 0, brushTime = 0, firstContact = -Infinity;
 const adhesion = { ball:1.65, camera:1.55, chair:1.4, bag:1.3, gifts:1.35, sled:1.2, door:1.25, vase:1.15, candles:.85 };
+// One short 3D stroke history per layer. Store centimetres, never screen or device coordinates.
+// Sliding, lifting and keyboard sweeps call manual(). A moving camera or an idle orb cannot write.
+const strokeLimit=192, pathLimit=24;
+let nextSample=0, echoAge=0;
+S.paths ||= [];
+S.echoes ||= [];
+function sampleHand(){
+  if(TR.on || TR.look>=0 || leaving || orbSeconds || time>handUntil || !steering ||
+     time<nextSample || !$('pickp').hidden || !$('logp').hidden) return;
+  nextSample=time+.1;
+  const p=Lt.p;
+  let line=S.paths.at(-1);
+  if(!line || line.layer!==curEra){
+    line={layer:curEra,xyz:[]}; S.paths.push(line);
+    if(S.paths.length>4) S.paths.shift();
+  }
+  const a=line.xyz, n=a.length;
+  const x=Math.round(p.x*100), y=Math.round(p.y*100), z=Math.round(p.z*100);
+  if(n && Math.hypot(x-a[n-3],y-a[n-2],z-a[n-1])<4) return;
+  if(n>=strokeLimit*3) a.splice(0,3);
+  a.push(x,y,z);
+}
+function archiveHand(){
+  const line=S.paths.at(-1);
+  if(!line || line.layer!==curEra || line.xyz.length<6) return;
+  // Leaving a lamp manually and returning to finish it updates the same stroke.
+  S.echoes=S.echoes.filter(p=>p.at!==S.at || p.layer!==curEra);
+  S.echoes.push({at:S.at,layer:curEra,xyz:line.xyz.slice()});
+  if(S.echoes.length>pathLimit) S.echoes.shift();
+}
+// A single additive dust pass. Older gestures settle lower and cooler.
+// The moving glint reads back sample order without steering the player's light.
+const maxEcho=strokeLimit*12*3;
+const echoGeo=new THREE.BufferGeometry();
+const echoPos=new THREE.BufferAttribute(new Float32Array(maxEcho*3),3);
+const echoAttr=new THREE.BufferAttribute(new Float32Array(maxEcho*3),3);
+echoGeo.setAttribute('position',echoPos); echoGeo.setAttribute('memory',echoAttr);
+const echoU={uOrb:U.uLight,uProj:U.uProj,uTime:U.uTime,uEase:{value:0},uNightGlow:NIGHT.glow,uMotion:{value:reduced?0:1}};
+const traceMaterial=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,uniforms:echoU,
+  vertexShader:`attribute vec3 memory; uniform vec3 uOrb; uniform float uProj,uTime,uEase,uNightGlow,uMotion;
+    varying vec3 lightDust;
+    void main(){
+      vec3 p=position;
+      float wave=fract(uTime*.079-memory.x+memory.z);
+      float pulse=uMotion*pow(1.-wave,14.);
+      float nearHand=1.-smoothstep(.05,.48,distance(p,uOrb));
+      p.y+=uMotion*(.01*sin(uTime*.8+memory.x*6.28)+.022*pulse)+uNightGlow*.28;
+      vec4 v=modelViewMatrix*vec4(p,1.);
+      gl_Position=projectionMatrix*v;
+      gl_PointSize=clamp((.022+.012*pulse)*uProj/max(.2,-v.z),1.6,11.);
+      lightDust=mix(vec3(.38,.59,.83),vec3(1.,.71,.39),memory.y)
+         *uEase*memory.y*(.34+.65*pulse+.44*uNightGlow+.75*nearHand);
+    }`,
+  fragmentShader:`varying vec3 lightDust;
+    void main(){ float r=length(gl_PointCoord-.5);
+      gl_FragColor=vec4(lightDust,1.-smoothstep(.04,.5,r)); }`});
+const writing=new THREE.Points(echoGeo,traceMaterial);
+writing.name='Hand traces'; writing.renderOrder=2; writing.frustumCulled=false; scene.add(writing);
+function readHands(){
+  S.paths ||= [];
+  nextSample=0; echoAge=0; echoU.uEase.value=0;
+  const id=S.order[S.at], count=(id>=9 || (S.nightDone && !S.at)) ? 12 : id===8 ? 5 : 1;
+  const local=S.paths.filter(p=>p.layer<curEra).map(p=>({...p,at:S.at}));
+  const others=S.echoes.filter(p=>p.at!==S.at);
+  // Reserve a line per visited lamp before filling remaining slots with recent gestures.
+  const latest=new Map();
+  for(const p of others) latest.set(p.at,p);
+  const distinct=[...latest.values()];
+  const past=count===1 ? others.slice(-1) : [...others.filter(p=>latest.get(p.at)!==p),...distinct].slice(-count);
+  const lines=[...past,...local].slice(-12).reverse();
+  let i=0;
+  lines.forEach(({at,layer,xyz},j)=>{
+    const random=rng((at*7919+layer*71+53)|0);
+    const k=(at===S.at || id>=8 ? .94 : .55)*Math.pow(.87,j);
+    const offset=lines.length>1 ? j/lines.length : 0;
+    for(let n=0;n+2<xyz.length && i+3<=maxEcho;n+=3){
+      const x=xyz[n]/100, y=xyz[n+1]/100, z=xyz[n+2]/100;
+      for(let q=0;q<3;q++){
+        const width=q===0?.008:.055;
+        echoPos.setXYZ(i,x+(random()-.5)*width,Math.max(.025,y*(.84-.047*j)+(random()-.5)*width),z+(random()-.5)*width);
+        echoAttr.setXYZ(i++,n/xyz.length,k,offset);
+      }
+    }
+  });
+  echoPos.needsUpdate=echoAttr.needsUpdate=true;
+  echoGeo.setDrawRange(0,i); writing.visible=i>0;
+}
+
 function startEra(){
   coatAge = 0; dustMark = null; lastSweep = -Infinity; peakCov = 0; peakAt = now; brushTime = selfT = 0; firstContact = -Infinity;
   resetIdle();
-  curEra = S.eras.length - 1;
+  curEra = S.eras.length - 1; readHands();
   const E = S.eras[curEra];
   F = makeForm(E); setFormFrame();
   buildOccluder(); makeSamples(); U.uTop.value = fTop;
@@ -1972,19 +2103,22 @@ function leave(){
   const E = S.eras[curEra], name = NAMES_EN[F.type];
   // one line per stratum, in its own place, however often the page was left and opened again on the way
   if(S.left.length === curEra) S.left.push(E.moving ? M.lineMoving(name) : M.line(name));
+  archiveHand();
   checkNight();
   save();
   say(T.left, 9);
   renderLog(); chime();
   TR.call = FADE_TIME;   // the next lamp down the street falters, as if something were there
-  if(TR.stay >= 135 && !S.pick && (!everTouched || now - Lt.input > 150) && S.left.length >= 2 && (!everTouched || Math.random() < .7))
-    TR.pending = S.places[S.at - 1] && Math.random() < .25 ? -1 : 1;
+  if(TR.stay >= 135 && !S.pick && NIGHT.t < 0 && !S.homeward &&
+     (!everTouched || now - Lt.input > 150) && S.left.length >= chapter().length-2)
+    TR.pending = S.at < 0 ? -1 : 1;
   $('logb').classList.add('new');   // what it was is told only in the record
 }
 // What comes next is settled when the present thing is shown enough to leave, so its surface can be made
 // during the farewell instead of in the moment it arrives.
 function planNext(){ return S.plan ||= { seed:(Math.random() * 2 ** 31) | 0, r:Math.random(), pick:pickType(S.eras) }; }
 function nextKind(){
+  if(!S.manual && !S.pick) return chapterForm((S.eras.at(-1).part??(S.eras.length-1))+1,0).type;
   const P = S.eras[S.eras.length - 1];
   if(S.pick) return S.pick;
   if(P.type === 'bench') return 'bag';
@@ -2006,7 +2140,7 @@ function nextEra(){
   const P = S.eras[S.eras.length - 1], seed = plan.seed, n = S.eras.length, r = plan.r;
   const chosen = S.pick; delete S.pick;
   const follow = P.type === 'bench' ? 'bag' : P.type === 'camera' ? 'tripod' : null;
-  S.eras.push(chosen ? { type:chosen, seed }
+  S.eras.push(!chosen && !S.manual ? chapterForm((P.part??(n-1))+1,seed) : chosen ? { type:chosen, seed }
     : follow ? { type:follow, seed, x:F.x, z:F.z, rot:F.rot, s:F.s }
     : P.staged === 1 ? { type:P.type === 'tree' ? 'snowman' : 'sitter', x:P.x, z:P.z, rot:P.rot, s:P.s, staged:2, seed }
     : (S.at === 0 && n === 3) || ((n > 4 || S.at !== 0) && r < .45 && !P.moving) ? { type:plan.pick, seed, moving:1 }
@@ -2022,7 +2156,7 @@ function nextEra(){
     }
     if(weight){ incoming.x += clamp(dx / weight, -.24, .24); incoming.z += clamp(dz / weight, -.24, .24); }
   }
-  startEra(); arrive(); seedEdge(); save(); thud();
+  startEra(); arrive(); seedEdge(); save(); thud(); renderLog();
   say(T.enter, 6);
   if(everTouched && S.eras[curEra].staged === 2 && F.type === 'snowman'){
     showCue('turn', turnHint() + (KO ? ' 옛 흔적 가까이 빛을 멈추면 그 자리가 걷힙니다.' : ' Rest the light near an old trace to brush it away.'));
@@ -2158,9 +2292,9 @@ function slideBy(dx, dy){
   if(lifted) setLift(Lt.h); else { Lt.h = GLIDE; manual('floor'); }
 }
 let firstHand = -1;
-function touched(){ framing = false; if(TR.look >= 0){ TR.look = -1; nextEra(); } lastSweep = time; resetIdle(); if(cueKind === 'light') clearCue(); Lt.input = now; Lt.anchor.copy(Lt.t); if(!everTouched) firstHand = now; everTouched = true; }
+function touched(){ S.homeward=false; framing = false; if(TR.look >= 0){ TR.look = -1; nextEra(); } lastSweep = time; resetIdle(); if(cueKind === 'light') clearCue(); Lt.input = now; Lt.anchor.copy(Lt.t); if(!everTouched) firstHand = now; everTouched = true; }
 // turning or zooming the room is taking hold of it too: the room stops showing itself and keeps that view
-function looked(){ framing = false; setReach(0); lastSweep = -Infinity; resetIdle(); if(['light','turn','circle'].includes(cueKind)) clearCue(); Lt.input = now; if(!everTouched) firstHand = now; everTouched = true; }
+function looked(){ S.homeward=false; framing = false; setReach(0); lastSweep = -Infinity; resetIdle(); if(['light','turn','circle'].includes(cueKind)) clearCue(); Lt.input = now; if(!everTouched) firstHand = now; everTouched = true; }
 let everTouched = false;
 let idleSeconds = 0, orbSeconds = 0, lastSweep = -Infinity, dustMark = null;
 // Store the contact in the form's frame so it follows a moving object.
@@ -2356,7 +2490,7 @@ stage.addEventListener('contextmenu', e => e.preventDefault());
 stage.addEventListener('pointerdown', e => {
   if(TR.on || (e.pointerType === 'mouse' && e.button > 0)) return;
   updateRoutes();
-  W.hand = true; resetIdle();
+  S.homeward=false; W.hand = true; resetIdle();
   stage.setPointerCapture?.(e.pointerId);
   if(AC && soundOn) AC.resume?.();
   downType = e.pointerType;
@@ -2564,9 +2698,12 @@ function renderComparison(shots){
   show(0); show(1);
 }
 function renderLog(){
+  const c=chapter();
+  $('logh').textContent = M.logh + ' · ' + c[0];
   const ol = $('logl'); ol.textContent = '';
   const shots = S.shots || {}, here = S.left.length;   // the stratum still in the room is the one after the last that left
   renderComparison(shots);
+  $('storyline').textContent=S.manual ? 'You chose what came next.' : c[1];
   if(!here && !shots[here]){ const p = document.createElement('p'); p.textContent = M.none; ol.append(p); return; }
   for(let i = 0; i <= here; i++){
     if(i === here && !shots[i]) break;
@@ -2625,7 +2762,8 @@ for(const [id,dir] of [['prevlamp',-1],['nextlamp',1]]){
   });
 }
 function choose(t){
-  S.pick = t; S.theme = pickTheme; if(ready > 0 || leaving > 0) warmNext();
+  S.homeward=false;
+  S.manual = true; S.pick = t; S.theme = pickTheme; if(ready > 0 || leaving > 0) warmNext();
   TR.pending = 0;
   // what is in the room now leaves at once; if it is already going, the chosen one simply comes next
   if(TR.look >= 0){
@@ -3100,6 +3238,8 @@ function step(dt, lampDt = dt){
   const parts = Math.max(1, Math.ceil(dt * 30 - 1e-6));
   let pressing = false;
   for(let i = 0; i < parts; i++) pressing = moveLight(dt / parts) || pressing;
+  sampleHand();
+  echoAge+=dt; echoU.uEase.value=smooth01(echoAge/2.8);
   // as a thing leaves the small light dims for a while, then slowly finds itself again
   { const target = leaving > 0 ? 1 - .37 * Math.sin(Math.PI * leaving / FADE_TIME) : 1; Lt.pow += clamp(target - Lt.pow, -dt * .9, dt * (leaving > 0 ? .25 : .5)); }
   leanView(dt);
@@ -3307,7 +3447,7 @@ function step(dt, lampDt = dt){
     // reveal gesture still required below.
     if(coverage > peakCov + .01){ peakCov = coverage; peakAt = now; }
     const settled = coatAge >= 105 && coverage >= goal * .85 && now - peakAt > 14;
-    const full = mature && (coverage >= goal || settled);
+    const full = !S.homeward && NIGHT.t < 0 && mature && (coverage >= goal || settled);
     if(F.type === 'lantern'){
       if(full){
         if(U.uReveal.value > .8) announce();
@@ -3604,6 +3744,7 @@ window.__strata = {
   fall:() => ({ k:+FALL.k.toFixed(2), storm:+FALL.storm.toFixed(2), t:+FALL.t.toFixed(1), next:+(FALL.next - time).toFixed(0), air:freeCount }),
   geo:on => { const n = new THREE.MeshNormalMaterial(); occ.children.forEach(m => { m.material = on ? n : occMat; }); occ.visible = true; return occ.children.map(m => [m.geometry.attributes.position.count, m.geometry.index ? m.geometry.index.count / 3 : 0, Math.round(F.meshMs || 0)]); },
   nightAt:t => { NIGHT.t = t; },
+  story:()=>({chapter:chapter()[0], paths:S.paths.length, archived:S.echoes.length, grains:echoGeo.drawRange.count, homeward:!!S.homeward}),
   world:() => { let carried = 0, foreign = 0; for(let i = 0; i < N; i++){ if(carry[i]) carried++; if(st[i] === 1 && from[i]) foreign++; } return { carried, foreign, clock:CLOCK.name, weather:WX.name, nextWeather:wxTo?.name || null, frost:+frost.toFixed(2), damp:+damp.toFixed(2), night:+NIGHT.t.toFixed(1), glow:+NIGHT.glow.value.toFixed(2), self:F.type === 'self' ? [+F.x.toFixed(2), +F.z.toFixed(2)] : null, selfSeen:!!S.selfSeen }; },
   spreadTest:(wait) => {   // wait without pressing, then press once at the first coated point: how far dust moved, how deep it lies
     const idx = []; for(let i = 0; i < N && idx.length < 4000; i++) if(st[i] === 1 && era[i] === curEra && !ghost[i]) idx.push(i);
