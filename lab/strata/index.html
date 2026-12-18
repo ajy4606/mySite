@@ -2446,7 +2446,7 @@ addEventListener('blur',cancelControls);
 document.addEventListener('visibilitychange', () => {
   if(document.hidden) cancelControls();
   resetIdle();
-  W.since = performance.now() / 1000;
+  W.since = last = performance.now() / 1000;
 });
 stage.addEventListener('wheel', e => {
   e.preventDefault();
@@ -3030,19 +3030,8 @@ function animateOrb(dt, pressing){
   halo.scale.set(size * stretch,size / stretch,1);
   U.uLPow.value = Lt.pow * (1 - sleep * .55 + breath + .09 * W.wake + .06 * W.spring + .055 * e.contact + .15 * e.grip);
 }
-function step(dt){
-  const t0 = performance.now();
-  time += dt; U.uTime.value = time;
-  followHand();
-  holdLift(dt);
-  steerIdleOrb(dt);
-  callGlance(dt);
-  restLight(dt);
-  const brushing = !TR.on && !orbSeconds && !ready && !leaving && time - lastSweep < .55 &&
-    Math.hypot(Lt.p.x - F.x, Lt.p.z - F.z) < fBound + .65;
-  if(brushing) brushTime += dt;
-  handStick = orbSeconds ? 1 : HAND * (brushing ? adhesion[F.type] || 1 : 1);
-  if(F.moving && leaving === 0 && ready === 0) movePose(dt);
+// Only the stiff spring and its contacts need 30 Hz or finer integration.
+function moveLight(dt){
   // the light: spring-damper toward its aim
   const driving = steering && time < handUntil;
   const k = driving ? 150 : 30, c = 2 * (driving ? .9 : .65) * Math.sqrt(k);
@@ -3086,6 +3075,24 @@ function step(dt){
   }
   Lt.p.y = clamp(Lt.p.y, GLIDE, HMAX + .2);
   if(!steering) Lt.v.y = 0;
+  return pressing;
+}
+function step(dt, lampDt = dt){
+  const t0 = performance.now();
+  time += dt; U.uTime.value = time;
+  followHand();
+  holdLift(dt);
+  steerIdleOrb(dt);
+  callGlance(dt);
+  restLight(dt);
+  const brushing = !TR.on && !orbSeconds && !ready && !leaving && time - lastSweep < .55 &&
+    Math.hypot(Lt.p.x - F.x, Lt.p.z - F.z) < fBound + .65;
+  if(brushing) brushTime += dt;
+  handStick = orbSeconds ? 1 : HAND * (brushing ? adhesion[F.type] || 1 : 1);
+  if(F.moving && leaving === 0 && ready === 0) movePose(dt);
+  const parts = Math.max(1, Math.ceil(dt * 30 - 1e-6));
+  let pressing = false;
+  for(let i = 0; i < parts; i++) pressing = moveLight(dt / parts) || pressing;
   // as a thing leaves the small light dims for a while, then slowly finds itself again
   { const target = leaving > 2.5 ? .4 : 1; Lt.pow += clamp(target - Lt.pow, -dt * .9, dt * (leaving > 0 ? .25 : .5)); }
   leanView(dt);
@@ -3105,7 +3112,9 @@ function step(dt){
   U.uLight.value.copy(Lt.p); U.uKeyPow.value = Lt.pow;
   // Both lights cast faint shadows until the dust shows the thing.
   U.uLampShK.value += ((leaving > 0 ? U.uLampShK.value : .25 + .75 * Math.min(1, Math.max(0, coverage - .12) / ((F.type === 'frag' ? GOAL * .6 : GOAL) - .12))) - U.uLampShK.value) * Math.min(1, dt * 1.5);
-  stepLamp(dt); lampHum();
+  // The street uses a rendered frame to hand off between lamps. Never advance
+  // both halves of that handoff before the old view has been captured.
+  if(lampDt > 0){ stepLamp(lampDt); lampHum(); }
   visitEcho();
   brushFloor(dt);
   if(F.type === 'frag' && leaving === 0){
@@ -3354,7 +3363,9 @@ function frame(){
   now = performance.now() / 1000;
   if(now - boxT > .5){ boxT = now; const [w, h] = boxSize(); if(w !== V.w || h !== V.h) resize(); if(DEBUG) showDebug(); fadeMore(); }
   const real = Math.max(0, now - last);
-  const dt = Math.min(1 / 30, real); last = now;
+  // Count elapsed foreground time, but don't replay a long suspension in one frame.
+  const dt = Math.min(.25, real); last = now;
+  if(document.hidden){ raf = requestAnimationFrame(frame); return; }
   if(shadowRun){
     tickShadowRun(now);
     renderer.render(scene, camera);
@@ -3362,7 +3373,10 @@ function frame(){
     return;
   }
   if(real < .25) adapt(real);
-  step(dt);
+  // One dust pass at 15 fps and above. Bound catch-up to four passes even
+  // after a stall, and render only the final state.
+  const passes = Math.max(1, Math.ceil(dt * 15 - 1e-6));
+  for(let i = 1; i <= passes; i++) step(dt / passes, i === passes ? dt : 0);
   renderer.render(scene, camera);
   if(XF.want) holdFrame(); else drawDissolve(dt);
   updateRoutes();
