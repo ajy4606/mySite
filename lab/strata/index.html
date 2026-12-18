@@ -99,6 +99,7 @@ body.quiet .bar button,body.quiet .bar a{pointer-events:none}
 #logp p,#pickp p{margin:0; font-size:13px; color:var(--ink-3)}
 #pickp .tabs.routes{justify-content:space-between;gap:8px;border-bottom:1px solid var(--line-soft);margin-bottom:16px}
 #pickp .tabs.routes button{min-height:44px;color:var(--ink-2)}
+#pickp #resumeStory{width:100%;min-height:44px;text-align:left;font:15px var(--serif);color:var(--ink);background:none;border:0;border-top:1px solid var(--line-soft);padding:0;cursor:pointer}
 #pickp #lamph{margin-top:18px}
 #pickp .tabs{display:flex; gap:16px; margin:0 0 10px; font-family:var(--mono); font-size:var(--t-label); letter-spacing:.08em; text-transform:uppercase}
 #pickp .tabs button,#pickp ul button{font:inherit; color:var(--ink-3); background:none; border:0; padding:6px 0; cursor:pointer; text-align:left}
@@ -131,7 +132,7 @@ body.quiet .bar button,body.quiet .bar a{pointer-events:none}
   <button type="button" id="snd" aria-pressed="false"></button>
 </header>
 <section id="logp" hidden><h2 id="logh"></h2><p id="storageNotice" role="status" hidden></p><details id="compare" hidden><summary id="compareLabel"></summary><div class="pair" id="pair"></div></details><p id="storyline"></p><ol id="logl"></ol></section>
-<section id="pickp" hidden><nav class="tabs routes" aria-label="Street"><button type="button" id="prevlamp">← Previous lamp</button><button type="button" id="nextlamp">Next lamp →</button></nav><h2 id="pickh"></h2><div id="pickt" class="tabs"></div><ul id="pickl"></ul><p id="pickn"></p><h2 id="lamph">Lamp</h2><div id="lampt" class="tabs"></div></section>
+<section id="pickp" hidden><nav class="tabs routes" aria-label="Street"><button type="button" id="prevlamp">← Previous lamp</button><button type="button" id="nextlamp">Next lamp →</button></nav><h2 id="pickh"></h2><div id="pickt" class="tabs"></div><ul id="pickl"></ul><button type="button" id="resumeStory" hidden>Return to story</button><p id="pickn"></p><h2 id="lamph">Lamp</h2><div id="lampt" class="tabs"></div></section>
 <div id="shadow-test" hidden><button type="button" id="shadow-start"></button> <button type="button" id="cone-start"></button> <button type="button" id="far-start"></button><output id="shadow-result" aria-live="polite"></output></div>
 <p id="say" class="sr" aria-live="polite"></p>
 
@@ -160,7 +161,7 @@ const TK = {
   log:'기록', logh:'방에 있었던 것들', none:'아직 떠난 것이 없습니다.', unnamed:'아직 방에 있습니다.',
   soundOn:'● 소리', soundOff:'○ 소리', keep:'남기기', kept:'지금의 방을 이미지로 남겼습니다.',
   quietOn:'글자를 숨겼습니다. 두 번 두드리면 다시 나타납니다.', quietOff:'글자가 다시 나타났습니다.', pick:'사물', pickh:'방에 들어올 것', themes:{ winter:'겨울', room:'방', street:'거리' }, lamp:'Lamp', lamps:{ led:'White', sodium:'Sodium', off:'Off' },
-  pickNote:'하나를 고르면 지금 방에 있는 것이 떠나고, 고른 것이 들어옵니다. 그 뒤로는 고른 쪽의 사물들이 찾아옵니다.',
+  pickNote:'고른 사물이 떠나면 멈춘 이야기로 돌아옵니다.',
   picked:n => `${n}${jong(n) ? '이' : '가'} 곧 들어옵니다.`,
   stage:'먼지가 내리는 어두운 방과 작은 빛. 보이지 않는 물체에 먼지가 쌓여 모양이 드러납니다. 방향키로도 빛을 옮길 수 있습니다.',
   fail:'이 브라우저에서는 화면을 그릴 수 없습니다. (WebGL)'
@@ -179,7 +180,7 @@ const TE = {
   log:'Record', logh:'What has been in the room', none:'Nothing has left yet.', unnamed:'Still in the room.',
   soundOn:'● Sound', soundOff:'○ Sound', keep:'Keep', kept:'The room as it is now was saved as an image.',
   quietOn:'The words are hidden. Tap twice to bring them back.', quietOff:'The words are back.', pick:'Things', pickh:'What comes into the room', themes:{ winter:'Winter', room:'Room', street:'Street' }, lamp:'Lamp', lamps:{ led:'White', sodium:'Sodium', off:'Off' },
-  pickNote:'Choose one and what is in the room now leaves, and that one comes in. After it, things of that kind keep coming.',
+  pickNote:'Choose a temporary object. When it leaves, the story resumes where you paused.',
   picked:n => `${n[0].toUpperCase() + n.slice(1)} will come in.`,
   stage:'A dark room where dust falls, and a small light. Dust gathers on an invisible object and shows its shape. Arrow keys also move the light.',
   fail:'This browser cannot draw the piece (WebGL).'
@@ -378,13 +379,8 @@ let S = (() => {
 })();
 try { localStorage.setItem(KEY + ':probe', '1'); localStorage.removeItem(KEY + ':probe'); } catch { memoryOnly = true; }
 const fresh = !S;
-function pickType(prev){
-  const recent = prev.slice(-3).map(e => e.type);
-  const pool = THEMES[S.theme || 'room'].filter(t => !recent.includes(t));
-  return pool[Math.floor(Math.random() * pool.length)];
-}
 // Every fresh visit opens with the Christmas tree and snowman pair.
-const FIRST = { type:'tree', x:.04, z:0, rot:1.2, s:1, staged:1 };
+const FIRST = { type:'tree', x:.04, z:0, rot:1.2, s:1, part:0, staged:1 };
 
 if(!S) S = { v:1, theme:'winter', eras:[{ ...FIRST, seed:(Math.random() * 2 ** 31) | 0 }], left:[], dust:'', t:Date.now() };
 // the street: S.at is the lamp the light stands under; what happened under every other lamp is kept in S.places.
@@ -399,7 +395,7 @@ function rememberShots(place){
 }
 rememberShots(S);
 for(const place of Object.values(S.places)) rememberShots(place);
-const PLACE_KEYS = ['paths', 'manual','exposed', 'eras', 'left', 'rest', 'phase', 'shots', 'pick', 'plan', 'arcHint', 'circleHint', 'comparedStrata'];   // plan: what comes next under this lamp, settled here
+const PLACE_KEYS = ['paths', 'resume','exposed', 'eras', 'left', 'rest', 'phase', 'shots', 'pick', 'plan', 'arcHint', 'circleHint', 'comparedStrata'];   // plan: what comes next under this lamp, settled here
 
 /* ---------- renderer ---------- */
 const stage = $('stage');
@@ -1362,6 +1358,10 @@ function setReach(k){
 // stood; a few grains of the shell rise to it, and it takes them along
 const _lb = new THREE.Vector3();
 function lookBack(dt){
+  // Wait here while the visitor inspects the last trace. Never restart the chapter on touch.
+  if(pts.size || now-Lt.input<idleDelay() || !$('pickp').hidden || !$('logp').hidden || exposure){
+    TR.look = 0; return;
+  }
   releaseHeight();
   TR.look += dt;
   const t = TR.look, a = 1 - Math.exp(-dt * 1.6);
@@ -1382,7 +1382,7 @@ function lookBack(dt){
 }
 function startTravel(k){
   if(TR.on || !F) return;
-  if(TR.look >= 0){ TR.look = -1; nextEra(); }
+  if(TR.look >= 0) TR.look = -1;
   save();
   clearCue();
   cancelControls();
@@ -1429,8 +1429,19 @@ function newPlace(){
   if(first.type==='self') S.selfSeen=1;
   return {eras:[first],left:[],rest:'',phase:null,shots:{}};
 }
+// The album counts every appearance; only chapter parts advance the journey.
+function partOf(e){
+  if(Number.isInteger(e.part)) return e.part;
+  if(e.staged) return e.staged-1;
+  return chapter().slice(2).indexOf(e.type);
+}
+function chapterEnd(){
+  const e=S.eras.at(-1);
+  if(S.pick || S.resume || S.left.length<S.eras.length) return false;
+  return e.afterChapter || (!e.guest && partOf(e)===chapter().length-3);
+}
 function checkNight(){
-  if(S.nightDone || NIGHT.t>=0 || S.order[S.at]!==10 || S.left.length<2) return;
+  if(S.nightDone || NIGHT.t>=0 || S.order[S.at]!==10 || !chapterEnd()) return;
   NIGHT.t=0;
 }
 function arriveAt(k){
@@ -1460,7 +1471,7 @@ function arriveAt(k){
   if(S.homeward && S.at===0){
     S.homeward=false;
     // A fresh tree follows the recorded layers without erasing earlier photographs.
-    if(S.left.length===S.eras.length && !S.manual){
+    if(S.left.length===S.eras.length && !S.resume && !S.pick){
       S.eras.push(chapterForm(0, (Math.random()*2**31)|0)); S.phase=null; delete S.plan;
     }
   }
@@ -2105,27 +2116,59 @@ function leave(){
   if(S.left.length === curEra) S.left.push(E.moving ? M.lineMoving(name) : M.line(name));
   archiveHand();
   checkNight();
-  save();
   say(T.left, 9);
   renderLog(); chime();
+  if(!$('pickp').hidden) renderPick();
   TR.call = FADE_TIME;   // the next lamp down the street falters, as if something were there
-  if(TR.stay >= 135 && !S.pick && NIGHT.t < 0 && !S.homeward &&
-     (!everTouched || now - Lt.input > 150) && S.left.length >= chapter().length-2)
+  if(chapterEnd() && NIGHT.t < 0 && !S.homeward)
     TR.pending = S.at < 0 ? -1 : 1;
+  save();
   $('logb').classList.add('new');   // what it was is told only in the record
 }
-// What comes next is settled when the present thing is shown enough to leave, so its surface can be made
-// during the farewell instead of in the moment it arrives.
-function planNext(){ return S.plan ||= { seed:(Math.random() * 2 ** 31) | 0, r:Math.random(), pick:pickType(S.eras) }; }
-function nextKind(){
-  if(!S.manual && !S.pick) return chapterForm((S.eras.at(-1).part??(S.eras.length-1))+1,0).type;
-  const P = S.eras[S.eras.length - 1];
-  if(S.pick) return S.pick;
-  if(P.type === 'bench') return 'bag';
-  if(P.type === 'camera') return 'tripod';
-  if(P.staged === 1) return P.type === 'tree' ? 'snowman' : 'sitter';
-  return planNext().pick;
+// Preserve just the interrupted coat, not the air, floor or older shells.
+// The same bookmark survives consecutive choices and travels with this lamp.
+function pauseStory(){
+  const e=S.eras[curEra];
+  if(e.guest || ready || leaving || TR.look>=0 || S.resume) return;
+  save();
+  const raw=atob(S.rest), coat=[];
+  for(let o=0;o+REC<=raw.length;o+=REC){
+    if(raw.charCodeAt(o+7)===(curEra&255)) coat.push(raw.slice(o,o+REC));
+  }
+  S.resume={index:curEra, phase:S.phase, coat:btoa(coat.join(''))};
 }
+function resumeCoat(bookmark){
+  const phase=bookmark.phase;
+  coatAge=phase.coatAge; brushTime=phase.brushed; dustMark=phase.dustMark;
+  if(F.moving && phase.mt) setPose(phase.mt);
+  // Reuse old points first, then floor and air. Keep other shells and carried grains.
+  const raw=atob(bookmark.coat);
+  const data=new DataView(Uint8Array.from(raw,c=>c.charCodeAt(0)).buffer);
+  let o=0;
+  for(const pass of [1,2,0]){
+    for(let i=0;i<N;i++){
+      if(st[i]!==pass || (pass===1 && era[i]!==bookmark.index) || carry[i]) continue;
+      if(o+REC>data.byteLength){
+        if(pass!==1) break;
+        spawnTop(i); freeCount++; paint(i); continue;
+      }
+      if(pass===0) freeCount--;
+      restoreGrain(data,o,i,curEra); kick[i]=0; paint(i); o+=REC;
+    }
+  }
+  measure(); U.uCoat.value=Math.min(1,coverage/coatGoal());
+}
+function upcoming(seed){
+  const last=S.eras.at(-1);
+  if(S.pick){
+    const afterChapter=last.afterChapter || (!last.guest && !S.resume && partOf(last)===chapter().length-3);
+    return {type:S.pick,seed,guest:true,afterChapter:!!afterChapter,
+      nextPart:last.guest ? last.nextPart : partOf(last)+1};
+  }
+  if(S.resume) return {...S.eras[S.resume.index]};
+  return chapterForm(last.guest ? last.nextPart : partOf(last)+1,seed);
+}
+function nextKind(){ return upcoming(0).type; }
 let warmTimer = 0;
 function warmNext(){
   clearTimeout(warmTimer);
@@ -2136,17 +2179,12 @@ function warmNext(){
 }
 function nextEra(){
   if(exposure) finishExposure();
-  const plan = planNext(); delete S.plan;
-  const P = S.eras[S.eras.length - 1], seed = plan.seed, n = S.eras.length, r = plan.r;
-  const chosen = S.pick; delete S.pick;
-  const follow = P.type === 'bench' ? 'bag' : P.type === 'camera' ? 'tripod' : null;
-  S.eras.push(!chosen && !S.manual ? chapterForm((P.part??(n-1))+1,seed) : chosen ? { type:chosen, seed }
-    : follow ? { type:follow, seed, x:F.x, z:F.z, rot:F.rot, s:F.s }
-    : P.staged === 1 ? { type:P.type === 'tree' ? 'snowman' : 'sitter', x:P.x, z:P.z, rot:P.rot, s:P.s, staged:2, seed }
-    : (S.at === 0 && n === 3) || ((n > 4 || S.at !== 0) && r < .45 && !P.moving) ? { type:plan.pick, seed, moving:1 }
-    : { type:plan.pick, seed });
+  const n=S.eras.length, P=S.eras[n-1], bookmark=!S.pick && S.resume;
+  S.eras.push(upcoming((Math.random()*2**31)|0));
+  delete S.pick; delete S.plan;
+  if(bookmark) delete S.resume;
   const incoming = S.eras[n];
-  if(P.type === 'tree' && incoming.type === 'snowman' && incoming.staged === 2){
+  if(!P.guest && P.type === 'tree' && incoming.type === 'snowman' && incoming.staged === 2){
     // Place the shoulder beside the surviving branch that the visitor coated.
     let dx = 0, dz = 0, weight = 0;
     for(let i = 0; i < N; i++){
@@ -2156,7 +2194,11 @@ function nextEra(){
     }
     if(weight){ incoming.x += clamp(dx / weight, -.24, .24); incoming.z += clamp(dz / weight, -.24, .24); }
   }
-  startEra(); arrive(); seedEdge(); save(); thud(); renderLog();
+  startEra(); arrive();
+  if(bookmark) resumeCoat(bookmark);
+  else seedEdge();
+  save(); thud(); renderLog();
+  if(!$('pickp').hidden) renderPick();
   say(T.enter, 6);
   if(everTouched && S.eras[curEra].staged === 2 && F.type === 'snowman'){
     showCue('turn', turnHint() + (KO ? ' 옛 흔적 가까이 빛을 멈추면 그 자리가 걷힙니다.' : ' Rest the light near an old trace to brush it away.'));
@@ -2292,7 +2334,7 @@ function slideBy(dx, dy){
   if(lifted) setLift(Lt.h); else { Lt.h = GLIDE; manual('floor'); }
 }
 let firstHand = -1;
-function touched(){ S.homeward=false; framing = false; if(TR.look >= 0){ TR.look = -1; nextEra(); } lastSweep = time; resetIdle(); if(cueKind === 'light') clearCue(); Lt.input = now; Lt.anchor.copy(Lt.t); if(!everTouched) firstHand = now; everTouched = true; }
+function touched(){ S.homeward=false; framing = false; if(TR.look >= 0) TR.look = 0; lastSweep = time; resetIdle(); if(cueKind === 'light') clearCue(); Lt.input = now; Lt.anchor.copy(Lt.t); if(!everTouched) firstHand = now; everTouched = true; }
 // turning or zooming the room is taking hold of it too: the room stops showing itself and keeps that view
 function looked(){ S.homeward=false; framing = false; setReach(0); lastSweep = -Infinity; resetIdle(); if(['light','turn','circle'].includes(cueKind)) clearCue(); Lt.input = now; if(!everTouched) firstHand = now; everTouched = true; }
 let everTouched = false;
@@ -2581,7 +2623,7 @@ function endPointer(e,cancelled){
     if(p.second) toggleQuiet();
     else pendingTap = { x:p.x, y:p.y, mode:p.mode, up:e.timeStamp, due:now+.32 };
   }
-  if(!pts.size){ twoHand = false; resetIdle(); }
+  if(!pts.size){ twoHand = false; Lt.input=now; resetIdle(); }
 }
 stage.addEventListener('pointerup', e => endPointer(e,false));
 for(const type of ['pointercancel','lostpointercapture']) stage.addEventListener(type,e => endPointer(e,true));
@@ -2703,7 +2745,7 @@ function renderLog(){
   const ol = $('logl'); ol.textContent = '';
   const shots = S.shots || {}, here = S.left.length;   // the stratum still in the room is the one after the last that left
   renderComparison(shots);
-  $('storyline').textContent=S.manual ? 'You chose what came next.' : c[1];
+  $('storyline').textContent=S.eras.at(-1).guest ? 'A pause in the story. ' + c[1] : c[1];
   if(!here && !shots[here]){ const p = document.createElement('p'); p.textContent = M.none; ol.append(p); return; }
   for(let i = 0; i <= here; i++){
     if(i === here && !shots[i]) break;
@@ -2727,6 +2769,7 @@ function renderLog(){
 $('logb').addEventListener('click', () => { if(cueKind === 'pair') clearCue(); $('logb').classList.remove('new'); const p = $('logp'), open = p.hidden; p.hidden = !open; $('logb').setAttribute('aria-expanded', String(open)); if(open){ renderLog(); $('pickp').hidden = true; $('pickb').setAttribute('aria-expanded', 'false'); } });
 let pickTheme = S.theme || 'room';
 function renderPick(){
+  $('resumeStory').hidden=!S.eras.at(-1).guest || !!leaving || TR.look>=0 || TR.on;
   const tb = $('pickt'); tb.textContent = '';
   for(const th of Object.keys(THEMES)){
     const b = document.createElement('button'); b.type = 'button'; b.textContent = M.themes[th];
@@ -2761,9 +2804,16 @@ for(const [id,dir] of [['prevlamp',-1],['nextlamp',1]]){
     TR.why = 'menu'; startTravel(dir); touched();
   });
 }
+$('resumeStory').addEventListener('click',()=>{
+  if(TR.on || leaving || TR.look>=0 || !S.eras.at(-1).guest) return;
+  $('pickp').hidden=true; $('pickb').setAttribute('aria-expanded','false');
+  ready=0; leave();
+});
 function choose(t){
+  if(TR.on) return;
   S.homeward=false;
-  S.manual = true; S.pick = t; S.theme = pickTheme; if(ready > 0 || leaving > 0) warmNext();
+  pauseStory();
+  S.pick = t; S.theme = pickTheme; if(ready > 0 || leaving > 0) warmNext();
   TR.pending = 0;
   // what is in the room now leaves at once; if it is already going, the chosen one simply comes next
   if(TR.look >= 0){
@@ -2995,7 +3045,7 @@ function save(){
   delete S.dust;
   S.rest = btoa(str); S.t = Date.now();
   // where the present stratum is: watched, announced (and how long is left), or leaving; and a moving thing's clock
-  S.phase = { era:curEra, coatAge:+coatAge.toFixed(2), brushed:+brushTime.toFixed(2), dustMark, ready:+ready.toFixed(2), leaving:leaving > 0 ? 1 : 0, mt:F && F.moving ? +F.mt.toFixed(2) : 0 };
+  S.phase = { crossing:!TR.on && (TR.pending || (TR.look>=0 && TR.lookK)) || 0, era:curEra, coatAge:+coatAge.toFixed(2), brushed:+brushTime.toFixed(2), dustMark, ready:+ready.toFixed(2), leaving:leaving > 0 ? 1 : 0, mt:F && F.moving ? +F.mt.toFixed(2) : 0 };
   // what the light is carrying, where round it, and how long it has carried it
   const cg = []; for(let i = 0; i < N; i++) if(carry[i] && st[i] === 0) cg.push([+(px[i] - Lt.p.x).toFixed(3), +(py[i] - Lt.p.y).toFixed(3), +(pz[i] - Lt.p.z).toFixed(3), from[i]]);
   if(cg.length) S.carry = { age:+carryAge.toFixed(1), g:cg }; else delete S.carry;
@@ -3038,6 +3088,12 @@ function takeCargo(cargo){
     const q = cargo[c++]; px[i] = Lt.p.x + q[0]; py[i] = Lt.p.y + q[1]; pz[i] = Lt.p.z + q[2]; carry[i] = 1; from[i] = q[3]; paint(i);
   }
 }
+function restoreGrain(dv,o,i,layer){
+  px[i] = dv.getInt16(o) / 8000; py[i] = dv.getInt16(o + 2) / 8000; pz[i] = dv.getInt16(o + 4) / 8000;
+  const e = dv.getInt16(o + 6); ghost[i] = e & 0x4000 ? 1 : 0; from[i] = (e >> 8) & 7;
+  era[i] = layer ?? Math.min(e & 0xff, S.eras.length - 1); st[i] = 1;
+  lay(i, dv.getInt8(o + 8) / 100, dv.getInt8(o + 9) / 100, dv.getInt8(o + 10) / 100);
+}
 function restore(){
   let m = 0;
   try {
@@ -3047,10 +3103,7 @@ function restore(){
     m = Math.min(Math.floor(b.length / REC), Math.floor(N * .7));
     for(let i = 0; i < m; i++){
       const o = i * REC;
-      px[i] = dv.getInt16(o) / 8000; py[i] = dv.getInt16(o + 2) / 8000; pz[i] = dv.getInt16(o + 4) / 8000;
-      const e = dv.getInt16(o + 6); ghost[i] = e & 0x4000 ? 1 : 0; from[i] = (e >> 8) & 7;
-      era[i] = Math.min(e & 0xff, S.eras.length - 1); st[i] = 1;
-      lay(i, dv.getInt8(o + 8) / 100, dv.getInt8(o + 9) / 100, dv.getInt8(o + 10) / 100);
+      restoreGrain(dv,o,i);
     }
   } catch { m = 0; }
   // the rest: about two fifths in the air, the others already down
@@ -3642,6 +3695,13 @@ function enterPlace(){
   U.uStone.value = placeTint(S.at) / 5;
   for(let i = 0; i < N; i++){ ghost[i] = 0; kick[i] = 0; warmT[i] = -99; vx[i] = vy[i] = vz[i] = 0; era[i] = 0; carry[i] = 0; from[i] = 0; }
   qHead = qTail = 0; leaving = 0; ready = 0; U.uFlash.value = 0; occ.visible = true;
+  // Legacy free-play saves resume after their last known story object.
+  if(S.manual){
+    const last=S.eras.at(-1);
+    const prev=S.eras.slice(0,-1).reverse().find(e=>e.part!=null || e.staged);
+    last.guest=true; last.nextPart=prev ? partOf(prev)+1 : 0;
+    delete S.manual;
+  }
   startEra();
   // a moving thing is put back where it was in its own time, so its coat and the dust it shed still fit it
   PH = S.phase && S.phase.era === curEra ? S.phase : null;
@@ -3664,7 +3724,11 @@ function enterPlace(){
   measure();
   placeCamera();
   // taken up where it was left: an announced thing still leaves, with the time it had left; one already leaving has gone
-  if(PH && (PH.leaving || S.left.length > curEra)){ U.uFormOn.value = 0; occ.visible = false; nextEra(); }
+  if(PH && (PH.leaving || S.left.length > curEra)){
+    U.uFormOn.value = 0; occ.visible = false;
+    if(PH.crossing && chapterEnd() && !TR.on){ TR.look=0; TR.lookK=PH.crossing; }
+    else nextEra();
+  }
   else if(PH && PH.ready > 0){ ready = Math.max(1.5, PH.ready); U.uFlash.value = 0; }
   renderLog();
   buildClouds();
@@ -3744,7 +3808,7 @@ window.__strata = {
   fall:() => ({ k:+FALL.k.toFixed(2), storm:+FALL.storm.toFixed(2), t:+FALL.t.toFixed(1), next:+(FALL.next - time).toFixed(0), air:freeCount }),
   geo:on => { const n = new THREE.MeshNormalMaterial(); occ.children.forEach(m => { m.material = on ? n : occMat; }); occ.visible = true; return occ.children.map(m => [m.geometry.attributes.position.count, m.geometry.index ? m.geometry.index.count / 3 : 0, Math.round(F.meshMs || 0)]); },
   nightAt:t => { NIGHT.t = t; },
-  story:()=>({chapter:chapter()[0], paths:S.paths.length, archived:S.echoes.length, grains:echoGeo.drawRange.count, homeward:!!S.homeward}),
+  story:()=>({chapter:chapter()[0],guest:!!S.eras.at(-1).guest,next:nextKind(),paused:S.resume?.index??null, paths:S.paths.length, archived:S.echoes.length, grains:echoGeo.drawRange.count, homeward:!!S.homeward}),
   world:() => { let carried = 0, foreign = 0; for(let i = 0; i < N; i++){ if(carry[i]) carried++; if(st[i] === 1 && from[i]) foreign++; } return { carried, foreign, clock:CLOCK.name, weather:WX.name, nextWeather:wxTo?.name || null, frost:+frost.toFixed(2), damp:+damp.toFixed(2), night:+NIGHT.t.toFixed(1), glow:+NIGHT.glow.value.toFixed(2), self:F.type === 'self' ? [+F.x.toFixed(2), +F.z.toFixed(2)] : null, selfSeen:!!S.selfSeen }; },
   spreadTest:(wait) => {   // wait without pressing, then press once at the first coated point: how far dust moved, how deep it lies
     const idx = []; for(let i = 0; i < N && idx.length < 4000; i++) if(st[i] === 1 && era[i] === curEra && !ghost[i]) idx.push(i);
