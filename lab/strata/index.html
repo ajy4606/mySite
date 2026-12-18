@@ -523,8 +523,10 @@ function weatherStep(dt){
   }
   // Water dries slowly. A thin layer of snow lingers after the sky clears.
   damp += (WX.wet-damp)*(1-Math.exp(-dt/(WX.wet>damp?6:42)));
-  frost += (WX.snow-frost)*(1-Math.exp(-dt/(WX.snow>frost?18:WX.rain>.4?9:53)));
-  U.uWeather.value.set(WX.snow,WX.rain,frost);
+  // Let the squall actually bring snow, retaining pinned weather previews.
+  const snow=WX_FORCED ? WX.snow : WX.snow+(1-WX.snow)*FALL.storm;
+  frost += (snow-frost)*(1-Math.exp(-dt/(snow>frost?18:WX.rain>.4?9:53)));
+  U.uWeather.value.set(snow,WX.rain*(WX_FORCED ? 1 : 1-FALL.storm),frost);
   U.uWet.value=Math.min(1,damp+lampOf(S.at).damp);
   U.uFog.value=Math.min(1,WX.fog+.75*FALL.storm);
 }
@@ -634,9 +636,10 @@ function brushFloor(dt){
     const x = 64 + Lt.p.x * 32, y = 64 - Lt.p.z * 32;
     if(lastStroke && Math.hypot(x-lastStroke.x, y-lastStroke.y) > .25){
       ink.globalCompositeOperation = 'source-over';
-      ink.strokeStyle = 'rgba(255,255,255,.42)';
+      const pressure=1-smooth01((Lt.p.y-GLIDE)/.26);
+      ink.strokeStyle = 'rgba(255,255,255,'+(.25*pressure)+')';
       ink.lineCap = 'round';
-      ink.lineWidth = 5;
+      ink.lineWidth = 2+3*pressure;
       ink.beginPath(); ink.moveTo(lastStroke.x,lastStroke.y); ink.lineTo(x,y); ink.stroke();
     }
     lastStroke = { x, y };
@@ -3147,15 +3150,15 @@ const floorQ = new Int32Array(N); let qHead = 0, qTail = 0;   // bodies on the f
 const qPush = i => { floorQ[qTail % N] = i; qTail++; };
 // The fall is never even. It thickens and thins by itself over minutes, and now and then a squall comes through:
 // the air fills, a wind drives it sideways, the lamps blur, and some of it sticks where it is driven.
-const FALL = { k:1, storm:0, gust:0, dir:0, t:-1, len:40, next:100 + Math.random() * 120 };
+const FALL = { k:1, storm:0, gust:0, dir:0, t:-1, len:28, next:28 + Math.random() * 17 };
 function stepFall(dt){
   const swell = .95 + .5 * Math.sin(time * .019 + 1.3) * Math.sin(time * .0071 + .4) + .22 * Math.sin(time * .053 + 2);
-  if(FALL.t < 0 && time > FALL.next && !TR.on && NIGHT.t < 0){ FALL.t = 0; FALL.dir = Math.random() * 6.2832; FALL.len = 30 + Math.random() * 22; }
+  if(FALL.t < 0 && time > FALL.next && !TR.on && NIGHT.t < 0){ FALL.t = 0; FALL.dir = Math.random() * 6.2832; FALL.len = 22 + Math.random() * 12; }
   let s = 0;
   if(FALL.t >= 0){
     FALL.t += dt;
-    s = smooth01(FALL.t / 8) * (1 - smooth01((FALL.t - (FALL.len - 11)) / 11));
-    if(FALL.t > FALL.len){ FALL.t = -1; FALL.next = time + 160 + Math.random() * 260; }
+    s = smooth01(FALL.t / 6) * (1 - smooth01((FALL.t - (FALL.len - 8)) / 8));
+    if(FALL.t > FALL.len){ FALL.t = -1; FALL.next = time + 55 + Math.random() * 35; }
   }
   FALL.storm = s; U.uStorm.value = s;
   FALL.k = clamp(swell, .22, 1.55) * (1 + 1.5 * s);
@@ -3164,7 +3167,7 @@ function stepFall(dt){
 function respawn(dt){
   // keep some of the dust in the air, as much as the fall wants just now: the oldest dust on the floor is lifted
   // again, and when the floor is bare, the oldest shells give some up (never more than an ordinary fall would take)
-  const want = clamp((.42 + .075 * WX.snow) * FALL.k, .1, .74);
+  const want = clamp((.42 + .075 * U.uWeather.value.x) * FALL.k, .1, .74);
   let need = Math.min(N * want - freeCount, N * .05 * dt * (.6 + .7 * FALL.k));
   while(need > 0 && qHead < qTail){
     const i = floorQ[qHead % N]; qHead++;
@@ -3183,36 +3186,40 @@ function respawn(dt){
     if(st[i] === 1 && era[i] < curEra - 1){ spawnTop(i); freeCount++; need--; }
   }
 }
-// The nucleus leads the spring body; its soft edge compresses and relaxes on contact.
-// where the small light presses on a thing, the dust lying there is pushed aside along the surface and glints:
-// the coat parts around the touch, and closes a little further out
-let spreadT = 0;
-function spreadAtContact(dt, pressing){
-  // only time spent pressing counts: a long wait before touching must not push everything at once
-  if(!pressing || !U.uFormOn.value || leaving > 0){ spreadT = 0; return; }
-  spreadT += dt;
-  if(spreadT < .1) return;
-  const step = Math.min(spreadT, .15); spreadT = 0;
-  const d0 = sdf(Lt.p.x, Lt.p.y, Lt.p.z); grad(Lt.p.x, Lt.p.y, Lt.p.z);
-  const cx = Lt.p.x - GRAD[0] * d0, cy = Lt.p.y - GRAD[1] * d0, cz = Lt.p.z - GRAD[2] * d0;
-  const R = .28, R2 = R * R;
-  for(let i = 0; i < N; i++){
-    if(st[i] !== 1 || era[i] !== curEra || ghost[i]) continue;
-    const dx = px[i] - cx, dy = py[i] - cy, dz = pz[i] - cz, r2 = dx * dx + dy * dy + dz * dz;
-    if(r2 > R2 || r2 < 1e-6) continue;
-    const n0 = nx[i] / 100, n1 = ny[i] / 100, n2 = nz[i] / 100, dn = dx * n0 + dy * n1 + dz * n2;
-    let tx = dx - n0 * dn, ty = dy - n1 * dn, tz = dz - n2 * dn; const tl = Math.hypot(tx, ty, tz) || 1;
-    const r = Math.sqrt(r2), push = .12 * (1 - r / R) * step;
-    let x = px[i] + tx / tl * push, y = py[i] + ty / tl * push, z = pz[i] + tz / tl * push;
-    // laid back on the surface, just outside it: twice, since the field is not exact near joins and corners
-    for(let it = 0; it < 2; it++){ const d = sdf(x, y, z); grad(x, y, z); const sink = d - .005; x -= GRAD[0] * sink; y -= GRAD[1] * sink; z -= GRAD[2] * sink; }
-    grad(x, y, z);
-    if(y < .003) continue;
-    px[i] = x; py[i] = y; pz[i] = z; lay(i, GRAD[0], GRAD[1], GRAD[2]);
-    kick[i] = Math.max(kick[i], .35 * (1 - r / R));
-    paint(i);   // its shade in a hollow is worked out again where it now lies
-  }
+// Tangent flow for the current coat. The nearest point on the light's
+// last segment keeps fast sweeps continuous even at low frame rates.
+const sweep={x:0,y:0,z:0,speed:0,segment:0};
+function startSweep(dt,x,y,z){
+  const dx=Lt.p.x-x,dy=Lt.p.y-y,dz=Lt.p.z-z;
+  const len=Math.sqrt(dx*dx+dy*dy+dz*dz);
+  const k=Math.min(1,.34/Math.max(.0001,len));
+  sweep.x=dx*k; sweep.y=dy*k; sweep.z=dz*k;
+  sweep.segment=1/Math.max(1e-7,len*len*k*k);
+  sweep.drag=.52/Math.max(.001,dt,len*k/1.8);
+  sweep.speed+=(Math.min(1,len/(dt*1.45+.00001))-sweep.speed)*(1-Math.exp(-dt*11));
 }
+function slideGrain(i,dx,dy,dz,w,dt){
+  const a=nx[i]*.01,b=ny[i]*.01,c=nz[i]*.01;
+  const drag=sweep.drag;
+  const x=dx*1.65+sweep.x*drag,y=dy*1.65+sweep.y*drag,z=dz*1.65+sweep.z*drag;
+  const along=x*a+y*b+z*c;
+  const k=dt*w*(.21+.34*sweep.speed);
+  const tx=(x-a*along)*k,ty=(y-b*along)*k,tz=(z-c*along)*k;
+  if(tx*tx+ty*ty+tz*tz<1e-9) return;
+  let X=px[i]+tx,Y=py[i]+ty,Z=pz[i]+tz;
+  // Keep grains on curved surfaces without snapping across thin edges.
+  const d=sdf(X,Y,Z);
+  if(d<-.022 || d>.032 || Y<.006) return;
+  const correction=clamp(d-.005,-.045*dt,.09*dt);
+  X-=a*correction; Y-=b*correction; Z-=c*correction;
+  if(Y<.005) return;
+  px[i]=X; py[i]=Y; pz[i]=Z;
+  if((i+flowFrame)%4===0){
+    grad(X,Y,Z); lay(i,GRAD[0],GRAD[1],GRAD[2]); paint(i);
+  }
+  kick[i]=Math.max(kick[i],w*.26);
+}
+let flowFrame=0;
 function animateOrb(dt, pressing){
   const e = orbExpression;
   if(reduced){ haloMat.uniforms.uGrip.value = grip; halo.scale.setScalar(1); e.glance.set(0,0); haloMat.uniforms.uGlance.value.set(0,0); U.uLPow.value = Lt.pow; return; }
@@ -3348,6 +3355,7 @@ function step(dt, lampDt = dt){
   handStick = orbSeconds ? 1 : HAND * (brushing ? adhesion[F.type] || 1 : 1);
   if(F.moving && leaving === 0 && ready === 0) movePose(dt);
   const parts = Math.max(1, Math.ceil(dt * 30 - 1e-6));
+  const x0=Lt.p.x,y0=Lt.p.y,z0=Lt.p.z;
   let pressing = false;
   for(let i = 0; i < parts; i++) pressing = moveLight(dt / parts) || pressing;
   // as a thing leaves the small light dims for a while, then slowly finds itself again
@@ -3365,7 +3373,7 @@ function step(dt, lampDt = dt){
     U.uReveal.value += (reveal - U.uReveal.value) * (1 - Math.exp(-dt * 5));
   }
   animateOrb(dt, pressing);
-  spreadAtContact(dt, pressing);
+  startSweep(dt,x0,y0,z0); flowFrame++;
   U.uLight.value.copy(Lt.p); U.uKeyPow.value = Lt.pow;
   // Both lights cast faint shadows until the dust shows the thing.
   U.uLampShK.value += ((leaving > 0 ? U.uLampShK.value : .25 + .75 * Math.min(1, Math.max(0, coverage - .12) / ((coatGoal()) - .12))) - U.uLampShK.value) * Math.min(1, dt * 1.5);
@@ -3387,7 +3395,7 @@ function step(dt, lampDt = dt){
   const resting = !everTouched && !orbSeconds && curEra === 0 && !S.left.length;
   const calm = 1 - .8 * (Lt.still || 0), gather = 1.6 * calm, LIFT = (1.5 + Math.min(1.2, Math.hypot(Lt.v.x, Lt.v.z) * 1.2)) * calm;
   const lx = Lt.p.x, ly = Lt.p.y, lz = Lt.p.z, lvx = Lt.v.x, lvy = Lt.v.y, lvz = Lt.v.z;
-  // a little way off, the light gathers dust onto the thing; right up close it undoes the coat it made
+  // The inner radius also limits how fast new dust adheres near the orb.
   // The empty lamp's shell has radius .19. Let falling grains reach it.
   const R = F.type === 'self' ? .14 : .3, R2 = R * R, NEAR2 = .32 * .32, RANGE = 1.6, RANGE2 = RANGE * RANGE, WARM2 = 1.15 * 1.15;
   // a light held still, close by, is a light looking hard: after a moment's stillness it starts to undo what it sees
@@ -3406,6 +3414,7 @@ function step(dt, lampDt = dt){
   if(curEra && !TR.on && !leaving && (supportT-=dt)<=0){
     checkSupport(); supportT=1.1;
   }
+  const canBrush=!TR.on && TR.look<0 && !ready && !leaving && F.type!=='self' && arrival>=ARRIVAL_TIME;
   const teasing=leaving>0 && leaving<FADE_TIME-1.15 && !reduced;
   const pairedSnow = F.type === 'snowman' && S.eras[curEra].staged === 2;
   const fx = F.x, fz = F.z, fb2 = fBound * fBound, formOn = leaving === 0 && ready === 0;
@@ -3423,22 +3432,42 @@ function step(dt, lampDt = dt){
     if(leaving > 0 && releaseAt[i] && leaving <= releaseAt[i] && st[i] === 1 && era[i] === curEra) exhale(i);
     const s = st[i];
     if(s !== 0){
-      // resting dust: lifted by the light's edge; older shells crumble with time
-      // the coat of the present thing gives way in the column of warm air right over the light, not all at once
-      const undo = s === 1 && era[i] === curEra && !ghost[i]
-        ? teasing
-          ? d2<.29*.29 && rnd()<dt*(1-d2/(.29*.29))*(1.3+Math.min(3,moved*4))
-          : !ready && !leaving && F.type !== 'self' && dx * dx + dz * dz < NEAR2 && dy > -.4 && dy < 1.3 && rnd() < dt * 5 * linger
-        : s === 2
-          // dust on the floor gives way under the light along a ragged edge, so it leaves a swept track, not a ring
-          ? d2 < .16 * (.72 + .56 * ((i * .6180339) % 1))
-          : pairedSnow && era[i] === curEra - 1
-            ? everTouched && !orbSeconds && linger > .15 && d2 < .36 * .36 && rnd() < dt * (linger > .55 ? 4 * linger : .8)
-            : d2 < .4 * .4;   // an older shell crumbles wherever the light comes near it, high or low
-      if(undo){
-        const r = Math.sqrt(d2) + 1e-4;
-        st[i] = 0; freeCount++; vx[i] = dx / r * 1.1 + lvx * .4; vy[i] = dy / r * 1.1 + .35 + lvy * .4; vz[i] = dz / r * 1.1 + lvz * .4;
-        kick[i] = 1; e += 1; paint(i);
+      const current=s===1 && era[i]===curEra && !ghost[i];
+      // A soft boundary, not an instant cutout. Keep the farewell sweep independent.
+      let rate=0, weight=0;
+      if(current && teasing){
+        if(d2<.29*.29) rate=(1-d2/(.29*.29))*(1.3+Math.min(3,moved*4));
+      }else if(d2<.64 && !TR.on && (!current || canBrush)){
+        const u=clamp(-(dx*sweep.x+dy*sweep.y+dz*sweep.z)*sweep.segment,0,1);
+        const ax=dx+u*sweep.x,ay=dy+u*sweep.y,az=dz+u*sweep.z;
+        const r2=ax*ax+ay*ay+az*az;
+        if(r2<.46*.46){
+          weight=1-smooth01((r2-.032)/(.46*.46-.032));
+          if(current){
+            // Only the side facing the light can move. No column above it is erased.
+            const facingOrb=-(ax*nx[i]+ay*ny[i]+az*nz[i])*.01;
+            weight*=smooth01((facingOrb-.012)/.13);
+            if(weight>.01){
+              slideGrain(i,ax,ay,az,weight*(.15+.85*sweep.speed+(pressing ? .26 : 0)),dt);
+              x=px[i]; y=py[i]; z=pz[i];
+              rate=weight*weight*(.38*linger+1.65*sweep.speed+(pressing ? .62 : 0));
+            }
+          }else if(s===2){
+            rate=weight*weight*(1.6+25*sweep.speed);
+          }else if(pairedSnow && era[i]===curEra-1){
+            if(everTouched && !orbSeconds && linger>.15) rate=weight*4*linger;
+          }else rate=weight*(.9+5*sweep.speed);
+        }
+      }
+      if(rate>0 && rnd()<1-Math.exp(-dt*rate)){
+        const r=Math.sqrt(d2)+.0001, power=teasing ? 1.1 : (.09+.36*sweep.speed)*weight;
+        const trail=teasing ? .4 : .17*weight;
+        const lift=s===2 ? .12+.25*weight : .1+.15*weight;
+        st[i]=0; freeCount++;
+        vx[i]=dx/r*power+clamp(lvx,-2,2)*trail;
+        vz[i]=dz/r*power+clamp(lvz,-2,2)*trail;
+        vy[i]=teasing ? dy/r*power+.35+lvy*.4 : lift+clamp(lvy,-.4,1)*trail;
+        kick[i]=teasing ? 1 : .12+.36*weight; e+=kick[i]; paint(i);
       } else if(s===1 && era[i]<curEra && unsupported[i] && rnd()<dt*.42*erosionRate(era[i])){
         st[i]=0; freeCount++; vx[i]=.025*Math.cos(ph[i]); vz[i]=.025*Math.sin(ph[i]);
         vy[i]=-.045; kick[i]=0; paint(i);
@@ -3464,12 +3493,13 @@ function step(dt, lampDt = dt){
         const r = Math.sqrt(d2) + 1e-4, ux = dx / r, uy = dy / r, uz = dz / r;
         if(r < R){
           const pen = R - r;
-          vx[i] += (ux * pen * 70 + lvx * 2) * m * dt; vy[i] += (uy * pen * 70 + lvy * 2) * m * dt; vz[i] += (uz * pen * 70 + lvz * 2) * m * dt;
+          const entrain=1.65*smooth01(pen/.12);
+          vx[i]+=(ux*pen*52+lvx*entrain)*m*dt; vy[i]+=(uy*pen*52+lvy*entrain)*m*dt; vz[i]+=(uz*pen*52+lvz*entrain)*m*dt;
           const kk = pen / R; if(kk > kick[i]){ e += kk - kick[i]; kick[i] = kk; }
         } else {
           // drawn in like filings to a magnet: weakly from far off, hard close by, turning round it as it comes,
           // and carried up in the warm air over it
-          const f = 1 - r / RANGE, g = (1.5 * f + .8 * f * f / (r + .12)) * m * (.55 + .45 * calm) * 1.6;
+          const f = 1 - r / RANGE, g = (1.5 * f + .8 * f * f / (r + .12)) * m * (.55 + .45 * calm) * 1.6 * smooth01((r-R)/.16);
           vx[i] += (-ux * g - uz * g * 1.5) * dt; vy[i] += (-uy * g * .4 + f * LIFT) * dt; vz[i] += (-uz * g + ux * g * 1.5) * dt;
           if(hold > 0 && r < .66 && i % 3 === 0){
             // held still, the light gathers a swarm: each grain on its own tilted orbit at its own radius, so
@@ -3887,8 +3917,15 @@ window.__strata = {
     const i0 = idx[0]; grad(px[i0], py[i0], pz[i0]);
     Lt.p.set(px[i0] + GRAD[0] * .05, py[i0] + GRAD[1] * .05, pz[i0] + GRAD[2] * .05);
     const before = idx.map(i => [px[i], py[i], pz[i]]);
-    for(let t = 0; t < wait; t += .1) spreadAtContact(.1, false);
-    spreadAtContact(.12, true);
+    const p=Lt.p.clone();
+    for(let t=0;t<wait;t+=.1) startSweep(.1,p.x,p.y,p.z);
+    for(let t=0;t<4;t++){
+      startSweep(.03,p.x-.016,p.y,p.z);flowFrame++;
+      for(const i of idx){
+        const x=px[i]-p.x,y=py[i]-p.y,z=pz[i]-p.z;
+        slideGrain(i,x,y,z,1-smooth01((x*x+y*y+z*z)/.16),.03);
+      }
+    }
     let moved = 0, minD = 1, n = 0;
     idx.forEach((i, j) => { const d = Math.hypot(px[i] - before[j][0], py[i] - before[j][1], pz[i] - before[j][2]); if(d > 1e-5){ n++; moved = Math.max(moved, d); minD = Math.min(minD, sdf(px[i], py[i], pz[i])); } });
     let base = 1; for(let i = 0; i < N; i++) if(st[i] === 1 && era[i] === curEra && !ghost[i]) base = Math.min(base, sdf(px[i], py[i], pz[i]));
