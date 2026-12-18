@@ -434,7 +434,12 @@ stage.append(renderer.domElement);
 const small = Math.min(screen.width, screen.height) < 820;
 const Q = coarse && small ? { n:14000, glint:.3, maxPixels:1.5e6, shadowSteps:8 }
         : coarse ? { n:22000, glint:.3, maxPixels:2.2e6, shadowSteps:12 }
-        : { n:30000, glint:.3, maxPixels:2.6e6, shadowSteps:20 };
+        : { n:30000, glint:.3, maxPixels:5.3e6, shadowSteps:20 };
+const displayKey=KEY+':desktopQuality';
+let highRes=false;
+if(!coarse){
+  try { highRes=localStorage.getItem(displayKey)==='high'; } catch {}
+}
 const N = Q.n, NG = Math.floor(N * Q.glint), NM = N - NG;
 const CONE_STEPS = coarse ? 5 : 10;   // steps through the lamp's cone in the air
 
@@ -994,6 +999,8 @@ const VS = `
     float drops = uWeather.y * (1. - still0) * step(.42,aSeed.w);
     sz *= 1. + .38*flakes + .47*drops + film*(.12 + .2*up + .27*up*uWeather.z);
     float coc = uAper * uProj * abs(dist - uFocusD) / dist;
+    // Keep texture on the current form legible when the light passes behind it.
+    ${coarse ? '' : 'if(aTint.w > 1.5) coc *= .42;'}
     float s = min(max(sz, coc), uMaxPt);
     vBlur = smoothstep(sz * .9, sz * 2.6 + 1.5, coc);
     float pt = s * 1.5 + 1.;
@@ -2287,7 +2294,14 @@ function boxSize(){
 function resize(){
   const [w, h] = boxSize();
   V.w = w; V.h = h;
-  const dpr = Math.max(.5, Math.min(devicePixelRatio || 1, 2, Math.max(.75, Math.sqrt(Q.maxPixels / (w * h)))) * QL.scale);
+  const ratio=devicePixelRatio || 1;
+  // Keep touch devices on the original budget. On desktop, supersample
+  // small buffers and shed lighting detail before dropping below native HD.
+  const dpr=coarse
+    ? Math.max(.5, Math.min(ratio, 2, Math.max(.75, Math.sqrt(Q.maxPixels / (w * h)))) * QL.scale)
+    : highRes
+      ? Math.min(Math.max(1.5,ratio),2,Math.sqrt(8294400/(w*h)),8192/w,8192/h)
+      : Math.min(Math.max(1.25,ratio),2,Math.sqrt(Q.maxPixels/(w*h)),8192/w,8192/h)*QL.scale;
   // the canvas gets the same size in CSS pixels, so the drawing is never shown stretched
   renderer.setPixelRatio(dpr); renderer.setSize(w, h, true);
   camera.aspect = w / h; camera.updateProjectionMatrix();
@@ -2851,6 +2865,29 @@ function renderPick(){
     b.addEventListener('click', () => choose(t));
     li.append(b); ul.append(li);
   }
+}
+// Desktop preference belongs to this browser, independent of story saves.
+if(!coarse){
+  const heading=document.createElement('h2'), tabs=document.createElement('div');
+  heading.textContent='Resolution'; heading.id='resolutionTitle';
+  tabs.className='tabs'; tabs.setAttribute('role','group');
+  tabs.setAttribute('aria-labelledby',heading.id);
+  const buttons=[false,true].map(high=>{
+    const b=document.createElement('button');
+    b.type='button'; b.textContent=high ? 'High' : 'Auto';
+    b.setAttribute('aria-pressed',String(high===highRes));
+    b.addEventListener('click',()=>{
+      if(highRes===high) return;
+      highRes=high;
+      try { localStorage.setItem(displayKey,high ? 'high' : 'auto'); } catch {}
+      buttons.forEach((el,i)=>el.setAttribute('aria-pressed',String(!!i===high)));
+      QL.t=QL.good=0; QL.tried=null; QL.capped=false;
+      resize();
+    });
+    tabs.append(b);
+    return b;
+  });
+  $('pickp').append(heading,tabs);
 }
 function renderLamp(){
   const tb = $('lampt'); tb.textContent = '';
@@ -3587,7 +3624,9 @@ function step(dt, lampDt = dt){
 }
 let raf = 0, saveT = 0;
 const QL = { level:0, scale:1, avg:1 / 60, t:0, good:0, tried:null, capped:false, noClimb:0, clock:0, climbAt:-1e9 };
-const LEVELS = [[1, 64], [.8, 64], [.66, 40], [.66, 26], [.55, 18]];
+const LEVELS = coarse
+  ? [[1, 64], [.8, 64], [.66, 40], [.66, 26], [.55, 18]]
+  : [[1, 64], [.9, 64], [.8, 48], [.72, 36], [.6, 26]];
 function applyLevel(){
   [QL.scale, U.uMaxPt.value] = LEVELS[QL.level];
   U.uAirSh.value = QL.level >= 2 ? 0 : 1;
