@@ -56,14 +56,19 @@ const read = file => fs.readFileSync(path.join(ROOT, file), 'utf8');
     assert.ok(!header.includes('class="project-summary"'), `${slug} ambiguous detail summary returned`);
     assert.ok(header.includes('class="context-links"'), `${slug} context links missing`);
   }
-  // Keep the original plate sequence when adding a new installation photograph.
+  // Other artwork sequences are unchanged. Exhibition views and posters now have separate archives.
   const before = execFileSync('git', ['show', '90351a8:index.html'], { cwd:ROOT, encoding:'utf8', maxBuffer:2e6 });
-  const plates = text => [...text.matchAll(/<div class="strata"[^>]+>/g)].map(m => m[0]);
-  const installation = html.match(/<div class="inst" data-plates="installation">[\s\S]*?<div class="strata"[^>]+>/)?.[0];
-  assert.ok(installation?.endsWith('data-orig="51.jpg">'), 'Newest installation photograph must appear first');
-  const addedPlate = tag => tag.includes('data-orig="51.jpg"') && tag.includes('data-src="assets/works/installation/52.jpg?');
-  assert.equal(plates(html).filter(addedPlate).length, 1);
-  assert.deepEqual(plates(html).filter(tag => !addedPlate(tag)), plates(before), 'Original plate sources, dimensions and order changed');
+  const plates = text => [...text.matchAll(/<div class="strata"[^>]+>/g)].map(m => m[0]).filter(t=> !t.includes('assets/works/installation/'));
+  assert.deepEqual(plates(html), plates(before), 'Artwork sources or sequence changed');
+  const links = [...html.matchAll(/data-visit="\/installation\/#show-(\d+)"/g)].map(m => m[1]);
+  assert.equal(new Set(links).size, 15);
+  for(const id of links){
+    assert.ok(html.includes(`id="show-${id}"`) && html.includes(`href="/info/#record-${id}"`), 'Missing reciprocal exhibition link');
+  }
+  assert.equal((html.match(/id="record-\d+"/g)||[]).length,19);
+  assert.equal((html.match(/data-print="\d+"/g)||[]).length,35);
+  assert.equal((html.match(/id="show-\d+"/g)||[]).length,16);
+  assert.ok(html.includes('id="show-3"><a class="photo enlarge" data-print="4"'));
   const css = read('assets/css/site.css');
   assert.ok(!/filter:grayscale\(\.(?:12|16|1|3)\)/.test(css), 'Unexpected thumbnail color filter');
   assert.ok(!/\.card:hover\s/.test(css), 'Grid hover treatment returned');

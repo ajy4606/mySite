@@ -9,9 +9,10 @@ function addResponsiveImages(html){
     const src = tag.match(/\bsrc="([^"]+)"/)?.[1];
     const candidates = variants[src?.split('?')[0]];
     if(!candidates) return tag;
+    const sizes = tag.includes('data-poster ') ? '(max-width:740px) 46vw, (max-width:920px) 340px, min(16vw, 22vh)' : SIZES;
     // Thumbnails remain thumbnails; never include zoom originals in srcset.
     tag = tag.replace(/\s(?:srcset|sizes)="[^"]*"/g, '');
-    return tag.replace('>', ` srcset="${candidates.map(x => `${x.src} ${x.width}w`).join(', ')}" sizes="${SIZES}">`);
+    return tag.replace('>', ` srcset="${candidates.map(x => `${x.src} ${x.width}w`).join(', ')}" sizes="${sizes}">`);
   });
 }
 module.exports = { addResponsiveImages };

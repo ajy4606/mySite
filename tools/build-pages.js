@@ -67,7 +67,7 @@ const esc = value => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replac
     Object.keys(PAGES).map(route => {
       const start = source.indexOf(`id="${PAGES[route].id}"`);
       const section = source.slice(start, source.indexOf('</section>', start));
-      const images = [...new Set([...section.matchAll(/<img\b[^>]*src="([^"]+)"[^>]*alt="([^"]+)"/g)].map(m => new URL(m[1].split('?')[0], DOMAIN + '/').href))];
+      const images = [...new Set([...section.matchAll(/<img\b(?=[^>]*\balt="[^"]+")[^>]*\bsrc="([^"]+)"/g)].map(m => new URL(m[1].split('?')[0], DOMAIN + '/').href))];
       return `  <url><loc>${DOMAIN + canonicalPath(route)}</loc>${images.map(src => `<image:image><image:loc>${esc(src)}</image:loc></image:image>`).join('')}</url>`;
     }).join('\n') + '\n</urlset>\n');
   console.log(`Static pages: ${Object.keys(PAGES).length}; updated: ${changed}`);
