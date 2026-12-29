@@ -11,9 +11,12 @@ html:has(#installation dialog[open]){overflow:hidden}
 #installation .start:not(.opening){margin-top:6vw}
 #installation .photo{display:block;background:transparent;cursor:zoom-in}
 
-#installation figcaption{font-size:.9375rem;line-height:1.5;margin-top:14px}
-#installation figcaption strong{font-weight:500;letter-spacing:-.025em}
-#installation figcaption small{font-size:.8125rem;color:var(--grey);margin-left:14px;letter-spacing:-.01em}
+/* Keep each credit together. At enlarged text sizes it can scroll independently. */
+#installation figcaption{container-type:inline-size;margin-top:12px;line-height:1.5;white-space:nowrap;overflow-x:auto}
+#installation figcaption > :is(a,span){display:inline-block;font-size:.6875rem;font-size:clamp(.625rem,3.55cqi,.75rem);letter-spacing:-.01em}
+#installation figcaption strong{font-weight:500}
+#installation figcaption small{font-size:inherit;color:var(--grey)}
+#installation figcaption small::before{content:' · '}
 @media(hover:hover){#installation figcaption a:hover strong{ text-decoration:underline;text-underline-offset:5px}}
 #installation .other figcaption{display:none}
 #installation .left{grid-column:1/span 6}
@@ -68,8 +71,8 @@ html:has(#installation dialog[open]){overflow:hidden}
 #installation .folio{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:38px 12px;padding-bottom:86px}
 #installation .folio figure[class],#installation .folio #show-50{grid-column:1/-1}
 
-#installation figcaption{font-size:.875rem;margin-top:10px}
-#installation figcaption small{display:block;font-size:.75rem;margin:2px 0 0}
+#installation figcaption{margin-top:10px}
+#installation figcaption > :is(a,span){font-size:clamp(.625rem,3.55cqi,.6875rem)}
 #installation .start:not(.opening){margin-top:50px}
 #installation .folio figure.portrait{grid-column:span 1}
 #installation .other.left{width:94%}
@@ -77,6 +80,8 @@ html:has(#installation dialog[open]){overflow:hidden}
 #installation .folio .small{width:76%;justify-self:center}
 #installation .folio .vertical{width:84%}
 #installation .folio .vertical+.vertical{justify-self:end}
+#installation .folio .vertical figcaption{margin-right:-19%}
+#installation .folio .vertical+.vertical figcaption{margin-inline:-19% 0;text-align:right}
 }
 /* Reserve room for the print, title and breathing space on a landscape display. */
 #installation .photo img{display:block;width:100%;height:auto;object-fit:contain}
@@ -97,6 +102,10 @@ html:has(#installation dialog[open]){overflow:hidden}
 #installation .frame{display:grid;place-items:center}
 #installation .frame img{max-width:min(94vw,var(--native,100vw));max-height:100%;min-height:0;min-width:0;object-fit:scale-down}
 }
+@media(min-width:741px) and (max-height:565px){
+/* In short windows the photo height limit can leave less than one line of credit. */
+#installation .folio .start figcaption{margin-inline:min(0px,calc(50% - min(8.75rem,40svh)));text-align:center}
+}
 @media(max-width:740px){
 #installation .folio .opening,#installation .folio .pan{margin-inline:calc(-1 * var(--edge))}
 #installation .folio .opening figcaption,#installation .folio .pan figcaption{margin-inline:var(--edge)}
@@ -104,7 +113,6 @@ html:has(#installation dialog[open]){overflow:hidden}
 #installation a,#installation button{-webkit-tap-highlight-color:transparent}
 #installation button{appearance:none;-webkit-appearance:none;border-radius:0}
 #installation .photo:focus-visible{outline-offset:-4px}
-#installation figcaption a{display:inline-block}
 #installation figure{scroll-margin-top:calc(var(--nav-h) + 24px)}
 @media(max-width:740px){#installation figcaption a{min-height:44px}}
 html[data-pointer] #installation :is(a,button):focus{outline:none}
