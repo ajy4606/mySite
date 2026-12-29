@@ -558,12 +558,15 @@ h1[tabindex="-1"]:focus{outline:none}
 .plate .tag{display:none}
 
 .plate figcaption{
-  display:flex;justify-content:space-between;gap:20px;
+  display:flex;flex-wrap:wrap;gap:3px 20px;
   padding-top:12px;
-  font-family:var(--mono);font-size:10px;letter-spacing:.12em;
+  font-family:var(--mono);font-size:clamp(.625rem,.5625rem + .2vw,.6875rem);
+  letter-spacing:.05em;line-height:1.5;
   text-transform:uppercase;color:var(--ink-3);
 }
-.plate figcaption .no{color:var(--ink-4);flex:none}
+/* Move the plate number below the caption on narrow paired prints. */
+.plate figcaption > :first-child{flex:1 1 12rem;min-width:0;text-wrap:balance}
+.plate figcaption .no{color:var(--ink-4);flex:none;font-size:.625rem}
 
 /* -- statement -- */
 .stmt{
@@ -1129,7 +1132,8 @@ h1[tabindex="-1"]:focus{outline:none}
   .pager{grid-template-columns:1fr}
   .pager a + a{border-left:0;border-top:1px solid var(--line);padding-left:0;align-items:flex-start;text-align:left}
   .dlm-stages{grid-template-columns:repeat(2,1fr)}
-  .plate figcaption{flex-direction:column;gap:5px}
+  .plate figcaption{padding-top:10px;letter-spacing:normal}
+  .plate figcaption .no{flex-basis:100%}
   .layer-stack li{grid-template-columns:34px minmax(0,1fr);row-gap:3px}
   .layer-stack .n{grid-row:1}
   .layer-stack .k{grid-column:2;grid-row:1}
@@ -1151,7 +1155,6 @@ h1[tabindex="-1"]:focus{outline:none}
 @media (hover:hover) and (pointer:fine){.context-links a:hover{color:var(--ink)}}
 .context-back{margin-top:32px;padding-top:18px;border-top:1px solid var(--line)}
 [id$="-note"],#exhibitions,.idx-head{scroll-margin-top:calc(var(--nav-h) + 24px)}
-.plate figcaption{font-size:11px;letter-spacing:.07em}
 .p-head .meta dt,.card .cap span{font-size:11px;letter-spacing:.08em}
 .p-head .meta dd{font-size:11px;letter-spacing:.06em}
 .dlm-read{font-size:11px;letter-spacing:.07em;align-items:center;gap:4px 16px}
